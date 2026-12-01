@@ -113,7 +113,7 @@ class AuthControllerTest {
         assertTrue(result.getData().getPasswordResetRequired());
     }
 
-    /** 登录和续期必须使用相同的 Cookie 策略，否则 HTTP 部署会在第一次刷新后再次丢失会话。 */
+    /** 签发、续期和清除均由浏览器按公开 URL 确定路径，代理无需改写 Cookie。 */
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void loginAndRefreshUseConfiguredCookieTransport(boolean secure) {
@@ -155,6 +155,14 @@ class AuthControllerTest {
         assertEquals(200, controller.refresh(request, refreshResponse).getCode());
         assertRefreshCookie(refreshResponse, secure);
         verify(sessions).refresh("refresh-for-test");
+
+        MockHttpServletResponse logoutResponse = new MockHttpServletResponse();
+        assertEquals(200, controller.logout(request, logoutResponse).getCode());
+        MockCookie clearedCookie = MockCookie.parse(logoutResponse.getHeader(HttpHeaders.SET_COOKIE));
+        assertNull(clearedCookie.getPath());
+        assertEquals(0, clearedCookie.getMaxAge());
+        assertEquals(secure, clearedCookie.getSecure());
+        verify(sessions).revokeCurrent("refresh-for-test", "USER_LOGOUT");
     }
 
     @ParameterizedTest
@@ -209,7 +217,7 @@ class AuthControllerTest {
         MockCookie cookie = MockCookie.parse(response.getHeader(HttpHeaders.SET_COOKIE));
         assertEquals("flow_refresh_token", cookie.getName());
         assertEquals("refresh-for-test", cookie.getValue());
-        assertEquals("/api/auth", cookie.getPath());
+        assertNull(cookie.getPath());
         assertEquals("Lax", cookie.getSameSite());
         assertEquals(secure, cookie.getSecure());
         assertTrue(cookie.isHttpOnly());

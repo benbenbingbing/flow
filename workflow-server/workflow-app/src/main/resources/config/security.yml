@@ -29,8 +29,8 @@ workflow:
       retention: ${AUTH_SESSION_RETENTION:7d}
       # Refresh Token 的 Cookie 名称，用于浏览器续期登录会话。
       cookie-name: ${AUTH_SESSION_COOKIE_NAME:flow_refresh_token}
-      # 限制 Refresh Token Cookie 的发送路径，减少无关接口收到凭据。
-      cookie-path: ${AUTH_SESSION_COOKIE_PATH:/api/auth}
+      # 留空时由浏览器按公开认证接口的父路径限制 Cookie 的发送范围。自定义认证路由时可显式覆盖。
+      cookie-path: ${AUTH_SESSION_COOKIE_PATH:}
       # 跨站发送 Cookie 的策略；跨站部署时需结合 HTTPS 和浏览器限制配置。
       cookie-same-site: ${AUTH_SESSION_COOKIE_SAME_SITE:Lax}
       # 按浏览器入口协议设置：HTTPS 使用 true，同源 HTTP 使用 false；生产环境允许显式配置。

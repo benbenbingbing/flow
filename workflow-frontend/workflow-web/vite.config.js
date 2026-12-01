@@ -50,6 +50,8 @@ export default defineConfig({
         target: apiProxyTarget,
         changeOrigin: true,
         rewrite: path => path.slice(contextPath.length),
+        // 与网关保持一致，让浏览器只在公开认证路径下发送刷新 Cookie。
+        cookiePathRewrite: { '/api/auth': `${contextPath}/api/auth` },
       },
     },
   },

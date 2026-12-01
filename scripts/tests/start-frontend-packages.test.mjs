@@ -140,7 +140,8 @@ test('status 继续显示已禁用业务和 SDK 的已记录进程', t => {
   const app = fixture(t)
   writeFileSync(path.join(app.frontendRoot, 'custom/biz-project/watch.pid'), '123\n')
   const result = app.run(`
-SERVER_PORT=8080; WEB_PORT=3000; MOBILE_PORT=3001
+action=status
+load_environment
 process_status() { printf '%s|%s\\n' "$1" "$2"; }
 curl() { return 1; }
 show_status
@@ -149,6 +150,37 @@ show_status
   assert.match(result.stdout, /workflow-extensions\|/)
   assert.match(result.stdout, /biz-project\|/)
 })
+
+for (const [context, webPath] of [['', '/'], ['/', '/'], ['/flow2', '/flow2/'], ['/team/flow/', '/team/flow/']]) {
+  test(`启动和状态检查使用与 Vite 一致的上下文路径 ${JSON.stringify(context)}`, t => {
+    const app = fixture(t)
+    writeFileSync(path.join(app.root, '.env'), `FLOW_WEB_CONTEXT_PATH=${context}\nWEB_PORT=3100\nMOBILE_PORT=3101\n`)
+    const urls = {
+      server: 'http://127.0.0.1:8080/healthz',
+      web: `http://127.0.0.1:3100${webPath}`,
+      mobile: `http://127.0.0.1:3101${webPath}m/`
+    }
+    const result = app.run(`
+for operation in validate_start_environment validate_toolchain load_package_services stop_application start_mysql build_application run_migrations start_schema_worker start_server start_package_watchers start_web start_mobile; do
+    eval "$operation() { :; }"
+done
+wait_for_process() { printf 'probe|%s|%s\\n' "$1" "$3"; }
+process_status() { :; }
+curl() { printf '%s\\n' "\${!#}" >> "$ROOT_DIR/status-probes"; }
+main
+action=status
+main
+`)
+    succeeded(result)
+    const output = result.stdout.split('\n')
+    assert.deepEqual(output.filter(line => line.startsWith('probe|')), Object.entries(urls).map(([name, url]) => `probe|${name}|${url}`))
+    assert.deepEqual(readFileSync(path.join(app.root, 'status-probes'), 'utf8').trim().split('\n'), Object.values(urls))
+    assert.ok(output.includes(`Web:    ${urls.web}`))
+    assert.ok(output.includes(`Mobile: ${urls.mobile}`))
+    assert.ok(output.includes('API:    http://127.0.0.1:8080/api'))
+    assert.match(result.stdout, /mobile health\s+ready/)
+  })
+}
 
 test('完整启动分别在后端根和前端工作区构建，Vite 使用前端依赖及应用目录', t => {
   const app = fixture(t)

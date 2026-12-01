@@ -25,8 +25,8 @@ public class AuthSessionProperties {
     /** Refresh Token Cookie 名称。 */
     private String cookieName = "flow_refresh_token";
 
-    /** Refresh Token Cookie 路径。 */
-    private String cookiePath = "/api/auth";
+    /** 留空时由浏览器按公开认证地址确定 Cookie 路径，适配代理在转发时去掉的前缀。 */
+    private String cookiePath = "";
 
     /** Refresh Token Cookie 的 SameSite 策略。 */
     private String cookieSameSite = "Lax";

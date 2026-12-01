@@ -241,22 +241,24 @@ class ApplicationConfigImportTest {
                     .isEqualTo("org.apache.ibatis.logging.nologging.NoLoggingImpl");
             assertThat(environment.getProperty("workflow.outbox.batch-size")).isEqualTo("100");
             assertThat(environment.getProperty("workflow.security.session.cookie-secure")).isEqualTo("true");
+            assertThat(environment.getProperty("workflow.security.session.cookie-path")).isEmpty();
         });
     }
 
     @Test
     void environmentOverridesDefaultsAndProductionPlaceholders() {
-        context(Map.of(
-                "SERVER_PORT", "18080",
-                "DB_POOL_MAX_SIZE", "37",
-                "FILE_STORAGE_TYPE", "s3",
-                "WORKFLOW_LOG_LEVEL", "DEBUG",
-                "MYBATIS_LOG_IMPL", "org.apache.ibatis.logging.stdout.StdOutImpl",
-                "SPRING_DATASOURCE_URL", "jdbc:mysql://override.example/explicit",
-                "AUTH_SESSION_COOKIE_SECURE", "false",
-                "FILE_STORAGE_S3_TRUST_ALL_CERTIFICATES", "true",
-                "FILE_STORAGE_MINIO_TRUST_ALL_CERTIFICATES", "false",
-                "JWT_SECRET", "config-import-test-only-secret"))
+        context(Map.ofEntries(
+                Map.entry("SERVER_PORT", "18080"),
+                Map.entry("DB_POOL_MAX_SIZE", "37"),
+                Map.entry("FILE_STORAGE_TYPE", "s3"),
+                Map.entry("WORKFLOW_LOG_LEVEL", "DEBUG"),
+                Map.entry("MYBATIS_LOG_IMPL", "org.apache.ibatis.logging.stdout.StdOutImpl"),
+                Map.entry("SPRING_DATASOURCE_URL", "jdbc:mysql://override.example/explicit"),
+                Map.entry("AUTH_SESSION_COOKIE_SECURE", "false"),
+                Map.entry("AUTH_SESSION_COOKIE_PATH", "/custom/auth"),
+                Map.entry("FILE_STORAGE_S3_TRUST_ALL_CERTIFICATES", "true"),
+                Map.entry("FILE_STORAGE_MINIO_TRUST_ALL_CERTIFICATES", "false"),
+                Map.entry("JWT_SECRET", "config-import-test-only-secret")))
                 .withPropertyValues("spring.profiles.active=production")
                 .run(context -> {
                     assertThat(context).hasNotFailed();
@@ -276,6 +278,7 @@ class ApplicationConfigImportTest {
                     assertThat(environment.getProperty("jwt.secret")).isEqualTo("config-import-test-only-secret");
                     // HTTP 生产部署的显式选择必须覆盖生产 profile 默认值，才能下发浏览器可携带的刷新 Cookie。
                     assertThat(environment.getProperty("workflow.security.session.cookie-secure")).isEqualTo("false");
+                    assertThat(environment.getProperty("workflow.security.session.cookie-path")).isEqualTo("/custom/auth");
                     assertThat(environment.getProperty("logging.structured.format.console")).isEqualTo("ecs");
                 });
     }

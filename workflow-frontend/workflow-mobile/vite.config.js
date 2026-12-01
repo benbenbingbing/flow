@@ -23,7 +23,9 @@ export default defineConfig(({ mode }) => {
         [`${contextPath}/api`]: {
           target: process.env.VITE_API_PROXY_TARGET || env.VITE_API_PROXY_TARGET || `http://127.0.0.1:${env.SERVER_PORT || 8080}`,
           changeOrigin: true,
-          rewrite: path => path.slice(contextPath.length)
+          rewrite: path => path.slice(contextPath.length),
+          // 与网关保持一致，让浏览器只在公开认证路径下发送刷新 Cookie。
+          cookiePathRewrite: { '/api/auth': `${contextPath}/api/auth` }
         }
       }
     }

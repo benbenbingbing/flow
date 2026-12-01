@@ -284,20 +284,7 @@ public class AuthController {
                         java.time.Instant.now(),
                         tokens.sessionAbsoluteExpiresAt())
                         .toSeconds());
-        ResponseCookie cookie = ResponseCookie
-                .from(
-                        sessionProperties.getCookieName(),
-                        tokens.refreshToken())
-                .httpOnly(true)
-                .secure(sessionProperties.isCookieSecure())
-                .sameSite(
-                        sessionProperties.getCookieSameSite())
-                .path(sessionProperties.getCookiePath())
-                .maxAge(Duration.ofSeconds(maxAgeSeconds))
-                .build();
-        response.addHeader(
-                HttpHeaders.SET_COOKIE,
-                cookie.toString());
+        setRefreshCookie(response, tokens.refreshToken(), Duration.ofSeconds(maxAgeSeconds));
     }
 
     /**
@@ -307,20 +294,30 @@ public class AuthController {
      */
     private void clearRefreshCookie(
             HttpServletResponse response) {
+        setRefreshCookie(response, "", Duration.ZERO);
+    }
+
+    /**
+     * 签发和清除必须使用同一路径。认证接口位于同一目录，默认省略 Path，
+     * 让浏览器使用公开请求的父路径，保留 Nginx 转发时去掉的部署前缀。
+     *
+     * @param response 写入 Set-Cookie 的响应
+     * @param value 刷新令牌，清除时为空字符串
+     * @param maxAge Cookie 的剩余寿命，清除时为零
+     */
+    private void setRefreshCookie(
+            HttpServletResponse response,
+            String value,
+            Duration maxAge) {
         ResponseCookie cookie = ResponseCookie
-                .from(
-                        sessionProperties.getCookieName(),
-                        "")
+                .from(sessionProperties.getCookieName(), value)
                 .httpOnly(true)
                 .secure(sessionProperties.isCookieSecure())
-                .sameSite(
-                        sessionProperties.getCookieSameSite())
+                .sameSite(sessionProperties.getCookieSameSite())
                 .path(sessionProperties.getCookiePath())
-                .maxAge(Duration.ZERO)
+                .maxAge(maxAge)
                 .build();
-        response.addHeader(
-                HttpHeaders.SET_COOKIE,
-                cookie.toString());
+        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
     }
 
     /**

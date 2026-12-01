@@ -72,6 +72,11 @@ load_environment() {
     export SERVER_PORT="${SERVER_PORT:-8080}"
     export WEB_PORT="${WEB_PORT:-3000}"
     export MOBILE_PORT="${MOBILE_PORT:-3001}"
+    # 与两端 Vite 的 base 一样去掉末尾的斜杠，让探测和提示使用实际的应用入口。
+    local context_path="${FLOW_WEB_CONTEXT_PATH:-}"
+    context_path="${context_path%/}"
+    WEB_URL="http://127.0.0.1:${WEB_PORT}${context_path}/"
+    MOBILE_URL="http://127.0.0.1:${MOBILE_PORT}${context_path}/m/"
     # 本地入口使用实际端口拼接精确来源；保留原有 Embed 和显式局域网来源。
     local origin host
     CORS_ALLOWED_ORIGINS="${CORS_ALLOWED_ORIGINS:-https://localhost:8443}"
@@ -313,13 +318,12 @@ show_status() {
     else
         printf '%-16s %s\n' "server health" "unavailable"
     fi
-    if curl --fail --silent --max-time 2 \
-        "http://127.0.0.1:${WEB_PORT}/" >/dev/null 2>&1; then
+    if curl --fail --silent --max-time 2 "$WEB_URL" >/dev/null 2>&1; then
         printf '%-16s %s\n' "web health" "ready"
     else
         printf '%-16s %s\n' "web health" "unavailable"
     fi
-    if curl --fail --silent --max-time 2 "http://127.0.0.1:${MOBILE_PORT}/m/" >/dev/null 2>&1; then
+    if curl --fail --silent --max-time 2 "$MOBILE_URL" >/dev/null 2>&1; then
         printf '%-16s %s\n' "mobile health" "ready"
     else
         printf '%-16s %s\n' "mobile health" "unavailable"
@@ -593,17 +597,15 @@ start_application() {
         "http://127.0.0.1:${SERVER_PORT}/healthz" "$SERVER_LOG"
     start_package_watchers
     start_web
-    wait_for_process \
-        "web" "$WEB_PID_FILE" \
-        "http://127.0.0.1:${WEB_PORT}/" "$WEB_LOG"
+    wait_for_process "web" "$WEB_PID_FILE" "$WEB_URL" "$WEB_LOG"
 
     log ""
     start_mobile
-    wait_for_process "mobile" "$MOBILE_PID_FILE" "http://127.0.0.1:${MOBILE_PORT}/m/" "$MOBILE_LOG"
+    wait_for_process "mobile" "$MOBILE_PID_FILE" "$MOBILE_URL" "$MOBILE_LOG"
 
     log "Flow is running."
-    log "Web:    http://127.0.0.1:${WEB_PORT}"
-    log "Mobile: http://127.0.0.1:${MOBILE_PORT}/m/"
+    log "Web:    $WEB_URL"
+    log "Mobile: $MOBILE_URL"
     log "API:    http://127.0.0.1:${SERVER_PORT}/api"
     log "Logs:   $SERVER_LOG"
     log "        $SCHEMA_WORKER_LOG"

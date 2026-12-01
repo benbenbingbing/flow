@@ -13,6 +13,7 @@ import com.workflow.admin.organization.infrastructure.persistence.mapper.SysOrga
 import com.workflow.admin.organization.infrastructure.persistence.record.SysOrganization;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import java.util.List;
 import java.util.stream.IntStream;
 import static org.junit.jupiter.api.Assertions.*;
@@ -80,12 +81,21 @@ class PositionAssignmentServiceTest {
                 PositionAssignmentService.UNIT_LEADER, "org", ids, List.of()));
         verify(assignments, times(ids.size())).insert(any(SysPositionAssignment.class));
     }
-    @Test void rejectsUserOutsideTargetSubtree() {
-        SysUser user = new SysUser(); user.setId("new"); user.setDeptId("outside"); user.setStatus("0");
+    @Test void savesCrossOrganizationHolderUnderTargetUnit() {
+        SysUser user = new SysUser();
+        user.setId("new");
+        user.setOrgId("other-org");
+        user.setDeptId("other-dept");
+        user.setStatus("0");
         when(users.selectForUpdate("new")).thenReturn(user);
-        var failure = assertThrows(PositionManagementException.class,
-                () -> service.setMembers(request(List.of("new"), List.of())));
-        assertEquals(PositionErrorCode.ORGANIZATION_SCOPE_FORBIDDEN, failure.errorCode());
+
+        service.setMembers(request(List.of("new"), List.of()));
+
+        verify(scope).requireVisible("dept");
+        var saved = ArgumentCaptor.forClass(SysPositionAssignment.class);
+        verify(assignments).insert(saved.capture());
+        assertEquals("dept", saved.getValue().getOrganizationUnitId());
+        assertEquals("new", saved.getValue().getUserId());
     }
     @Test void clearAllowsCleaningDisabledPosition() {
         position.setStatus("DISABLED");

@@ -24,7 +24,6 @@ import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -43,6 +42,7 @@ public class PositionAssignmentService {
 
     /**
      * 原子替换一个组织内某职务的当前人员集合，保存后立即生效。
+     * 人员可以跨组织任职，关系中的组织用于流程按组织查找办理人。
      * 按职务、组织、用户顺序加锁，串行化同一职务的人员变更。
      * expectedUserIds 必须是编辑时读取的集合；同一目标集合的重复提交直接成功。
      *
@@ -168,7 +168,7 @@ public class PositionAssignmentService {
         return assignmentMapper.selectMembersForUpdate(positionId, unitId);
     }
 
-    /** 保存集合前校验对象状态及人员归属；清空关系允许处理已停用对象。 */
+    /** 新增或保留任职关系要求职务、目标组织及人员均已启用；清空关系允许处理已停用对象。 */
     private void validateTarget(SysPosition position, SysOrganization unit, Set<String> users) {
         if (!SysPosition.Status.ENABLED.name().equals(position.getStatus())) {
             throw error(409, PositionErrorCode.POSITION_STATUS_INVALID, "职务已停用");
@@ -182,25 +182,7 @@ public class PositionAssignmentService {
             if (!SysUser.Status.ENABLED.getValue().equals(user.getStatus())) {
                 throw error(409, PositionErrorCode.USER_DISABLED, "职务人员已停用");
             }
-            requireUserWithinTargetUnit(user, unit);
         }
-    }
-
-    /** 不开放跨单位兼任：用户当前归属必须位于目标单位子树内，同时遵守管理员数据范围。 */
-    private void requireUserWithinTargetUnit(SysUser user, SysOrganization target) {
-        String currentId = StringUtils.hasText(user.getDeptId()) ? user.getDeptId() : user.getOrgId();
-        Set<String> visited = new HashSet<>();
-        for (int depth = 0; depth < 32 && StringUtils.hasText(currentId); depth++) {
-            if (!visited.add(currentId)) {
-                throw error(409, PositionErrorCode.ORGANIZATION_HIERARCHY_INVALID, "人员组织父链存在环");
-            }
-            if (target.getId().equals(currentId)) return;
-            SysOrganization current = organizationMapper.selectById(currentId);
-            if (current == null) break;
-            currentId = current.getParentId();
-            if ("0".equals(currentId)) break;
-        }
-        throw error(403, PositionErrorCode.ORGANIZATION_SCOPE_FORBIDDEN, "职务人员不属于目标组织范围");
     }
 
     /** 对输入去重并稳定排序，重复保存不会新增关系，同时保证用户行锁的固定顺序。 */

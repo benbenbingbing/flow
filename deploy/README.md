@@ -83,8 +83,9 @@ AUTH_SESSION_COOKIE_SECURE=false
 ```
 
 For Helm, set `application.authSessionCookieSecure: false` in the deployment values.
-For direct server startup, supply the same environment variable. Keep the default
-cookie path `/api/auth` and `SameSite=Lax` when pages and APIs share an origin.
+For direct server startup, supply the same environment variable. Leave
+`AUTH_SESSION_COOKIE_PATH` unset and keep `SameSite=Lax` when pages and APIs
+share an origin.
 HTTP sends the refresh credential without transport encryption. When the browser
 entry point uses HTTPS, set the value back to `true` even if the proxy's upstream
 connection remains HTTP.
@@ -102,8 +103,9 @@ Set `FLOW_WEB_CONTEXT_PATH=/flow` in the Compose deployment `.env`, or set
 `web.contextPath: /flow` in Helm values. With the current web image, the same
 setting moves the admin sign-in to `/flow/login`, the mobile app to `/flow/m/`,
 and the browser API to `/flow/api/`. The web container serves the SPA entry for
-deep links and maps the refresh cookie to `/flow/api/auth`. The Spring server
-can keep its default cookie path and internal API paths.
+deep links. By default, the browser scopes the refresh cookie to the directory of
+the public login URL, such as `/flow/api/auth`. Login, refresh, logout, and
+password change must use that same public directory.
 
 For a separate reverse proxy or gateway, route `/flow` and `/flow/…` to the
 web container on port 8080 and forward the request path with its prefix intact.
@@ -114,9 +116,9 @@ or use `/` for a root deployment.
 For a standalone static build, run `FLOW_WEB_CONTEXT_PATH=/flow npm run build`
 from `workflow-frontend`. Configure the gateway to serve the build under `/flow`,
 return the corresponding entry HTML for SPA routes, and forward `/flow/api/` to
-the server's `/api/`. Set the server's `AUTH_SESSION_COOKIE_PATH=/flow/api/auth`
-if that gateway does not rewrite the cookie path. If `VITE_API_BASE_URL` is
-explicitly configured, set it to the actual public API URL.
+the server's `/api/`. If `AUTH_SESSION_COOKIE_PATH` is explicitly configured,
+ensure the `Set-Cookie` header reaching the browser uses the public auth path.
+If `VITE_API_BASE_URL` is configured, set it to the actual public API URL.
 
 ## Optional Nacos service registration
 
