@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * 聚合后端动作、人员解析器和 UI 扩展的统一管理目录。
@@ -87,13 +88,7 @@ public class ExtensionCatalogService {
                                 String.CASE_INSENSITIVE_ORDER))
                 .toList();
 
-        int from = Math.min((currentPage - 1) * currentSize, matched.size());
-        int to = Math.min(from + currentSize, matched.size());
-        return new PageResult<>(
-                matched.subList(from, to),
-                matched.size(),
-                currentPage,
-                currentSize);
+        return catalogPage(matched, currentPage, currentSize);
     }
 
     /**
@@ -117,29 +112,58 @@ public class ExtensionCatalogService {
         String normalizedType = normalize(capabilityType);
         String normalizedKeyword = lower(keyword);
         int max = limit == null ? 20 : Math.max(1, Math.min(limit, 100));
-        List<ExtensionCatalogItem> candidates;
+        Stream<ExtensionCatalogItem> candidates;
         if ("FLOW_ACTION".equals(normalizedType)
                 && StringUtils.hasText(processConfigId)) {
-            candidates = flowActionCatalogService.listVisible(processConfigId)
-                    .stream()
-                    .map(this::actionItem)
-                    .toList();
+            candidates = visibleFlowActions(processConfigId);
         } else if ("PERSON_RESOLVER".equals(normalizedType)
                 && StringUtils.hasText(usage)) {
             candidates = personResolverCatalogService
                     .listVisible(usage, keyword, max)
                     .stream()
-                    .map(this::personItem)
-                    .toList();
+                    .map(this::personItem);
         } else {
-            candidates = allItems();
+            candidates = allItems().stream();
         }
-        return candidates.stream()
+        return selectableOptions(candidates
                 .filter(item -> !StringUtils.hasText(normalizedType)
                         || normalizedType.equals(item.getCapabilityType()))
+                .filter(item -> matchesEntityScope(item, entityCode)), normalizedKeyword)
+                .limit(max)
+                .toList();
+    }
+
+    /**
+     * 按关键字过滤当前流程可用的处理器，再计算总数和当前页。目录缩减时返回最后一个有效页。
+     *
+     * @param processConfigId 流程配置 ID，用于查询其绑定实体的可见目录
+     * @param keyword 名称、编码等目录字段的搜索文本，可为空
+     * @param pageNum 请求页码，从 1 开始
+     * @param pageSize 每页条数，上限为 100
+     * @return 当前页的处理器详情和完整匹配总数
+     * @throws IllegalArgumentException 未提供流程配置 ID 时抛出
+     */
+    public PageResult<ExtensionCatalogItem> flowActionOptions(
+            String processConfigId, String keyword, int pageNum, int pageSize) {
+        if (!StringUtils.hasText(processConfigId)) {
+            throw new IllegalArgumentException("流程配置 ID 不能为空");
+        }
+        List<ExtensionCatalogItem> matched = selectableOptions(
+                visibleFlowActions(processConfigId.trim()), lower(keyword)).toList();
+        int size = Math.max(1, Math.min(pageSize, 100));
+        int lastPage = matched.isEmpty() ? 1 : (matched.size() - 1) / size + 1;
+        return catalogPage(matched, Math.max(1, Math.min(pageNum, lastPage)), size);
+    }
+
+    private Stream<ExtensionCatalogItem> visibleFlowActions(String processConfigId) {
+        return flowActionCatalogService.listVisible(processConfigId).stream().map(this::actionItem);
+    }
+
+    private Stream<ExtensionCatalogItem> selectableOptions(
+            Stream<ExtensionCatalogItem> candidates, String normalizedKeyword) {
+        return candidates
                 .filter(item -> "ACTIVE".equals(item.getStatus()))
                 .filter(item -> !Boolean.FALSE.equals(item.getAvailable()))
-                .filter(item -> matchesEntityScope(item, entityCode))
                 .filter(item -> matchesKeyword(item, normalizedKeyword))
                 .sorted(Comparator
                         .comparing(
@@ -148,9 +172,15 @@ public class ExtensionCatalogService {
                                 String.CASE_INSENSITIVE_ORDER)
                         .thenComparing(
                                 item -> safe(item.getKey()),
-                                String.CASE_INSENSITIVE_ORDER))
-                .limit(max)
-                .toList();
+                                String.CASE_INSENSITIVE_ORDER));
+    }
+
+    /** 先用 long 计算页偏移，避免越界页码使偏移溢出。 */
+    private PageResult<ExtensionCatalogItem> catalogPage(
+            List<ExtensionCatalogItem> matched, int pageNum, int pageSize) {
+        int from = (int) Math.min((pageNum - 1L) * pageSize, matched.size());
+        int to = (int) Math.min(from + (long) pageSize, matched.size());
+        return new PageResult<>(matched.subList(from, to), matched.size(), pageNum, pageSize);
     }
 
     /**

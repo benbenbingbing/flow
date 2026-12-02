@@ -6,6 +6,9 @@ export const extensionCatalogApi = {
   },
   options(params = {}) {
     return request.get('/extension-catalog/options', { params })
+  },
+  flowActionOptions(params) {
+    return request.get('/extension-catalog/flow-action-options', { params })
   }
 }
 

@@ -5,6 +5,7 @@
 
 <template>
   <div
+    ref="previewRoot"
     class="linkage-form-preview"
     :class="form?.layoutType"
     :style="previewStyle"
@@ -197,6 +198,7 @@ import { useFormCustomValidation } from '@flow/workflow-core/vue/useFormCustomVa
 import { useFieldDictionaryOptions } from '@/composables/useFieldDictionaryOptions'
 import { CROSS_FIELD_ERROR_CODE } from '@flow/workflow-core/form-cross-field-validation'
 import { getCustomFormComponent, hasCustomFormComponent } from '@/extensions/core/registries/customComponentRegistry.js'
+import { scrollToFormValidationError } from '@/shared/form-validation-scroll'
 import { applyRuntimeFieldDefaults, buildRuntimeFieldRules, getFieldKey, getFormDataSourceBindings } from '@flow/workflow-core/form-runtime'
 import {
   createCustomFormActionSlotContract,
@@ -325,6 +327,8 @@ function applyFieldPatch(patch) {
 }
 
 const formRef = ref(null)
+const previewRoot = ref(null)
+let validationFieldCode = ''
 const customFormRef = ref(null)
 // 已发布表单的整表校验由扩展负责，缺失时不可用普通节点树替代。
 const missingCustomForm = computed(() => Boolean(props.form?.customComponent
@@ -470,8 +474,8 @@ const processedFields = computed(() => {
       const node = (props.form?.nodes || []).find(node =>
         node.bindingRef === field.fieldCode || String(node.bindingRef) === String(field.fieldId || field.id))
       const hasDynamicOptions = getFormDataSourceBindings(node || field, 'FIELD_OPTIONS').length > 0
-      // 发布快照可能仍留有 options；只接受宿主本次解析结果或当前代码表查询结果。
-      // 节点动态绑定优先；预加载完成前不能用代码表候选阻止组件加载该绑定。
+      // 发布快照可能仍留有 options；只接受宿主本次解析结果或当前数据字典查询结果。
+      // 节点动态绑定优先；预加载完成前不能用数据字典候选阻止组件加载该绑定。
       const options = hasDynamicOptions && field.runtimeOptionsSource !== 'DATA_SOURCE'
         ? undefined
         : field.runtimeOptions ?? entityField?.runtimeOptions ?? dictionaryOptions.value[dictType]
@@ -757,12 +761,13 @@ onMounted(() => {
   applyCalculatedValues()
 })
 
-// 验证表单
+/** 校验当前作用域并记录失败字段，宿主切换外层页签后再滚动。 */
 async function validate() {
+  validationFieldCode = ''
   if (missingCustomForm.value) return false
   const crossResult = await crossValidation.validate()
   if (!crossResult.valid) {
-    await revealCrossFieldError(crossResult.errors[0]?.fieldCode)
+    await revealValidationField(crossResult.errors[0]?.fieldCode)
     return false
   }
   // 提交级查重必须先于 Element Form 的整表校验。后者也会执行 BLUR 规则；若先前
@@ -772,9 +777,7 @@ async function validate() {
     () => formData.value
   )
   if (!uniqueResult.valid) {
-    await nodeFormRef.value?.revealValidationField?.(
-      firstUniqueErrorFieldCode.value
-    )
+    await revealValidationField(firstUniqueErrorFieldCode.value)
     return false
   }
   if (customFormRef.value?.validate) {
@@ -784,28 +787,35 @@ async function validate() {
   } else if (formRef.value) {
     try {
       await formRef.value.validate()
-    } catch {
+    } catch (invalidFields) {
+      validationFieldCode = Object.keys(invalidFields || {})[0] || ''
       return false
     }
   }
   const customResult = await customValidation.validate()
   if (!customResult.valid) {
-    await revealCrossFieldError(customResult.errors[0]?.fieldCode)
+    await revealValidationField(customResult.errors[0]?.fieldCode)
     return false
   }
   return true
 }
 
-/** 复用布局定位；字段平铺时滚动到字段，服务端错误与本地错误采用同一入口。 */
-async function revealCrossFieldError(fieldCode) {
+/** 本地规则和服务端错误共用字段定位，节点表单同时展开对应的容器。 */
+async function revealValidationField(fieldCode) {
+  validationFieldCode = fieldCode || ''
   if (nodeFormRef.value) await nodeFormRef.value.revealValidationField?.(fieldCode)
-  else { await nextTick(); formRef.value?.scrollToField?.(fieldCode) }
+}
+
+function scrollToValidationError() {
+  const field = nodeFormRef.value?.getValidationField()
+    || formRef.value?.getField(validationFieldCode)?.$el
+  return scrollToFormValidationError(previewRoot.value, field)
 }
 
 async function applyServerValidationError(error) {
   if (error?.errorCode !== CROSS_FIELD_ERROR_CODE) return false
   const result = crossValidation.applyServerErrors(error.currentData?.fieldErrors || [])
-  if (result.errors.length) await revealCrossFieldError(result.errors[0].fieldCode)
+  if (result.errors.length) await revealValidationField(result.errors[0].fieldCode)
   return result.errors.length > 0
 }
 
@@ -813,6 +823,7 @@ async function applyServerValidationError(error) {
 defineExpose({
   validate,
   applyServerValidationError,
+  scrollToValidationError,
   getData: () => formData.value,
   getValidationError: () => (missingCustomForm.value ? missingCustomFormMessage.value : '') || firstCustomValidationError.value || firstCrossFieldError.value || firstUniqueError.value
 })

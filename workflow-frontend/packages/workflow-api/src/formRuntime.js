@@ -12,9 +12,13 @@ export function createFormRuntimeApi(request) {
     getEntityFields(entityId) {
       return request.get(`/entity-form/entity/${entityId}/fields`)
     },
-    /** 读取字段绑定的代码表；保存值使用 itemCode，展示使用 itemLabel。 */
+    /** 读取字段绑定的数据字典；保存值使用 itemCode，展示使用 itemLabel。 */
     getDictionaryItems(dictCode) {
       return request.get(`/system/dict/item/tree/code/${encodeURIComponent(dictCode)}`)
+    },
+    /** 选择器需要表状态来限制新选，也需要保留停用项供历史编码回显。 */
+    getPickerDictionary(dictCode) {
+      return request.get(`/system/dict/item/tree/code/${encodeURIComponent(dictCode)}`, { params: { view: 'picker' } })
     },
     getProgress(instanceId) {
       return request.get(`/process-instance/${encodeURIComponent(instanceId)}/progress`, {})

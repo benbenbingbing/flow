@@ -16,6 +16,23 @@
  * @property {Object} [params] 业务规则参数，由调用方明确提供。
  * @property {AbortSignal} [signal] 可选取消信号；异步实现自行传给请求工具。
  *
+ * 表单宿主在提交时传入的 context 示例（子表场景 formData 为当前行，record.id 为行 id）：
+ * {
+ *   fieldCode: 'amount',                              // 当前字段编码
+ *   field: { fieldCode: 'amount', fieldType: 'DECIMAL', ... }, // 字段配置克隆
+ *   formData: { amount: 1200, currency: 'CNY', ... }, // 整表单快照，跨字段比较用它
+ *   record: { id: '1901234567890' },                  // 记录信封，新建时为 { id: null }
+ *   form: { entityCode: 'expense', ... },             // 表单配置
+ *   entityCode: 'expense',
+ *   mode: 'edit',                                     // create | edit | approve | view
+ *   trigger: 'SUBMIT',                                // CHANGE | BLUR | SUBMIT
+ *   params: { maxAmount: 1000 },                      // 设计器绑定的规则参数（默认值 + rule.params）
+ *   signal: AbortSignal,                              // 数据变化或重复触发时 abort
+ *   parent: {}, row: {}, pageParams: {}               // 父记录、子表当前行、页面参数
+ * }
+ * 所有值均为深克隆，校验器只能读取；当前登录用户、流程实例等 ctx.* 上下文参数
+ * 不在此 context 中，需要时经 pageParams 传入或配合 signal 异步请求接口获取。
+ *
  * @typedef {{valid: boolean, message: string}} ValidationResult
  * @typedef {boolean|string|{valid: boolean, message?: string}} ValidationOutcome
  * @callback Validate

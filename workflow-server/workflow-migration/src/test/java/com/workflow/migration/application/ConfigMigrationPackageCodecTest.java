@@ -9,6 +9,8 @@ import com.workflow.migration.infrastructure.persistence.record.ConfigMigrationA
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -88,6 +90,34 @@ class ConfigMigrationPackageCodecTest {
                 ConfigMigrationAssetService.PROCESS.equals(value.get("type"))));
         assertFalse(dependencies.stream().anyMatch(value ->
                 "expense-review-form".equals(value.get("key"))));
+    }
+
+    @Test
+    void selectedFormCarriesDictionaryPickerDependencyThroughPackageRoundTrip() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        ConfigMigrationPackageCodec codec = codec("test-signing-key");
+        ConfigMigrationAsset asset = entityAsset();
+        var snapshot = new LinkedHashMap<String, Object>(json.readValue(asset.getSnapshotJson(),
+                new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() { }));
+        String props = json.writeValueAsString(Map.of("componentType", "data_picker", "componentProps",
+                json.writeValueAsString(Map.of("pickerSource", "DICTIONARY", "pickerDict", Map.of("dictCode", "unit_codes")))));
+        snapshot.put("forms", List.of(Map.of("formKey", "default", "nodes", List.of(Map.of("propsDocument", props))),
+                Map.of("formKey", "review")));
+        var assetService = mock(ConfigMigrationAssetService.class, CALLS_REAL_METHODS);
+        ReflectionTestUtils.setField(assetService, "objectMapper", json);
+        var dependencies = new ArrayList<Map<String, Object>>();
+        ReflectionTestUtils.invokeMethod(assetService, "collectExtensionDependencies", snapshot, dependencies);
+        assertTrue(dependencies.stream().anyMatch(value -> "DICTIONARY".equals(value.get("type"))
+                && "unit_codes".equals(value.get("key")) && Boolean.TRUE.equals(value.get("required"))));
+        snapshot.put("dependencies", dependencies);
+        asset.setSnapshotJson(json.writeValueAsString(snapshot));
+
+        var selections = Map.<String, Object>of(asset.getId(), Map.of("full", false, "sections", List.of("forms"), "formKeys", List.of("default")));
+        var decoded = codec.decode(codec.encode("WFP-TEST-UNITS", "REL-DICTIONARY-PICKER", List.of(asset), selections).data()).assets().get(0);
+        assertTrue(decoded.dependencies().containsAll(dependencies));
+        assertEquals(List.of(Map.of("formKey", "default", "nodes", List.of(Map.of("propsDocument", props)))), decoded.snapshot().get("forms"));
+        var unreferenced = codec.selectSnapshot(snapshot, Map.of("full", false, "sections", List.of("forms"), "formKeys", List.of("review")));
+        assertFalse(String.valueOf(unreferenced.get("dependencies")).contains("unit_codes"));
     }
 
     @Test

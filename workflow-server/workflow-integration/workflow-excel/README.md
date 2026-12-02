@@ -179,7 +179,7 @@ private Integer status;
 `allowCode=false` 仅接受显示名称；`strict=false` 允许未知值按字段类型原样转换，无法转换成目标类型的文本仍报错。
 字符串代码保留前导零，枚举代码使用枚举常量名，Boolean 代码使用 `true` / `false`。
 代码、名称及其对应的 Java 值必须唯一；名称与其他代码冲突也会报错，避免双向转换产生歧义。
-该转换器提供静态映射，数据库字典等动态代码表由业务模块通过自定义 EasyExcel Converter 实现。
+该转换器提供静态映射，数据库字典等动态数据字典由业务模块通过自定义 EasyExcel Converter 实现。
 
 转换完成后才执行读取监听器的字段校验；格式转换错误使用 EasyExcel 的 `ExcelDataConvertException` 保留行列位置。
 

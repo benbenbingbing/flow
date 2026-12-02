@@ -5,7 +5,7 @@ const configured = value => Array.isArray(value) ? value.length > 0 : value != n
 export function assertSupportedEntityOptions(entity) {
   for (const field of entity.fields || []) {
     if (configured(field.optionsJson) || configured(field.options)) throw new Error(`${entity.businessKey}.${field.fieldCode}: 不再支持内嵌选项`)
-    if (selectionTypes.has(String(field.fieldType).toUpperCase()) && !field.dictType) throw new Error(`${entity.businessKey}.${field.fieldCode}: 选择字段必须绑定代码表`)
+    if (selectionTypes.has(String(field.fieldType).toUpperCase()) && !field.dictType) throw new Error(`${entity.businessKey}.${field.fieldCode}: 选择字段必须绑定数据字典`)
   }
   for (const form of entity.forms || []) {
     for (const field of form.fields || []) {

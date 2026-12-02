@@ -7,9 +7,12 @@ import com.workflow.process.cc.infrastructure.flowable.ProcessCcEventListener;
 import com.workflow.process.assignment.infrastructure.flowable.PersonResolverTaskAssignmentListener;
 import com.workflow.process.action.infrastructure.flowable.FlowActionEngineEventListener;
 import com.workflow.process.task.application.WorkflowAutoSkipService;
+import com.workflow.process.task.infrastructure.flowable.HistoryReturnUserTaskInterceptor;
 import com.workflow.process.sla.runtime.application.TaskSlaProcessStateListener;
 import lombok.RequiredArgsConstructor;
 import org.flowable.engine.RuntimeService;
+import org.flowable.spring.boot.ProcessEngineConfigurationConfigurer;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import jakarta.annotation.PostConstruct;
@@ -44,6 +47,15 @@ public class FlowableEventListenerConfig {
     /** 流程挂起/激活时同步暂停或恢复任务SLA */
     private final TaskSlaProcessStateListener
             taskSlaProcessStateListener;
+    /** 加签源任务删除清理：引擎直接删除任务时同事务关闭孤儿加签编排 */
+    private final com.workflow.process.task.infrastructure.flowable.AddSignSourceTaskCleanupListener
+            addSignSourceTaskCleanupListener;
+
+    /** 在引擎初始化时注册回退创建拦截器，供目标节点评估跳过表达式前调用。 */
+    @Bean
+    static ProcessEngineConfigurationConfigurer historyReturnUserTaskConfigurer() {
+        return configuration -> configuration.setCreateUserTaskInterceptor(new HistoryReturnUserTaskInterceptor());
+    }
 
     /**
      * 注册 Flowable 运行时事件监听器。
@@ -82,5 +94,8 @@ public class FlowableEventListenerConfig {
 
         runtimeService.addEventListener(
                 taskSlaProcessStateListener);
+
+        // 引擎删除任务（或签汇聚、干预跳转、终止等）时同事务关闭其上的进行中加签。
+        runtimeService.addEventListener(addSignSourceTaskCleanupListener);
     }
 }

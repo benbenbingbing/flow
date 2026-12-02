@@ -2,6 +2,8 @@ package com.workflow.entity.ui.application.validation;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workflow.core.serialization.JsonDocumentCodec;
+import com.workflow.entity.definition.infrastructure.persistence.mapper.EntityFieldMapper;
+import com.workflow.port.system.SysDictPort;
 import com.workflow.entity.ui.infrastructure.persistence.mapper.UiExtensionDefinitionMapper;
 import com.workflow.entity.ui.infrastructure.persistence.record.UiExtensionDefinition;
 import com.workflow.entity.list.infrastructure.persistence.record.EntityListField;
@@ -105,7 +107,7 @@ class UiConfigInterfaceReferenceValidatorTest {
         UiConfigInterfaceReferenceValidator validator =
                 new UiConfigInterfaceReferenceValidator(
                         mock(UiExtensionDefinitionMapper.class),
-                        new JsonDocumentCodec(objectMapper));
+                        new JsonDocumentCodec(objectMapper), mock(EntityFieldMapper.class), mock(SysDictPort.class));
 
         assertThrows(IllegalArgumentException.class,
                 () -> validator.validateListDraft(
@@ -231,7 +233,7 @@ class UiConfigInterfaceReferenceValidatorTest {
         return new TestContext(
                 new UiConfigInterfaceReferenceValidator(
                         mapper,
-                        codec),
+                        codec, mock(EntityFieldMapper.class), mock(SysDictPort.class)),
                 definition);
     }
 

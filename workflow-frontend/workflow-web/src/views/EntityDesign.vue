@@ -313,7 +313,7 @@
                   :disabled="isSelectedFieldStructureLocked"
                   @change="changeOptionSource"
                 >
-                  <el-radio-button value="DICTIONARY">代码表</el-radio-button>
+                  <el-radio-button value="DICTIONARY">数据字典</el-radio-button>
                   <el-radio-button value="INTERFACE">只读接口</el-radio-button>
                 </el-radio-group>
               </el-form-item>
@@ -338,12 +338,12 @@
                 </el-select>
                 <el-button v-if="optionsInterfacesError" link type="danger" @click="loadOptionsInterfaces">加载失败，重试</el-button>
               </el-form-item>
-              <el-form-item v-else label="代码表" required>
+              <el-form-item v-else label="数据字典" required>
                 <template #label>
                   <ConfigHelpLabel
-                    label="代码表"
-                    :content="(isSelectedFieldStructureLocked ? '字段已发布，代码表绑定已锁定，仍可查看或维护当前代码表。' : '')
-                      + '数据保存代码项编码，显示名称从代码表关联解析。'"
+                    label="数据字典"
+                    :content="(isSelectedFieldStructureLocked ? '字段已发布，数据字典绑定已锁定，仍可查看或维护当前数据字典。' : '')
+                      + '数据保存字典项编码，显示名称从数据字典关联解析。'"
                   />
                 </template>
                 <div class="field-dict-binding">
@@ -1201,7 +1201,7 @@ const optionsInterfaces = ref([])
 const optionsInterfacesLoading = ref(false)
 const optionsInterfacesError = ref(false)
 
-/** 接口与代码表互斥，来源只在未发布字段中可更换。 */
+/** 接口与数据字典互斥，来源只在未发布字段中可更换。 */
 function changeOptionSource(source) {
   if (!selectedField.value || isSelectedFieldStructureLocked.value) return
   selectedField.value.optionSource = source
@@ -1251,15 +1251,15 @@ const isReference = computed(() => {
   return selectedField.value && ['REFERENCE', 'MULTI_REFERENCE'].includes(selectedField.value.fieldType)
 })
 
-/** 首次进入和新建代码表后刷新候选项；失败时保留现有名称回显，并允许在选择弹窗重试。 */
+/** 首次进入和新建数据字典后刷新候选项；失败时保留现有名称回显，并允许在选择弹窗重试。 */
 const loadDictOptions = async () => {
   dictOptionsLoading.value = true
   dictOptionsError.value = ''
   try {
     dictOptions.value = await getDictList() || []
   } catch (error) {
-    console.error('加载代码表失败:', error)
-    dictOptionsError.value = '加载代码表失败，请重试'
+    console.error('加载数据字典失败:', error)
+    dictOptionsError.value = '加载数据字典失败，请重试'
   } finally {
     dictOptionsLoading.value = false
   }
@@ -1351,7 +1351,7 @@ const openQuickDictDialog = () => {
   quickDictField.value = selectedField.value
   const fieldCode = selectedField.value?.fieldCode || ''
   const baseCode = fieldCode ? `${entityData.value.entityCode}_${fieldCode}`.toLowerCase() : ''
-  // 新建其他代码表时避开已知编码；服务端仍负责覆盖停用代码表和并发创建的唯一性校验。
+  // 新建其他数据字典时避开已知编码；服务端仍负责覆盖停用数据字典和并发创建的唯一性校验。
   const usedCodes = new Set([...dictOptions.value.map(dict => dict.dictCode), selectedField.value.dictType])
   let dictCode = baseCode
   for (let suffix = 2; dictCode && usedCodes.has(dictCode); suffix++) dictCode = `${baseCode}_${suffix}`
@@ -1362,7 +1362,7 @@ const openQuickDictDialog = () => {
   quickDictVisible.value = true
 }
 
-/** 新代码表创建后更新当前字段草稿，并刷新可选代码表；字段仍由原有保存流程持久化。 */
+/** 新数据字典创建后更新当前字段草稿，并刷新可选数据字典；字段仍由原有保存流程持久化。 */
 const handleQuickDictCreated = async (dict) => {
   // 异步创建期间即使当前选中字段变化，也只能回写打开弹窗时的未发布字段。
   const field = quickDictField.value
@@ -1372,7 +1372,7 @@ const handleQuickDictCreated = async (dict) => {
   await loadDictOptions()
 }
 
-/** 查看和维护都使用当前绑定，不触碰字段草稿；抽屉按编码读取，支持已停用代码表。 */
+/** 查看和维护都使用当前绑定，不触碰字段草稿；抽屉按编码读取，支持已停用数据字典。 */
 const openBoundDict = (manage) => {
   if (!selectedField.value?.dictType || !canViewDictionary.value || (manage && !canManageDictionary.value)) return
   boundDictCode.value = selectedField.value.dictType

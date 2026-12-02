@@ -6,6 +6,7 @@
         <el-radio-group :model-value="sourceMode" @update:model-value="changeSource">
           <el-radio-button value="ENTITY_LIST">实体列表</el-radio-button>
           <el-radio-button value="INTERFACE">自定义接口</el-radio-button>
+          <el-radio-button value="DICTIONARY" :disabled="!dictionarySupported">数据字典</el-radio-button>
         </el-radio-group>
       </el-form-item>
       <template v-if="sourceMode === 'ENTITY_LIST'">
@@ -27,6 +28,12 @@
           <span v-else-if="listLoading">正在读取列表配置…</span>
         </el-form-item>
       </template>
+      <el-form-item v-else-if="sourceMode === 'DICTIONARY'" label="数据字典" required>
+        <DictDefinitionPicker :model-value="dictionaryCode" :options="dictionaryOptions"
+          :loading="dictionaryLoading" :error="dictionaryError" :disabled="!dictionarySupported"
+          @update:model-value="changeDictionary" @retry="loadDictionaries" />
+        <span v-if="dictionaryUnavailable" class="picker-note">当前数据字典不存在或已停用，请检查数据字典配置。</span>
+      </el-form-item>
       <template v-else>
         <DataPickerInterfaceBinding v-for="usage in recordInterfaceUsages" :key="usage.code"
           :label="usage.label" :help="usage.help" :placeholder="usage.placeholder" :binding="binding(usage.code)" :options="interfaces[usage.code]"
@@ -110,7 +117,7 @@
 
     <section class="picker-settings-group" aria-label="选择后写入">
       <h4 class="picker-settings-heading">选择后写入</h4>
-      <el-form-item v-if="fieldType === 'STRING'" label="写入方式">
+      <el-form-item v-if="fieldType === 'STRING' && sourceMode !== 'DICTIONARY'" label="写入方式">
         <el-select :model-value="writeMode" @update:model-value="value => update({ pickerValueMode: value, pickerWriteField: undefined })">
           <el-option label="记录标识" value="KEY" />
           <el-option label="指定字段值" value="FIELD" />
@@ -162,18 +169,21 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { safeParseConfig, stringifyConfig } from '@flow/workflow-core/config-runtime'
-import { DATA_PICKER_USAGES, DEFAULT_PICKER_SCHEMA, isEntityListPicker, normalizePickerSchema,
-  pickerListSchema, pickerQuerySchemaFields, pickerSchemaSource, pickerWriteMode, pickerWriteTypeCompatible } from '@flow/workflow-core/data-picker'
+import { DATA_PICKER_USAGES, DEFAULT_PICKER_SCHEMA, DICTIONARY_PICKER_SCHEMA, isDictionaryPicker, isEntityListPicker,
+  normalizePickerSchema, pickerListSchema, pickerQuerySchemaFields, pickerSchemaSource, pickerWriteMode,
+  pickerWriteTypeCompatible, supportsDictionaryPicker } from '@flow/workflow-core/data-picker'
 import { createFormDataSourceRuntime } from '@flow/workflow-core/form-runtime'
 import { areEntitySelectionTypesCompatible } from '@flow/workflow-core/entity-selection-mapping'
 import { listFilterParameterSchema } from '@flow/workflow-core/page-parameters'
 import { uiExtensionApi } from '@/api/uiConfig'
 import { entityListConfigApi } from '@/api/entityListConfig'
 import { getEntityFields } from '@/api/entityForm'
+import { getDictList } from '@/api/system/dict'
 import { parseJsonConfig } from '@/utils/jsonConfig'
 import { normalizeRows } from '@/components/related-content/relatedContentOptions.js'
 import { loadPublishedListSettings } from '@/views/form-designer/useReferenceListSettings'
 import ConfigHelpLabel from '@/components/ConfigHelpLabel.vue'
+import DictDefinitionPicker from '@/components/DictDefinitionPicker.vue'
 import EntityDefinitionPicker from '@/components/EntityDefinitionPicker.vue'
 import PageParameterMappingEditor from '@/components/page-parameters/PageParameterMappingEditor.vue'
 import DataPickerInterfaceBinding from './DataPickerInterfaceBinding.vue'
@@ -186,18 +196,27 @@ const props = defineProps({
 const loading = ref(false), sampleText = ref('{}'), listLoading = ref(false), listError = ref('')
 const lists = ref([]), publishedList = ref(null), listEntityFields = ref([])
 const inputDrafts = ref({}), inputErrors = ref({})
+const dictionaries = ref(null), dictionaryLoading = ref(false), dictionaryError = ref('')
 let settingsActive = true
 onBeforeUnmount(() => { settingsActive = false })
 const config = computed(() => safeParseConfig(props.field.componentProps))
-const sourceMode = computed(() => isEntityListPicker(config.value) ? 'ENTITY_LIST' : 'INTERFACE')
+const sourceMode = computed(() => isDictionaryPicker(config.value) ? 'DICTIONARY'
+  : isEntityListPicker(config.value) ? 'ENTITY_LIST' : 'INTERFACE')
 const listConfig = computed(() => config.value.pickerList || {})
 const listParameterSchema = computed(() => listFilterParameterSchema(publishedList.value?.viewConfig))
 const schemaMode = computed(() => pickerSchemaSource(config.value, Boolean(binding('FIELD_PICKER_SCHEMA')?.extensionId)))
 const editsRecordSchema = computed(() => ['MANUAL', 'QUERY_SCHEMA'].includes(schemaMode.value))
-const schema = computed(() => sourceMode.value === 'ENTITY_LIST'
-  ? (publishedList.value ? pickerListSchema(publishedList.value.fields, listEntityFields.value) : config.value.pickerSchema)
-  : schemaMode.value === 'DEFAULT' ? DEFAULT_PICKER_SCHEMA : config.value.pickerSchema)
+const schema = computed(() => {
+  if (sourceMode.value === 'DICTIONARY') return dictionaryCode.value ? DICTIONARY_PICKER_SCHEMA : null
+  if (sourceMode.value === 'ENTITY_LIST' && publishedList.value) return pickerListSchema(publishedList.value.fields, listEntityFields.value)
+  return sourceMode.value === 'INTERFACE' && schemaMode.value === 'DEFAULT' ? DEFAULT_PICKER_SCHEMA : config.value.pickerSchema
+})
 const fieldType = computed(() => String(props.field.fieldType || '').toUpperCase())
+const dictionaryCode = computed(() => config.value.pickerDict?.dictCode || '')
+const dictionarySupported = computed(() => supportsDictionaryPicker(fieldType.value, props.field.dictType))
+const dictionaryOptions = computed(() => (dictionaries.value || []).filter(item => fieldType.value !== 'SELECT' || item.dictCode === props.field.dictType))
+const dictionaryUnavailable = computed(() => dictionaryCode.value && dictionaries.value
+  && !dictionaryOptions.value.some(item => item.dictCode === dictionaryCode.value))
 const writeMode = computed(() => pickerWriteMode(config.value, fieldType.value))
 const writeFields = computed(() => (schema.value?.fields || []).filter(item => pickerWriteTypeCompatible(item.type, fieldType.value)))
 const fieldTypes = ['STRING', 'TEXT', 'INTEGER', 'LONG', 'DECIMAL', 'DOUBLE', 'NUMBER', 'BOOLEAN', 'DATE', 'DATETIME', 'RICH_TEXT']
@@ -283,6 +302,9 @@ watch(selectedList, async (list, _, onCleanup) => {
     if (current) listLoading.value = false
   }
 })
+watch(sourceMode, mode => {
+  if (mode === 'DICTIONARY' && !dictionaries.value) loadDictionaries()
+}, { immediate: true })
 watch(() => props.field, field => {
   inputDrafts.value = { ...field.pickerInputDrafts }
   inputErrors.value = { ...field.pickerInputErrors }
@@ -290,6 +312,18 @@ watch(() => props.field, field => {
 }, { immediate: true })
 
 function updateList(patch) { update({ pickerList: { ...listConfig.value, ...patch } }) }
+/** 目录只在使用数据字典时加载；SELECT 候选沿用实体绑定，避免保存时使用不同的代码集合。 */
+async function loadDictionaries() {
+  if (dictionaryLoading.value) return
+  dictionaryLoading.value = true
+  dictionaryError.value = ''
+  try { dictionaries.value = normalizeRows(await getDictList()) }
+  catch (error) { dictionaryError.value = error.message || '读取数据字典失败' }
+  finally { dictionaryLoading.value = false }
+}
+function changeDictionary(value) {
+  update({ pickerDict: { dictCode: value } })
+}
 function selectEntity(entity) {
   if (String(listConfig.value.entityId || '') === String(entity?.id || '')) return
   update({ pickerList: { entityId: entity?.id, entityCode: entity?.entityCode }, pickerSchema: undefined, pickerWriteField: undefined, pickerMappings: [] })
@@ -314,7 +348,9 @@ function changeSource(value) {
   for (const usage of DATA_PICKER_USAGES) writeBinding(usage, null)
   inputDrafts.value = {}; inputErrors.value = {}
   rememberInputDrafts()
-  update({ pickerSource: value, pickerSchemaSource: 'DEFAULT', pickerList: undefined, pickerSchema: undefined, pickerWriteField: undefined, pickerMappings: [] })
+  update({ pickerSource: value, pickerSchemaSource: value === 'DICTIONARY' ? undefined : 'DEFAULT',
+    pickerList: undefined, pickerDict: undefined, pickerSchema: undefined, pickerWriteField: undefined,
+    pickerValueMode: value === 'DICTIONARY' ? 'KEY' : config.value.pickerValueMode, pickerMappings: [] })
 }
 function changeSchemaMode(value) {
   if (value !== 'INTERFACE') writeBinding('FIELD_PICKER_SCHEMA', null)
@@ -427,6 +463,7 @@ async function loadSchema() {
 .picker-grid-row > * { min-width: 0; }
 .picker-grid-row > .el-button { margin: 0; }
 .picker-grid-head, .picker-compact-label, .picker-field-count { color: var(--el-text-color-secondary); font-size: 12px; line-height: 18px; }
+.picker-note { width: 100%; color: var(--el-color-warning); font-size: 12px; }
 .picker-grid-head { padding-top: 3px; }
 .picker-mapping-arrow { color: var(--el-text-color-secondary); text-align: center; }
 .picker-compact-label { display: none; }

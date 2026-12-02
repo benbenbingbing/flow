@@ -194,12 +194,9 @@
                 :content="handlerHelp"
               />
             </template>
-            <ExtensionCapabilityPicker
+            <FlowActionHandlerPicker
               v-model="editingAction.actionDefinitionId"
-              capability-type="FLOW_ACTION"
-              value-field="id"
-              placeholder="输入名称或编码搜索当前实体可用动作"
-              :context-params="handlerContextParams"
+              :process-config-id="processId"
               :current-option="currentHandlerCatalogOption"
               @selected="onHandlerSelected"
             />
@@ -366,7 +363,7 @@ import { extensionCatalogApi } from '@/api/system/extension'
 import { useUserStore } from '@/stores/user'
 import ConfigHelpLabel from '@/components/ConfigHelpLabel.vue'
 import { getConfigFieldHelp } from '@/shared/config-field-help'
-import ExtensionCapabilityPicker from '@/components/ExtensionCapabilityPicker.vue'
+import FlowActionHandlerPicker from '@/components/FlowActionHandlerPicker.vue'
 import SettingsSection from '@/components/SettingsSection.vue'
 import JsonConfigLabel from '@/components/JsonConfigLabel.vue'
 import ConfigSchemaEditor from '@/components/ConfigSchemaEditor.vue'
@@ -463,8 +460,8 @@ function predecessorName(action) {
 }
 const currentTimingOption = computed(() => timingOptions.value.find(item => item.value === editingAction.value.triggerTiming))
 const currentHandler = computed(() => handlers.value.find(item =>
-  item.definitionId === editingAction.value.actionDefinitionId
-  || item.beanName === editingAction.value.interfaceName
+  item.id === editingAction.value.actionDefinitionId
+  || item.sourceName === editingAction.value.interfaceName
 ))
 // 将当前选项的上下文与通用规则合并到帮助中，切换时机、处理器或策略后说明同步更新。
 const timingHelp = computed(() => [
@@ -479,18 +476,11 @@ const failureStrategyHelp = computed(() => [
   getConfigFieldHelp('process.actionFailureStrategy'),
   currentStrategy.value?.description || '动作抛出异常后调用，无需额外配置失败触发条件。'
 ].filter(Boolean).join(' '))
-const handlerContextParams = computed(() => ({
-  processConfigId: props.processId
-}))
 const currentHandlerCatalogOption = computed(() => {
   if (!editingAction.value.actionDefinitionId) return null
-  const handler = currentHandler.value
-  return {
+  return currentHandler.value || {
     id: editingAction.value.actionDefinitionId,
-    key: handler?.actionCode || editingAction.value.interfaceName,
-    displayName: handler?.displayName || editingAction.value.interfaceName,
-    sourceName: handler?.beanName || editingAction.value.interfaceName,
-    description: handler?.description || ''
+    key: editingAction.value.interfaceName
   }
 })
 const availableTemplates = computed(() => templates.filter(template => {
@@ -588,12 +578,11 @@ async function openFieldAssignment() {
     if (binding !== [props.processId, props.scopeType, props.elementId].join(':')) return
     const option = (options || []).find(option => option.sourceName === ENTITY_FIELD_ASSIGNMENT_HANDLER)
     if (!option) throw new Error('实体字段赋值动作当前不可用，请联系管理员检查动作目录。')
-    const handler = normalizeCatalogHandler(option)
-    rememberHandler(handler)
+    rememberHandler(option)
     showActionDialog()
     Object.assign(editingAction.value, {
-      actionName: '实体字段赋值', actionDefinitionId: handler.definitionId,
-      interfaceName: handler.beanName, triggerTiming: 'TRANSITION_TAKEN',
+      actionName: '实体字段赋值', actionDefinitionId: option.id,
+      interfaceName: option.sourceName, triggerTiming: 'TRANSITION_TAKEN',
       executionMode: 'IN_TRANSACTION', failurePolicy: 'ROLLBACK'
     })
   } catch (error) { ElMessage.error(error?.message || '加载实体字段赋值动作失败') }
@@ -645,11 +634,11 @@ function onExecutionModeChange(value) {
   if (editingAction.value.failurePolicy !== 'CUSTOM') editingAction.value.failurePolicy = value === 'AFTER_COMMIT' ? 'RETRY' : 'ROLLBACK'
 }
 
+/** 同步动作处理器的 Bean 绑定，并按所选处理器调整参数编辑器和推荐执行方式。 */
 function onHandlerSelected(option) {
   const previousName = editingAction.value.interfaceName
-  const selected = option ? normalizeCatalogHandler(option) : null
-  if (selected) rememberHandler(selected)
-  editingAction.value.interfaceName = selected?.beanName || ''
+  if (option) rememberHandler(option)
+  editingAction.value.interfaceName = option?.sourceName || ''
   if (previousName !== editingAction.value.interfaceName
       && (previousName === ENTITY_FIELD_ASSIGNMENT_HANDLER || isFieldAssignment.value)) {
     // 两种编辑器的参数结构不同，切换处理器时不能把旧结构当作普通文本重新保存。
@@ -665,50 +654,33 @@ function onHandlerSelected(option) {
 }
 
 async function loadSelectedHandler() {
-  if (!editingAction.value.interfaceName && !editingAction.value.actionDefinitionId) return
+  const action = editingAction.value
+  const { interfaceName, actionDefinitionId } = action
+  if (!interfaceName && !actionDefinitionId) return
   try {
     const items = await extensionCatalogApi.options({
       capabilityType: 'FLOW_ACTION',
       processConfigId: props.processId,
-      keyword: editingAction.value.interfaceName || undefined,
+      keyword: interfaceName || undefined,
       limit: 20
     })
+    // 回显请求可能在用户切换或清空处理器后返回，只有原绑定仍在编辑时才补全旧数据。
+    if (!actionDialogVisible.value || action !== editingAction.value
+      || interfaceName !== action.interfaceName || actionDefinitionId !== action.actionDefinitionId) return
     const option = (items || []).find(item =>
-      item.id === editingAction.value.actionDefinitionId
-        || item.sourceName === editingAction.value.interfaceName
-        || item.key === editingAction.value.interfaceName)
+      item.id === actionDefinitionId || item.sourceName === interfaceName || item.key === interfaceName)
     if (!option) return
-    const handler = normalizeCatalogHandler(option)
-    rememberHandler(handler)
-    editingAction.value.actionDefinitionId ||= handler.definitionId
-    editingAction.value.interfaceName ||= handler.beanName
+    rememberHandler(option)
+    action.actionDefinitionId ||= option.id
+    action.interfaceName ||= option.sourceName
   } catch {
     // 旧动作继续按已保存编码回显，保存时由后端做最终可用性校验。
   }
 }
 
-function normalizeCatalogHandler(option) {
-  return {
-    definitionId: option.id,
-    actionCode: option.key,
-    beanName: option.sourceName,
-    displayName: option.displayName,
-    description: option.description,
-    visibilityScope: option.visibilityScope,
-    entityCodes: option.entityCodes || [],
-    supportedTriggerTimings: option.supportedTriggerTimings || [],
-    supportedExecutionModes: option.supportedExecutionModes || [],
-    recommendedExecutionMode: option.recommendedExecutionMode,
-    extraParamSchema: option.extraParamSchema || {},
-    dynamicExtraParams: option.dynamicExtraParams === true,
-    retryable: option.retryable
-  }
-}
-
 function rememberHandler(handler) {
   const index = handlers.value.findIndex(item =>
-    item.definitionId === handler.definitionId
-      || item.beanName === handler.beanName)
+    item.id === handler.id || item.sourceName === handler.sourceName)
   if (index >= 0) handlers.value.splice(index, 1, handler)
   else handlers.value.push(handler)
 }
@@ -865,7 +837,7 @@ function failurePolicyLabel(value) {
 
 function handlerLabel(action) {
   const handler = handlers.value.find(item =>
-    item.definitionId === action.actionDefinitionId || item.beanName === action.interfaceName
+    item.id === action.actionDefinitionId || item.sourceName === action.interfaceName
   )
   return handler?.displayName || action.interfaceName
 }

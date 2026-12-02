@@ -369,7 +369,7 @@ public class EntityFieldDefinitionService {
             // 只以服务端保存的发布状态为准，不查询业务数据；换绑或清空都会改变历史值的解释。
             throw new BusinessConflictException(
                     "ENTITY_FIELD_DICTIONARY_LOCKED",
-                    "系统字段或已发布字段不能修改代码表绑定，请维护当前代码表的代码项");
+                    "系统字段或已发布字段不能修改数据字典绑定，请维护当前数据字典的字典项");
         }
         if (locked
                 && isReferenceTargetField(current.getFieldType())

@@ -15,6 +15,7 @@
     :data-node-type="nodeType"
     :class="{
       active: selectedNodeId === node.id,
+      'is-draggable': !dragDisabled,
       'is-container': containerNode,
       'is-grid-child': withinGrid
     }"

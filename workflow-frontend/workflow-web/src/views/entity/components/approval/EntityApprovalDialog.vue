@@ -890,13 +890,16 @@ interface ApprovalFormValidationResult {
 
 /** 把服务端字段错误分发到所有表单页签，并定位第一个可操作的错误。 */
 async function showServerValidationErrors(error: any) {
-  let firstTab = ''
+  const session = archiveSession
+  let firstTarget: ReturnType<typeof approvalValidationTargets>[number] | undefined
   for (const target of approvalValidationTargets()) {
-    if (await target.formRef.applyServerValidationError?.(error)) {
-      firstTab ||= target.name || ''
-    }
+    const applied = await target.formRef.applyServerValidationError?.(error)
+    if (session !== archiveSession) return
+    if (applied) firstTarget ||= target
   }
-  if (firstTab) activeDialogTab.value = firstTab
+  if (!firstTarget) return
+  activeDialogTab.value = firstTarget.name
+  await firstTarget.formRef.scrollToValidationError()
 }
 
 /** 包含未激活的表单页签，供本地校验与服务端错误定位共用。 */
@@ -920,10 +923,13 @@ function approvalValidationTargets() {
  * 若只返回 boolean，用户既看不到错误字段，也只能得到误导性的“必填项”提示。
  */
 async function validateApprovalForms(): Promise<ApprovalFormValidationResult> {
+  const session = archiveSession
   for (const target of approvalValidationTargets()) {
-    if ((await target.formRef.validate?.()) !== false) continue
+    const valid = await target.formRef.validate?.()
+    if (session !== archiveSession) return { valid: false }
+    if (valid !== false) continue
     activeDialogTab.value = target.name
-    await nextTick()
+    await target.formRef.scrollToValidationError()
     return {
       valid: false,
       tabName: target.name,

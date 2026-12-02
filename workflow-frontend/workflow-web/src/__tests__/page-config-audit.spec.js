@@ -466,9 +466,9 @@ assert.ok(
   '最新发布表单加载失败时不得继续打开旧缓存表单'
 )
 assert.ok(
-  entityDataFormDialog.includes('新增数据 - ${runtimeForm.value.formName}')
-    && entityDataFormDialog.includes('runtimeForm.value.formKey'),
-  '新增实体数据弹窗应明确展示实际运行时表单名称和标识'
+  entityDataFormDialog.includes("dialogTitle.value = '新增数据'")
+    && !entityDataFormDialog.includes('新增数据 - ${runtimeForm.value.formName}'),
+  '新增实体数据弹窗标题固定为“新增数据”，不追加表单名称和标识'
 )
 assert.ok(
   entityDataFormDialog.includes(':showStartProcess="canStartProcess"')
@@ -1921,7 +1921,6 @@ assert.match(nodeConfigPanel, /class="config-tab-nav"[\s\S]*?role="tablist"[\s\S
   '流程节点类型应在标签页同一行展示')
 const nodeTabPatterns = [
   ['常用', />\s*常用\s*<\/button>/],
-  ['协同', />\s*协同\s*<\/button>/],
   ['高级', />\s*高级\s*<\/button>/],
   ['流程动作', />\s*流程动作\s*<\/button>/]
 ]
@@ -1933,10 +1932,15 @@ const nodeTabPositions = nodeTabPatterns.map(([label, pattern]) => {
 assert.deepEqual(
   nodeTabPositions,
   [...nodeTabPositions].sort((left, right) => left - right),
-  '流程节点页签应按常用、协同、高级、流程动作排序'
+  '流程节点页签应按常用、高级、流程动作排序'
 )
-assert.ok(nodeConfigPanel.includes("v-if=\"isCcConfigurable\""), '协同页签只应在支持知会的节点显示')
-assert.match(nodeConfigPanel, /<button\s+v-if="isUserTask"[^>]*>\s*高级\s*<\/button>/, '高级页签只应在用户任务显示')
+assert.doesNotMatch(nodeConfigPanel, />\s*协同\s*<\/button>/, '节点配置不再显示协同页签')
+assert.match(nodeConfigPanel, /<button\s+v-if="isCcConfigurable"[^>]*>\s*高级\s*<\/button>/, '支持知会的节点应显示高级页签')
+assert.match(
+  nodeConfigPanel,
+  /<section v-if="isCcConfigurable && activeTab === 'advanced'"[^>]*>\s*<SettingsSection\s+title="知会配置"/,
+  '知会配置分组应放在高级页签'
+)
 ;[
   'title="基本配置"',
   'title="办理人配置"',
@@ -2408,7 +2412,7 @@ const configurationArchitectureExpectations = {
     '节点配置页签与首屏原则',
     '点击节点打开属性抽屉',
     '点击画布空白处关闭面板',
-    '常用、协同、高级、流程动作',
+    '常用、高级、流程动作',
     '基本配置',
     '按节点适用',
     '发布后迁移默认折叠'

@@ -198,6 +198,7 @@ function resolveRenderedValidationError() {
 defineExpose({
   validate,
   applyServerValidationError: (error: any) => formPreviewRef.value?.applyServerValidationError?.(error),
+  scrollToValidationError: () => formPreviewRef.value?.scrollToValidationError(),
   getValidationError: () => lastValidationError.value
 })
 </script>

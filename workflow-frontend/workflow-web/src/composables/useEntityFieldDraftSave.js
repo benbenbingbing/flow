@@ -178,7 +178,7 @@ export function useEntityFieldDraftSave({
         && (field.optionSource === 'INTERFACE' || field.optionsInterfaceId
           ? !field.optionsInterfaceId || !!field.dictType
           : !field.dictType)) {
-      ElMessage.warning(`请选择一种选项来源（代码表或接口）：${field.fieldName}`)
+      ElMessage.warning(`请选择一种选项来源（数据字典或接口）：${field.fieldName}`)
       return false
     }
     if (['REFERENCE', 'MULTI_REFERENCE'].includes(field.fieldType)

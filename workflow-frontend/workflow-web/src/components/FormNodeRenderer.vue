@@ -114,11 +114,14 @@ function nodeSpan(node) {
   return resolveFormNodeLayoutSpan(node, props.layoutType, 24)
 }
 
+/** 先保存第一个失败字段并展开其布局，由提交宿主在页签可见后统一滚动。 */
 async function validate() {
+  revealFieldCode.value = ''
   try {
     await formRef.value?.validate()
     return true
-  } catch {
+  } catch (invalidFields) {
+    await revealValidationField(Object.keys(invalidFields || {})[0])
     return false
   }
 }
@@ -137,7 +140,11 @@ async function revealValidationField(fieldCode) {
   return true
 }
 
-defineExpose({ validate, revealValidationField })
+defineExpose({
+  validate,
+  revealValidationField,
+  getValidationField: () => formRef.value?.getField(revealFieldCode.value)?.$el
+})
 </script>
 
 <style scoped>

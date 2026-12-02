@@ -4,11 +4,13 @@ import com.workflow.entity.ui.application.validation.UiConfigInterfaceReferenceV
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workflow.core.serialization.JsonDocumentCodec;
+import com.workflow.entity.definition.infrastructure.persistence.mapper.EntityFieldMapper;
 import com.workflow.entity.form.infrastructure.persistence.record.EntityFormNode;
 import com.workflow.entity.ui.infrastructure.persistence.mapper.UiEventBindingMapper;
 import com.workflow.entity.ui.infrastructure.persistence.mapper.UiExtensionDefinitionMapper;
 import com.workflow.entity.ui.infrastructure.persistence.record.UiEventBinding;
 import com.workflow.entity.ui.infrastructure.persistence.record.UiExtensionDefinition;
+import com.workflow.port.system.SysDictPort;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -27,7 +29,8 @@ class UiFormFieldEventSnapshotTest {
     private final UiInterfaceExtensionService interfaces = mock(UiInterfaceExtensionService.class);
     private final UiEventBindingSnapshotService snapshots = new UiEventBindingSnapshotService(
             bindings, definitions, interfaces, codec);
-    private final UiConfigInterfaceReferenceValidator validator = new UiConfigInterfaceReferenceValidator(definitions, codec);
+    private final UiConfigInterfaceReferenceValidator validator = new UiConfigInterfaceReferenceValidator(
+            definitions, codec, mock(EntityFieldMapper.class), mock(SysDictPort.class));
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})

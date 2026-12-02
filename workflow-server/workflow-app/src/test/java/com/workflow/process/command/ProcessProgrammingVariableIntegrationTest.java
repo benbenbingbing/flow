@@ -30,6 +30,7 @@ import com.workflow.integration.database.api.DatabaseVendor;
 import com.workflow.process.command.application.*;
 import com.workflow.process.command.infrastructure.persistence.mapper.ProcessCommandRecordMapper;
 import com.workflow.process.instance.application.ProcessInstanceAccessService;
+import com.workflow.process.instance.application.WorkflowReservedVariables;
 import com.workflow.process.instance.infrastructure.persistence.mapper.EntityProcessLinkMapper;
 import com.workflow.process.instance.infrastructure.persistence.record.EntityProcessLink;
 import com.workflow.process.definition.infrastructure.persistence.mapper.ProcessVersionHistoryMapper;
@@ -45,6 +46,7 @@ import com.workflow.process.task.application.TaskHistoryReturnService;
 import com.workflow.process.task.application.TaskSkipService;
 import com.workflow.process.task.application.operation.NodeOperationDecisionService;
 import com.workflow.process.task.infrastructure.flowable.FlowableActiveTaskSkipper;
+import com.workflow.process.task.infrastructure.flowable.HistoryReturnUserTaskInterceptor;
 import com.workflow.process.task.infrastructure.persistence.mapper.ProcessTaskAddSignMapper;
 import com.workflow.process.task.infrastructure.persistence.record.ProcessTaskAddSign;
 import com.workflow.process.task.infrastructure.persistence.record.ProcessTask;
@@ -127,6 +129,7 @@ class ProcessProgrammingVariableIntegrationTest {
         configuration.setTransactionManager(transactions);
         configuration.setDatabaseSchemaUpdate(ProcessEngineConfiguration.DB_SCHEMA_UPDATE_TRUE);
         configuration.setAsyncExecutorActivate(false);
+        configuration.setCreateUserTaskInterceptor(new HistoryReturnUserTaskInterceptor());
         engine = configuration.buildProcessEngine();
         jdbc = new JdbcTemplate(source);
         if (mysql) {
@@ -1265,8 +1268,13 @@ class ProcessProgrammingVariableIntegrationTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
-    void historyReturnReopensTaskAndDispatchesOnlyOnSourceWithIdempotentReplay(boolean published) {
+    @org.junit.jupiter.params.provider.CsvSource({
+            "false, '', FIXED", "true, '', FIXED", "true, '${true}', FIXED",
+            "true, '${skipEdit}', HISTORY", "false, '${skipNodeEnabled}', FIXED"
+    })
+    void historyReturnReopensTaskAndDispatchesOnlyOnSourceWithIdempotentReplay(
+            boolean published, String skipExpression, String returnMode) {
+        String editSkipAttribute = skipExpression.isEmpty() ? "" : " flowable:skipExpression=\"" + skipExpression + "\"";
         var xml = """
                 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
                   xmlns:flowable="http://flowable.org/bpmn" targetNamespace="return-selection">
@@ -1274,25 +1282,29 @@ class ProcessProgrammingVariableIntegrationTest {
                     <startEvent id="start"/><sequenceFlow id="first" sourceRef="start" targetRef="prepare"/>
                     <userTask id="prepare" flowable:assignee="alice"/>
                     <sequenceFlow id="editLine" sourceRef="prepare" targetRef="edit"/>
-                    <userTask id="edit" name="填写" flowable:assignee="alice">
+                    <userTask id="edit" name="填写" flowable:assignee="alice"%s>
                       <extensionElements><flowable:properties><flowable:property name="taskReturnConfig"
                         value='{"mode":"HISTORY"}'/></flowable:properties></extensionElements>
                     </userTask>
-                    <sequenceFlow id="next" sourceRef="edit" targetRef="choice"/>
+                    <sequenceFlow id="next" sourceRef="edit" targetRef="autoAfterEdit"/>
+                    <userTask id="autoAfterEdit" flowable:skipExpression="${true}"/>
+                    <sequenceFlow id="autoNext" sourceRef="autoAfterEdit" targetRef="choice"/>
                     <userTask id="alternate" flowable:assignee="alice"/>
                     <sequenceFlow id="alternateLine" sourceRef="alternate" targetRef="choice"/>
                     <exclusiveGateway id="choice"/><sequenceFlow id="reviewLine" sourceRef="choice" targetRef="review"/>
                     <userTask id="review" flowable:assignee="alice">
                       <extensionElements><flowable:properties><flowable:property name="taskReturnConfig"
-                        value='{"mode":"FIXED","targetNodeIds":["edit","alternate"],"resubmitNodeId":"edit"}'/></flowable:properties></extensionElements>
+                        value='{"mode":"%s","targetNodeIds":["edit","alternate"],"resubmitNodeId":"edit"}'/></flowable:properties></extensionElements>
                     </userTask>
                     <sequenceFlow id="exit" sourceRef="review" targetRef="end"/><endEvent id="end"/>
                   </process>
                 </definitions>
-                """;
+                """.formatted(editSkipAttribute, returnMode);
         var policy = new com.workflow.process.task.application.operation.NodeHistoryReturnPolicy(new ObjectMapper());
         policy.validate(xml);
-        assertThrows(IllegalArgumentException.class, () -> policy.validate(xml.replace("exclusiveGateway", "parallelGateway")));
+        if ("FIXED".equals(returnMode)) {
+            assertThrows(IllegalArgumentException.class, () -> policy.validate(xml.replace("exclusiveGateway", "parallelGateway")));
+        }
         String deployedXml = xml;
         if (published) {
             String snapshot = policy.compile(xml, "returnSelection", null);
@@ -1306,25 +1318,36 @@ class ProcessProgrammingVariableIntegrationTest {
         engine.getRepositoryService().createDeployment().addString("selection.bpmn20.xml", deployedXml).deploy();
         var taskService = engine.getTaskService();
         var runtime = engine.getRuntimeService();
+        Map<String, Object> startVariables = new HashMap<>(Map.of("businessValue", "keep", "skipEdit", true));
+        WorkflowReservedVariables.enableNativeSkipExpressions(startVariables);
         engine.getIdentityService().setAuthenticatedUserId("alice");
         String id;
-        try { id = runtime.startProcessInstanceByKey("returnSelection", Map.of("businessValue", "keep")).getId(); }
+        try { id = runtime.startProcessInstanceByKey("returnSelection", startVariables).getId(); }
         finally { engine.getIdentityService().setAuthenticatedUserId(null); }
         var prepare = taskService.createTaskQuery().processInstanceId(id).singleResult();
         taskService.complete(prepare.getId());
-        var edit = taskService.createTaskQuery().processInstanceId(id).singleResult();
-        taskService.complete(edit.getId());
-        var review = taskService.createTaskQuery().processInstanceId(id).singleResult();
-        var port = taskCommandImplementation(mock(com.workflow.process.task.application.TaskSubmissionGuard.class));
-        var handled = new com.workflow.process.task.infrastructure.persistence.record.ProcessTask();
-        handled.setTaskId(edit.getId());
-        handled.setStatus("done");
-        handled.setAction("approve");
-        var earlier = new com.workflow.process.task.infrastructure.persistence.record.ProcessTask();
+        var earlier = new ProcessTask();
         earlier.setTaskId(prepare.getId());
         earlier.setStatus("done");
         earlier.setAction("approve");
-        when(mirrors.getTasksByProcessInstance(id)).thenReturn(List.of(handled, earlier));
+        if (skipExpression.isEmpty()) {
+            var edit = taskService.createTaskQuery().processInstanceId(id).singleResult();
+            assertEquals("edit", edit.getTaskDefinitionKey());
+            taskService.complete(edit.getId());
+            var handled = new ProcessTask();
+            handled.setTaskId(edit.getId());
+            handled.setStatus("done");
+            handled.setAction("approve");
+            when(mirrors.getTasksByProcessInstance(id)).thenReturn(List.of(handled, earlier));
+        } else {
+            // 原生跳过只有引擎历史，本地不会产生该节点的待办镜像。
+            when(mirrors.getTasksByProcessInstance(id)).thenReturn(List.of(earlier));
+        }
+        var review = taskService.createTaskQuery().processInstanceId(id).singleResult();
+        assertEquals("review", review.getTaskDefinitionKey());
+        var originalEdit = engine.getHistoryService().createHistoricActivityInstanceQuery().processInstanceId(id)
+                .activityId("edit").finished().singleResult();
+        var port = taskCommandImplementation(mock(com.workflow.process.task.application.TaskSubmissionGuard.class));
         when(mirrors.lockPendingTaskForIntervention(review.getId())).thenReturn(true);
         var logs = mock(ProcessOperationLogMapper.class);
         var records = new java.util.ArrayList<com.workflow.process.audit.infrastructure.persistence.record.ProcessOperationLog>();
@@ -1340,10 +1363,13 @@ class ProcessProgrammingVariableIntegrationTest {
                 mock(com.workflow.port.system.SysUserLookupPort.class));
 
         var targets = returns.targets(review.getId());
-        assertEquals(List.of("edit"), targets.stream().map(target -> target.nodeId()).toList());
-        assertEquals(!published, targets.get(0).resubmit());
+        List<String> expectedNodes = "FIXED".equals(returnMode) ? List.of("edit") : List.of("autoAfterEdit", "edit", "prepare");
+        assertEquals(expectedNodes, targets.stream().map(TaskHistoryReturnService.Target::nodeId).toList());
+        var selectedTarget = targets.stream().filter(item -> "edit".equals(item.nodeId())).findFirst().orElseThrow();
+        assertEquals(originalEdit.getId(), selectedTarget.activityInstanceId());
+        assertEquals(!published, selectedTarget.resubmit());
         var request = new com.workflow.process.task.application.TaskHistoryReturnService.Request(
-                "history-selection", targets.get(0).activityInstanceId(), "请补充材料", null, null);
+                "history-selection", selectedTarget.activityInstanceId(), "请补充材料", null, null);
         var stages = new java.util.ArrayList<String>();
         org.mockito.Mockito.doAnswer(call -> {
             var event = (com.workflow.process.action.domain.FlowActionTriggerEvent) call.getArgument(0);
@@ -1370,7 +1396,9 @@ class ProcessProgrammingVariableIntegrationTest {
         assertEquals(List.of("TASK_RETURNING", "TASK_RETURNED"), stages);
         var reopened = taskService.createTaskQuery().processInstanceId(id).singleResult();
         assertEquals("edit", reopened.getTaskDefinitionKey());
-        org.junit.jupiter.api.Assertions.assertNotEquals(edit.getId(), reopened.getId());
+        assertEquals("alice", reopened.getAssignee());
+        assertNotEquals(originalEdit.getTaskId(), reopened.getId());
+        assertNull(runtime.getVariableLocal(reopened.getExecutionId(), WorkflowReservedVariables.HISTORY_RETURN_TARGET_NODE_VARIABLE));
         assertEquals(!published, returns.canResubmit(reopened.getId()));
         assertEquals(List.of("prepare"), returns.targets(reopened.getId()).stream().map(target -> target.nodeId()).toList());
         assertEquals("keep", runtime.getVariable(id, "businessValue"));

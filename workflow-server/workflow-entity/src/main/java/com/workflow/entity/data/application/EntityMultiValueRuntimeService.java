@@ -72,7 +72,7 @@ public class EntityMultiValueRuntimeService {
     }
 
     /**
-     * 校验单值字典项和接口型选择字段的本地存储契约。多值字典在关联写入时解析代码项。
+     * 校验单值字典项和接口型选择字段的本地存储契约。多值字典在关联写入时解析字典项。
      *
      * @param definition 实体定义
      * @param data       实体数据

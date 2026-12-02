@@ -348,7 +348,7 @@ public class EntityExcelConfigurationService {
                         case REFERENCE, MULTI_REFERENCE -> "ENTITY_REFERENCE"; default -> "STRING";
                     };
                     if (normalized(f.getDictType()) != null) codec = "DICT";
-                    // 系统状态没有字典绑定，生成方案时直接使用实体状态名称，普通状态字段仍遵循其代码表。
+                    // 系统状态没有字典绑定，生成方案时直接使用实体状态名称，普通状态字段仍遵循其数据字典。
                     if ("status".equals(f.getFieldCode()) && Boolean.TRUE.equals(f.getIsSystem())) codec = "ENTITY_STATUS";
                     boolean writable = entity.getStorageMode() != EntityDefinition.StorageMode.SYSTEM
                             && !Boolean.FALSE.equals(f.getEditable())
@@ -410,7 +410,7 @@ public class EntityExcelConfigurationService {
                     "字段 / 列标题", "字段不允许导出，请从本方案移除此列，或选择允许读取的字段");
             if ("DICT".equals(column.codec().get("type")) && !repository.dictionaryAvailable(field.getDictType())) {
                 throw ExcelConfigurationErrors.column(doc, index, field, "转换规则 → 字典代码",
-                        "字段绑定的代码表“" + field.getDictType() + "”不存在或已停用。请检查该代码表，或到“字段设计”中重新绑定后发布实体");
+                        "字段绑定的数据字典“" + field.getDictType() + "”不存在或已停用。请检查该数据字典，或到“字段设计”中重新绑定后发布实体");
             }
         }
         if (!doc.importConfig().enabled()) return null;

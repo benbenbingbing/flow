@@ -3,9 +3,12 @@ package com.workflow.entity.ui.application.validation;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.workflow.core.serialization.JsonDocumentCodec;
 import com.workflow.contracts.entity.ui.model.UiDataSourceUsages;
+import com.workflow.entity.definition.infrastructure.persistence.mapper.EntityFieldMapper;
+import com.workflow.entity.definition.infrastructure.persistence.record.EntityField;
 import com.workflow.entity.list.infrastructure.persistence.record.EntityListField;
 import com.workflow.entity.ui.infrastructure.persistence.mapper.UiExtensionDefinitionMapper;
 import com.workflow.entity.ui.infrastructure.persistence.record.UiExtensionDefinition;
+import com.workflow.port.system.SysDictPort;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -26,6 +29,8 @@ public class UiConfigInterfaceReferenceValidator {
     private final UiExtensionDefinitionMapper dataSourceMapper;
     /** 发布快照和操作文档 JSON 编解码器。 */
     private final JsonDocumentCodec codec;
+    private final EntityFieldMapper entityFields;
+    private final SysDictPort dictionaries;
 
     /**
      * 校验界面配置接口引用；不满足约束时阻止后续处理。
@@ -223,11 +228,32 @@ public class UiConfigInterfaceReferenceValidator {
         var validated = DataPickerConfigurationPolicy.validate(componentProps, bindings,
                 firstText(props.get("fieldCode"), node.get("fieldCode")), normalize(fieldType));
         validated.forEach((usage, binding) -> validateReference(binding, "extensionId", null, usage, path, owner));
-        if ("QUERY_SCHEMA".equals(DataPickerConfigurationPolicy.schemaMode(componentProps, bindings))) {
+        if ("DICTIONARY".equals(componentProps.get("pickerSource"))) {
+            validatePickerDictionary(node, props, componentProps, owner);
+        } else if ("QUERY_SCHEMA".equals(DataPickerConfigurationPolicy.schemaMode(componentProps, bindings))) {
             String id = text(validated.get(UiDataSourceUsages.FIELD_PICKER_QUERY).get("extensionId"));
             var query = resolveDefinition(id, null);
             DataPickerConfigurationPolicy.validateQuerySchema(DataPickerConfigurationPolicy.schema(componentProps, bindings),
                     configurationMap(query.getOutputSchemaDocument(), "分页接口输出 Schema"));
+        }
+    }
+
+    /** 发布和激活前以真实实体字段为准，避免 SELECT 候选与实体保存校验使用不同的表。 */
+    private void validatePickerDictionary(Map<?, ?> node, Map<?, ?> props, Map<?, ?> componentProps, Owner owner) {
+        String code = DataPickerConfigurationPolicy.dictionaryCode(componentProps);
+        String fieldCode = firstText(props.get("fieldCode"), node.get("fieldCode"));
+        String bindingRef = firstText(node.get("bindingRef"), fieldCode);
+        String label = firstText(props.get("fieldLabel"), fieldCode);
+        EntityField field = owner == null ? null : entityFields.findByEntityIdAndFieldCode(owner.entityId(), bindingRef);
+        if (field == null || !Objects.equals(fieldCode, field.getFieldCode())
+                || !Objects.equals(normalize(firstText(props.get("fieldType"), node.get("fieldType"))), String.valueOf(field.getFieldType()))) {
+            throw new IllegalArgumentException("数据选择器「" + label + "」的实体属性不存在或类型已变化");
+        }
+        if (field.getFieldType() == EntityField.FieldType.SELECT && !Objects.equals(code, field.getDictType())) {
+            throw new IllegalArgumentException("数据选择器「" + label + "」必须使用 SELECT 属性绑定的数据字典");
+        }
+        if (!dictionaries.isActiveDictionary(code)) {
+            throw new IllegalArgumentException("数据选择器「" + label + "」的数据字典「" + code + "」不存在或已停用");
         }
     }
 

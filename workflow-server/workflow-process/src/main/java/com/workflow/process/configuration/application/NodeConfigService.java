@@ -247,7 +247,7 @@ public class NodeConfigService {
     }
     
     /**
-     * 转换节点自有表单字段；该旧模型不能绑定代码表，选择字段应改用实体表单。
+     * 转换节点自有表单字段；该旧模型不能绑定数据字典，选择字段应改用实体表单。
      *
      * @param dto DTO，作为 {@code node.setId} 的输入影响后续处理
      * @return 转换后的截止实体结果，供调用方继续处理
@@ -313,7 +313,7 @@ public class NodeConfigService {
         if (org.springframework.util.StringUtils.hasText(dto.getOptionsJson())
                 || java.util.Set.of("SELECT", "MULTI_SELECT", "SELECT_MULTIPLE", "RADIO", "CHECKBOX")
                     .contains(String.valueOf(dto.getFieldType()).toUpperCase(java.util.Locale.ROOT))) {
-            throw new IllegalArgumentException("不再支持内嵌选项，请使用绑定代码表的实体表单");
+            throw new IllegalArgumentException("不再支持内嵌选项，请使用绑定数据字典的实体表单");
         }
         field.setValidateRules(dto.getValidateRules());
         field.setSortOrder(dto.getSortOrder());

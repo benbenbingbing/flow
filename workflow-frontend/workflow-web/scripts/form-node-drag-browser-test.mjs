@@ -13,8 +13,11 @@ import { createRouter, createMemoryHistory, RouterView } from 'vue-router'
 import ElementPlus from 'element-plus'
 import 'element-plus/dist/index.css'
 import Designer from '/src/views/EntityFormDesignByEntity.vue'
+import { registerFormFieldComponent } from '/src/extensions/core/registries/formFieldRegistry.js'
+import TextField from '../../packages/workflow-extensions/src/extensions/platform/fields/input/pc/TextField.vue'
 import request from '/src/utils/request.js'
-const makeNode=(id,nodeType,parentId,orderKey,label)=>({id,nodeKey:id,nodeType,parentId,orderKey,revision:1,formId:'drag-form',bindingType:nodeType==='FIELD'?'ENTITY_FIELD':'NONE',bindingRef:nodeType==='FIELD'?id:'',propsDocument:JSON.stringify({label,fieldCode:id,fieldType:'VARCHAR',componentType:'input',gridSpan:24}),rulesDocument:'{}',dataSourceBindingsDocument:'{}'})
+registerFormFieldComponent('input',TextField,{origin:'PLATFORM',supportedFieldTypes:['STRING']})
+const makeNode=(id,nodeType,parentId,orderKey,label)=>({id,nodeKey:id,nodeType,parentId,orderKey,revision:1,formId:'drag-form',bindingType:nodeType==='FIELD'?'ENTITY_FIELD':'NONE',bindingRef:nodeType==='FIELD'?id:'',propsDocument:JSON.stringify({label,fieldCode:id,fieldType:'STRING',componentType:'input',gridSpan:24}),rulesDocument:'{}',dataSourceBindingsDocument:'{}'})
 const initialNodes=[makeNode('tabs','TAB_SET','',1000000,'Tab 集合'),makeNode('tab-a','TAB','tabs',1000000,'基本信息'),makeNode('tab-b','TAB','tabs',2000000,'更多信息'),makeNode('inside','FIELD','tab-a',1000000,'原有字段'),makeNode('moving','FIELD','',2000000,'待移动字段'),makeNode('section','SECTION','',3000000,'区块'),makeNode('grid','GRID','',4000000,'栅格')]
 const state=JSON.parse(localStorage.getItem('form-drag-test')||'null')||{form:{id:'drag-form',entityId:'entity-test',formName:'拖拽验收',formKey:'TEST_drag',layoutType:'grid',revision:1,status:1,activeReleaseId:'published',viewConfig:'{}'},nodes:initialNodes,published:initialNodes.map(n=>({...n})),orders:[],resizes:[],saves:[]}
 const fingerprint=nodes=>JSON.stringify(nodes.map(({id,parentId,orderKey,propsDocument})=>({id,parentId:parentId||'',orderKey,gridSpan:JSON.parse(propsDocument).gridSpan})).sort((a,b)=>a.id.localeCompare(b.id)))
@@ -23,7 +26,7 @@ const save=()=>localStorage.setItem('form-drag-test',JSON.stringify(state))
 request.defaults.adapter=async config=>{
  let data=[]
  const body=config.data?JSON.parse(config.data):null
- if(config.url==='/entity/entity-test')data={id:'entity-test',entityCode:'TEST',entityName:'拖拽验收实体',fields:Object.entries({inside:'原有字段',moving:'待移动字段',fresh:'新字段'}).map(([id,fieldName])=>({id,fieldCode:id,fieldName,fieldType:'VARCHAR'}))}
+ if(config.url==='/entity/entity-test')data={id:'entity-test',entityCode:'TEST',entityName:'拖拽验收实体',fields:Object.entries({inside:'原有字段',moving:'待移动字段',fresh:'新字段'}).map(([id,fieldName])=>({id,fieldCode:id,fieldName,fieldType:'STRING'}))}
  else if(config.url==='/entity-form/drag-form')data=state.form
  else if(config.url==='/entity-forms/drag-form/nodes')data=state.nodes
  else if(config.url==='/entity-forms/drag-form/diff')data={changed:changed(),discardableChanged:changed(),changedSections:changed()?['nodes']:[],changedItems:changed()?[{changeType:'MOVED',id:'moving',label:'待移动字段'}]:[]}
@@ -103,26 +106,39 @@ async function clickButton(label, scope = 'document') {
   await evaluate(`(() => { const button=[...${scope}.querySelectorAll('button')].find(e=>e.getClientRects().length&&e.textContent.replace(/\\s+/g,'')===${JSON.stringify(label)});if(!button)throw Error('Missing button: '+${JSON.stringify(label)});button.click() })()`)
 }
 
-async function dragNode(nodeId, parentId, index = 'last') {
-  const source = `.form-node-design-item[data-node-id="${nodeId}"] > .node-actions .form-node-drag-handle`
+const fieldBody = nodeId => `.form-node-design-item[data-node-id="${nodeId}"] .design-form-item .el-input__wrapper`
+
+async function dragNode(nodeId, parentId, index = 'last', { touch = false } = {}) {
+  const source = fieldBody(nodeId)
   const target = `.form-node-drop-zone[data-form-node-parent-id="${parentId}"]:not(.design-tab-order)`
   const rects = await evaluate(`(() => {
-    const handle=document.querySelector(${JSON.stringify(source)}),zone=document.querySelector(${JSON.stringify(target)});
-    zone.scrollIntoView({block:'center'});const a=handle.getBoundingClientRect(),b=zone.getBoundingClientRect();
+    const field=document.querySelector(${JSON.stringify(source)}),zone=document.querySelector(${JSON.stringify(target)});
+    zone.scrollIntoView({block:'center'});const a=field.getBoundingClientRect(),b=zone.getBoundingClientRect();
     return {from:{x:a.x+a.width/2,y:a.y+a.height/2},to:{x:b.x+b.width/2,y:${index === 'first' ? 'b.y+8' : 'b.bottom-12'}}}
   })()`)
-  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...rects.from })
-  await sleep(100)
-  await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...rects.from, button: 'left', clickCount: 1 })
+  if (touch) {
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [rects.from] })
+  } else {
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...rects.from })
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...rects.from, button: 'left', clickCount: 1 })
+  }
+  await waitFor(`Boolean(document.querySelector('.form-node-drag-chosen [data-node-id="${nodeId}"]'))`, 'Holding the field did not prepare the drag')
+  const move = point => touch
+    ? send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point] })
+    : send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point, button: 'left', buttons: 1 })
   for (let step = 1; step <= 20; step++) {
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rects.from.x + (rects.to.x - rects.from.x) * step / 20, y: rects.from.y + (rects.to.y - rects.from.y) * step / 20, button: 'left', buttons: 1 })
+    await move({ x: rects.from.x + (rects.to.x - rects.from.x) * step / 20, y: rects.from.y + (rects.to.y - rects.from.y) * step / 20 })
     await sleep(25)
   }
   // 跨容器时来源高度和目标位置会改变，松手前重新定位目标，避免落到移动前的空白位置。
   const destination = await evaluate(`(() => {const zone=document.querySelector(${JSON.stringify(target)}),empty=zone.querySelector(':scope > .design-container-empty'),b=zone.getBoundingClientRect(),e=empty?.getBoundingClientRect();return {x:b.x+b.width/2,y:${index === 'first' ? 'b.y+8' : 'e?e.y+e.height/2:b.bottom-12'}}})()`)
-  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...destination, button: 'left', buttons: 1 })
+  await move(destination)
   await sleep(250)
-  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...destination, button: 'left', buttons: 0, clickCount: 1 })
+  if (touch) {
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  } else {
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...destination, button: 'left', buttons: 0, clickCount: 1 })
+  }
   await sleep(400)
 }
 
@@ -185,7 +201,19 @@ try {
   await send('Page.enable')
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1400, deviceScaleFactor: 1, mobile: false })
   await send('Page.navigate', { url: `http://127.0.0.1:3399/${path.basename(fixture)}/index.html` })
-  await waitFor(`Boolean(window.dragTest)&&document.querySelectorAll('[data-sortable-ready="true"]').length>=6&&!document.querySelector('.el-loading-mask')`, 'Designer did not initialize')
+  await waitFor(`Boolean(window.dragTest)&&document.querySelectorAll('[data-sortable-ready="true"]').length>=6&&document.querySelector(${JSON.stringify(fieldBody('moving'))})&&!document.querySelector('.el-loading-mask')`, 'Designer did not initialize')
+
+  const fieldPoint = await evaluate(`(() => {const r=document.querySelector(${JSON.stringify(fieldBody('moving'))}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`)
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...fieldPoint })
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...fieldPoint, button: 'left', clickCount: 1 })
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...fieldPoint, button: 'left', clickCount: 1 })
+  await waitFor(`Boolean(document.querySelector('.form-node-design-item.active[data-node-id="moving"]'))`, 'A quick click should select the field')
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...fieldPoint, button: 'left', clickCount: 1 })
+  const movedPoint = { x: fieldPoint.x, y: fieldPoint.y + 20 }
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...movedPoint, button: 'left', buttons: 1 })
+  await sleep(250)
+  assert.equal(await evaluate(`Boolean(document.querySelector('.form-node-drag-chosen'))`), false, 'Moving before the hold should cancel drag')
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...movedPoint, button: 'left', clickCount: 1 })
 
   assert.equal(await evaluate(`Boolean(document.querySelector('[data-node-id="section"] > .form-node-grid-resize-handle'))`), false)
   await resizeNode('moving', 12)
@@ -236,7 +264,7 @@ try {
   assert.equal(await evaluate(`dragTest.state.nodes.find(n=>n.id==='moving').parentId`), '')
   assert.equal(await evaluate(`dragTest.state.orders.at(-1).parentId`), null, '移回根节点必须显式清空父容器')
   await dragNode('moving', 'tab-a')
-  await dragNode('moving', 'tab-a', 'first')
+  await dragNode('moving', 'tab-a', 'first', { touch: true })
   assert.equal(await evaluate(`dragTest.state.orders.at(-1).nextNodeId`), 'inside')
   assert.equal(await evaluate(`document.querySelectorAll('.form-node-design-item[data-node-id="moving"]').length`), 1)
 
@@ -286,7 +314,7 @@ try {
   assert.deepEqual(errors, [])
   const screenshot = await send('Page.captureScreenshot', { format: 'png' })
   writeFileSync('/tmp/flow-form-node-drag.png', Buffer.from(screenshot.data, 'base64'))
-  console.log('form node drag browser acceptance passed: live grid resize, save/reload, keyboard resize, publish, nested transfers, sibling reorder and unsaved new tab')
+  console.log('form node drag browser acceptance passed: click selection, mouse/touch hold-to-drag, grid resize, save/reload, publish and nested reordering')
 } catch (error) {
   if (ws?.readyState === WebSocket.OPEN) {
     console.error(await evaluate(`JSON.stringify({orders:window.dragTest?.state.orders,parentLabels:[...document.querySelectorAll('.el-form-item')].filter(e=>e.querySelector('.el-form-item__label')?.textContent.includes('父容器')).map(e=>e.querySelector('.el-select__placeholder')?.textContent),nodes:[...document.querySelectorAll('.form-node-design-item[data-node-id="moving"]')].map(e=>({parent:e.closest('.form-node-drop-zone').dataset.formNodeParentId}))})`))

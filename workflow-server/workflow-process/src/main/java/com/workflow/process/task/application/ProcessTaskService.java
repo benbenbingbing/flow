@@ -47,6 +47,10 @@ public class ProcessTaskService {
 
     @Autowired
     private org.springframework.beans.factory.ObjectProvider<TaskInboxProjectionService> inboxProjection;
+
+    /** 加签编排兜底收口；延迟获取，避免与任务命令链路形成构造期循环依赖。 */
+    @Autowired
+    private org.springframework.beans.factory.ObjectProvider<TaskAddSignService> addSignCleanup;
     
     /**
      * 初始化流程任务服务，保存构造参数供后续方法使用。
@@ -535,6 +539,16 @@ public class ProcessTaskService {
             }
         }
         
+        // 兜底对账：源任务已被引擎删除（或签汇聚、干预跳转等）的加签编排必须关闭。
+        // 删除监听器正常已同事务收口，这里覆盖历史脏数据与事件遗漏；
+        // 与引擎状态同事务提交，失败向外传播，避免投影与编排分离提交。
+        if (addSignCleanup != null) {
+            addSignCleanup.getObject().closeOrphanedByProcessInstance(
+                    processInstanceId,
+                    flowableTasks.stream().map(Task::getId)
+                            .collect(java.util.stream.Collectors.toSet()));
+        }
+
         // 任务干预必须让摘要失败传播，避免待办和实体摘要不同步。
         if (requireSummary) {
             updateEntityCurrentTask(processInstanceId);

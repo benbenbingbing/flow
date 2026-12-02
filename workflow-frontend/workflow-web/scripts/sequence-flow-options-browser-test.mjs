@@ -91,7 +91,7 @@ try {
   assert.equal(await page.locator('#' + legacyId).getByRole('option').count(), 0)
   await page.keyboard.press('Escape')
   assert.deepEqual(errors, [])
-  console.log('顺序流条件浏览器测试通过：系统代码表、子选项、停用项、代码值保存、重开回显及旧内嵌选项停用。')
+  console.log('顺序流条件浏览器测试通过：系统数据字典、子选项、停用项、代码值保存、重开回显及旧内嵌选项停用。')
 } finally {
   await browser?.close()
   await server?.close()

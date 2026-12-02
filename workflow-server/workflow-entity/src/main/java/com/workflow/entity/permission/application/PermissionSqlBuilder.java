@@ -331,7 +331,7 @@ public class PermissionSqlBuilder {
         } else if (Set.of("DEPT", "DEPT_TREE").contains(type)) {
             RuleFieldColumn department = requireMappedField(fields, safeField(mapping == null ? null : mapping.getDeptField(), "dept_id"));
             if ("DEPT_TREE".equals(type) && department.multiValue() != null && department.multiValue().dictCode() != null) {
-                throw new IllegalArgumentException("部门树字段必须存储部门 ID，不能使用代码表多选字段");
+                throw new IllegalArgumentException("部门树字段必须存储部门 ID，不能使用数据字典多选字段");
             }
         }
         FilterConfigDTO.StatusLimitDTO statusLimit = filter.getStatusLimit();
@@ -1064,7 +1064,7 @@ public class PermissionSqlBuilder {
     private String buildDeptTreeSql(RuleFieldColumn deptField, String deptId, Map<String, Object> parameters) {
         if (!StringUtils.hasText(deptId)) return "1=0";
         if (deptField.multiValue() != null) {
-            if (deptField.multiValue().dictCode() != null) throw new IllegalArgumentException("部门树字段不能使用代码表多选存储");
+            if (deptField.multiValue().dictCode() != null) throw new IllegalArgumentException("部门树字段不能使用数据字典多选存储");
             return PermissionMultiValueSql.departments(deptField.multiValue(), deptId, queryDialect, parameters);
         }
         return queryDialect.quoteIdentifier(deptField.column()) + " IN ("

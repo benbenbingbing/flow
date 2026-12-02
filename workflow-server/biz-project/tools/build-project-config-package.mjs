@@ -95,8 +95,8 @@ for (const [assetType, businessKey, assetName, relativeSource, dictionary] of as
     assertSupportedEntityOptions(source);
     source = enrichEntityFormFields(source);
     for (const code of new Set((source.fields || []).map(field => field.dictType).filter(Boolean))) {
-      if (!dictionaries.some(dict => dict.businessKey === code)) throw new Error(`缺少代码表资产: ${code}`);
-      const dependency = { type: "DICTIONARY", key: code, required: true, reason: "实体选择字段代码表" };
+      if (!dictionaries.some(dict => dict.businessKey === code)) throw new Error(`缺少数据字典资产: ${code}`);
+      const dependency = { type: "DICTIONARY", key: code, required: true, reason: "实体选择字段数据字典" };
       source.dependencies = [...(source.dependencies || []), dependency];
     }
   }

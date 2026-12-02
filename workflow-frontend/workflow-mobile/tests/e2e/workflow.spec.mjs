@@ -148,12 +148,12 @@ test('字段编辑与正常提交保留未提交草稿和已加载的发布配�
   expect(state.unexpected).toEqual([]); expect(state.errors).toEqual([])
 })
 
-test('代码表单选、多选加载候选项，回显名称并按编码提交', async ({ page }) => {
+test('数据字典单选、多选加载候选项，回显名称并按编码提交', async ({ page }) => {
   const form = { ...simpleForm(), entityId: 'entity-test', fields: [
     { id: 'single', fieldCode: 'single', fieldType: 'SELECT', componentType: 'select' },
     { id: 'multiple', fieldCode: 'multiple', fieldType: 'MULTI_SELECT', componentType: 'select_multiple' }
   ], nodes: [field('single', '', '我是选择', { fieldType: 'SELECT', componentType: 'select' }), field('multiple', '', '我是多选', { fieldType: 'MULTI_SELECT', componentType: 'select_multiple' })] }
-  const record = { id: 'record-test', name: '代码表测试', single: 'first', multiple: ['first'] }
+  const record = { id: 'record-test', name: '数据字典测试', single: 'first', multiple: ['first'] }
   const state = await fixture(page, { form, record })
   await page.route('**/api/entity-form/entity/entity-test/fields', route => route.fulfill({ json: { code: 200, data: [
     { id: 'single-meta', fieldCode: 'single', dictType: 'single-dict' },
@@ -190,8 +190,8 @@ test('代码表单选、多选加载候选项，回显名称并按编码提交',
   expect(state.unexpected).toEqual([]); expect(state.errors).toEqual([])
 })
 
-test('流程表单未返回实体 ID 时按实体编码补齐单选、多选代码表配置', async ({ page }) => {
-  // 对齐进度接口：只有 formId/configHash，代码表在实体字段元数据中，不在表单字段中。
+test('流程表单未返回实体 ID 时按实体编码补齐单选、多选数据字典配置', async ({ page }) => {
+  // 对齐进度接口：只有 formId/configHash，数据字典在实体字段元数据中，不在表单字段中。
   const fields = [
     { id: 'form-single', fieldId: 'entity-single', fieldCode: 'single', fieldLabel: '我是选择', fieldType: 'SELECT', componentType: 'select', optionsJson: '[]' },
     { id: 'form-multiple', fieldId: 'entity-multiple', fieldCode: 'multiple', fieldLabel: '我是多选', fieldType: 'MULTI_SELECT', componentType: 'select_multiple', optionsJson: '[]' }
@@ -200,7 +200,7 @@ test('流程表单未返回实体 ID 时按实体编码补齐单选、多选代�
     id: `node-${item.fieldCode}`, parentId: '', nodeKey: item.fieldCode, nodeType: 'FIELD', bindingType: 'ENTITY_FIELD', bindingRef: item.fieldId,
     propsDocument: JSON.stringify({ fieldCode: item.fieldCode, label: item.fieldLabel, fieldType: item.fieldType, componentType: item.componentType })
   })) }
-  const state = await fixture(page, { form, record: { id: 'record-test', name: '代码表测试', entityCode: 'ALL_ENTITY', single: 'first', multiple: ['first'] } })
+  const state = await fixture(page, { form, record: { id: 'record-test', name: '数据字典测试', entityCode: 'ALL_ENTITY', single: 'first', multiple: ['first'] } })
   let metadataRequests = 0, dictionaryRequests = 0
   await page.route(url => url.pathname === '/api/entity/code/ALL_ENTITY', route => {
     metadataRequests++
@@ -246,25 +246,25 @@ test('旧内嵌三种来源均不再作为选择候选，历史值保留且提�
   }
   await expect(page.getByRole('alert')).toHaveCount(3)
   for (const alert of await page.getByRole('alert').all()) {
-    await expect(alert).toContainText('选择字段未配置代码表或动态数据源，请重新配置并发布')
+    await expect(alert).toContainText('选择字段未配置数据字典或动态数据源，请重新配置并发布')
   }
   expect(state.writes).toEqual([])
   expect(state.unexpected).toEqual([]); expect(state.errors).toEqual([])
 })
 
-test('代码表加载失败可重试；空候选项确认不清除已保存值', async ({ page }) => {
+test('数据字典加载失败可重试；空候选项确认不清除已保存值', async ({ page }) => {
   const form = { ...simpleForm(), fields: [{ id: 'choice', fieldCode: 'choice', fieldName: '需重试的选择', componentType: 'select', dictType: 'retry-dict' }], nodes: [] }
   const state = await fixture(page, { form, record: { id: 'record-test', choice: 'first' } })
   let attempts = 0
   await page.route('**/api/system/dict/item/tree/code/retry-dict', route => {
     attempts++
     return route.fulfill(attempts === 1
-      ? { status: 503, json: { code: 503, message: '代码表暂时不可用' } }
+      ? { status: 503, json: { code: 503, message: '数据字典暂时不可用' } }
       : { json: { code: 200, data: [{ itemCode: 'first', itemLabel: '第一个', status: '0' }] } })
   })
   await detail(page)
   const choice = page.getByPlaceholder('请选择需重试的选择')
-  await expect(page.getByRole('alert')).toContainText('代码表暂时不可用')
+  await expect(page.getByRole('alert')).toContainText('数据字典暂时不可用')
   await choice.click(); await page.locator('.van-popup:visible').getByRole('button', { name: '确认', exact: true }).click()
   await expect(choice).toHaveValue('first')
   await page.getByRole('alert').getByRole('button', { name: '重试', exact: true }).click()

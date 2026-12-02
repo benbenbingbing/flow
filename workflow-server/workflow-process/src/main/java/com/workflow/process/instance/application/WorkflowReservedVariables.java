@@ -29,6 +29,9 @@ public final class WorkflowReservedVariables {
     public static final String LEGACY_SKIP_NODE_ENABLED_VARIABLE =
             "skipNodeEnabled";
 
+    /** 回退移动时写入目标执行，创建该节点的待办前消费，用于本次忽略自动跳过。 */
+    public static final String HISTORY_RETURN_TARGET_NODE_VARIABLE = "_wfHistoryReturnTargetNode";
+
     /**
      * 初始化工作流保留流程变量，保存构造参数供后续方法使用。
      */

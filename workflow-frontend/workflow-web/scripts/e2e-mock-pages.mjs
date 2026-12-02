@@ -94,10 +94,10 @@ const bpmnXml = `<?xml version="1.0" encoding="UTF-8"?>
   </bpmndi:BPMNDiagram>
 </bpmn:definitions>`
 
-const commonTab = { label: '常用', marker: '基本配置' }
-const collaborationTab = { label: '协同', marker: '启用知会' }
-const actionTab = { label: '流程动作', marker: '添加动作' }
-const advancedTab = { label: '高级', marker: '自动跳过' }
+const commonTab = { label: '常用', markers: ['基本配置'] }
+const actionTab = { label: '流程动作', markers: ['添加动作'] }
+const advancedTab = { label: '高级', markers: ['知会配置'] }
+const userTaskAdvancedTab = { ...advancedTab, markers: [...advancedTab.markers, '自动跳过'] }
 const processNodePanelPlans = [
   {
     id: 'StartEvent_1',
@@ -112,31 +112,37 @@ const processNodePanelPlans = [
   {
     id: 'UserTask_1',
     type: '用户任务',
-    tabs: [commonTab, collaborationTab, advancedTab, actionTab]
+    commonGroups: ['办理人配置', '基本配置', '操作权限', '审批设置', '下一节点审批人'],
+    tabs: [commonTab, userTaskAdvancedTab, actionTab]
   },
   {
     id: 'ServiceTask_1',
     type: '服务任务',
-    tabs: [commonTab, collaborationTab, actionTab]
+    commonGroups: ['服务调用', '基本配置'],
+    tabs: [commonTab, advancedTab, actionTab]
   },
   {
     id: 'SendTask_1',
     type: '发送任务',
-    tabs: [commonTab, collaborationTab, actionTab]
+    commonGroups: ['发送消息', '基本配置'],
+    tabs: [commonTab, advancedTab, actionTab]
   },
   {
     id: 'ReceiveTask_1',
     type: '接收任务',
+    commonGroups: ['接收消息', '基本配置'],
     tabs: [commonTab, actionTab]
   },
   {
     id: 'ManualTask_1',
     type: '手动任务',
+    commonGroups: ['线下任务', '基本配置'],
     tabs: [commonTab, actionTab]
   },
   {
     id: 'BusinessRuleTask_1',
     type: '业务规则任务',
+    commonGroups: ['业务规则', '基本配置'],
     tabs: [commonTab, actionTab]
   },
   {
@@ -147,11 +153,13 @@ const processNodePanelPlans = [
   {
     id: 'CallActivity_1',
     type: '调用活动',
+    commonGroups: ['调用流程', '基本配置'],
     tabs: [commonTab, actionTab]
   },
   {
     id: 'SubProcess_1',
     type: '子流程',
+    commonGroups: ['子流程来源', '基本配置'],
     tabs: [commonTab, actionTab]
   },
   {
@@ -177,6 +185,7 @@ const processNodePanelPlans = [
   {
     id: 'SequenceFlow_1',
     type: '顺序流',
+    commonGroups: ['流转条件', '实体状态', '基本配置'],
     tabs: [commonTab, actionTab]
   }
 ]
@@ -771,6 +780,51 @@ async function runProcessNodePanelChecks(client, routePath) {
 
     if (!selectionPassed) continue
 
+    const commonLayoutExpression = `(() => {
+      const content = document.querySelector('aside.node-config-panel .config-tab-content');
+      const headings = [...(content?.querySelectorAll(':scope > .config-section') || [])]
+        .filter(section => section.getClientRects().length > 0)
+        .map(section => section.querySelector('.settings-section__heading'))
+        .filter(Boolean);
+      const basic = headings.find(heading => heading.querySelector('strong')?.textContent === '基本配置');
+      const firstField = basic?.closest('.settings-section')?.querySelector('.el-form-item');
+      const idInput = firstField?.querySelector('input');
+      return {
+        groups: headings.map(heading => heading.querySelector('strong')?.textContent),
+        expandedGroups: headings.filter(heading => heading.parentElement.getAttribute('aria-expanded') === 'true')
+          .map(heading => heading.querySelector('strong')?.textContent),
+        description: basic?.querySelector('small')?.textContent?.trim(),
+        firstLabel: firstField?.querySelector('label')?.textContent?.trim(),
+        nodeId: idInput?.value,
+        idDisabled: idInput?.disabled
+      };
+    })()`
+    const commonResult = await client.send('Runtime.evaluate', { expression: commonLayoutExpression, returnByValue: true })
+    const common = commonResult.result.value || {}
+    const expectedGroups = plan.commonGroups || ['基本配置']
+    checks.push({
+      name: `${plan.type}·常用分组顺序、默认展开及基本配置`,
+      passed: JSON.stringify(common.groups) === JSON.stringify(expectedGroups)
+        && common.expandedGroups?.length === 1 && common.expandedGroups[0] === expectedGroups[0]
+        && Boolean(common.description) && common.firstLabel === '节点ID'
+        && common.nodeId === plan.id && common.idDisabled,
+      detail: JSON.stringify({ expectedGroups, ...common })
+    })
+
+    if (plan.id === 'SubProcess_1') {
+      await client.send('Runtime.evaluate', {
+        expression: `document.querySelector('aside.node-config-panel input[type="radio"][value="existing"]')?.click()`
+      })
+      const switchedResult = await client.send('Runtime.evaluate', { expression: commonLayoutExpression, returnByValue: true })
+      const switched = switchedResult.result.value || {}
+      checks.push({
+        name: '子流程切换来源后的分组顺序及展开状态',
+        passed: JSON.stringify(switched.groups) === JSON.stringify(['子流程来源', '基本配置', '调用流程'])
+          && switched.expandedGroups?.length === 1 && switched.expandedGroups[0] === '子流程来源',
+        detail: JSON.stringify(switched)
+      })
+    }
+
     for (const tab of plan.tabs) {
       const tabClickResult = await client.send('Runtime.evaluate', {
         expression: `(() => {
@@ -806,14 +860,40 @@ async function runProcessNodePanelChecks(client, routePath) {
         name: `${plan.type}·${tab.label}属性页`,
         passed: Boolean(tabClickResult.result.value?.clicked)
           && tabState.activeTab === tab.label
-          && tabState.activePaneText?.includes(tab.marker),
+          && tab.markers.every(marker => tabState.activePaneText?.includes(marker)),
         detail: JSON.stringify({
           clicked: tabClickResult.result.value?.clicked,
           activeTab: tabState.activeTab,
-          marker: tab.marker,
+          markers: tab.markers,
           activePaneText: tabState.activePaneText?.slice(0, 240)
         })
       })
+
+      if (tab.label === '高级') {
+        const ccResult = await client.send('Runtime.evaluate', {
+          expression: `(async () => {
+            const headers = document.querySelectorAll('aside.node-config-panel .settings-section__header');
+            const header = [...headers].find(el => el.querySelector('strong')?.textContent === '知会配置');
+            const body = header?.parentElement.querySelector('.settings-section__body');
+            if (!header || !body) return {};
+            const collapsed = header.getAttribute('aria-expanded') === 'false' && body.getClientRects().length === 0;
+            header.click();
+            await Promise.resolve();
+            const expanded = header.getAttribute('aria-expanded') === 'true'
+              && body.getClientRects().length > 0
+              && body.textContent.includes('启用知会');
+            return { collapsed, expanded };
+          })()`,
+          awaitPromise: true,
+          returnByValue: true
+        })
+        const ccState = ccResult.result.value || {}
+        checks.push({
+          name: `${plan.type}·知会配置默认折叠且可展开`,
+          passed: ccState.collapsed && ccState.expanded,
+          detail: JSON.stringify(ccState)
+        })
+      }
 
       if (plan.id === 'UserTask_1' && tab.label === '常用') {
         const scrollResult = await client.send('Runtime.evaluate', {

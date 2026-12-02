@@ -203,7 +203,7 @@ const mockE2eSource = readFileSync(new URL(
   '../../../scripts/e2e-mock-pages.mjs',
   import.meta.url
 ), 'utf8')
-assert.match(mockE2eSource, /advancedTab = \{ label: '高级', marker: '自动跳过' \}/)
-assert.doesNotMatch(mockE2eSource, /marker: '异步执行'/)
+assert.match(mockE2eSource, /userTaskAdvancedTab = \{ \.\.\.advancedTab, markers: \[[^\]]*'自动跳过'\]/)
+assert.doesNotMatch(mockE2eSource, /markers: \[[^\]]*'异步执行'/)
 
 console.log('node auto skip contract passed')

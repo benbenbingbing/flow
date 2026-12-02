@@ -543,7 +543,7 @@ public class EntityVersionScopeFreezer {
         return hash(EntityVersionFingerprint.relationDefinitionMaterial(parent, child, relation));
     }
 
-    /** 冻结当前代码表名称供新版本展示；历史版本已冻结的展示值不回写、不重算。 */
+    /** 冻结当前数据字典名称供新版本展示；历史版本已冻结的展示值不回写、不重算。 */
     private Map<String, String> readOptionLabels(EntityField field) {
         if (!StringUtils.hasText(field.getDictType())) return Map.of();
         Map<String, String> labels = new LinkedHashMap<>();

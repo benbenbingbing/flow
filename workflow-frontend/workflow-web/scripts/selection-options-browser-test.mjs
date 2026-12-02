@@ -25,7 +25,7 @@ const calls=[]
 request.defaults.adapter=async config=>{
  calls.push(config.url)
  const data=config.url==='/system/dict/item/tree/code/choices'
-  ? [{itemCode:'YES',itemLabel:'代码表通过',status:'0'}] : []
+  ? [{itemCode:'YES',itemLabel:'数据字典通过',status:'0'}] : []
  return {data:{code:200,data},status:200,statusText:'OK',headers:{},config}
 }
 const legacy=[{value:'OLD',label:'历史内嵌项'}]
@@ -75,7 +75,7 @@ try {
     return page.locator('#' + id)
   }
   const dictionary = await open('dict')
-  await dictionary.getByRole('option', { name: '代码表通过', exact: true }).click()
+  await dictionary.getByRole('option', { name: '数据字典通过', exact: true }).click()
   assert.equal(await page.evaluate(() => selectionTest.models.dict.dict), 'YES')
   for (const key of ['array', 'json', 'component']) {
     const dropdown = await open(key)
@@ -100,12 +100,12 @@ try {
   assert.equal(await empty.getByRole('option').count(), 0)
   await page.keyboard.press('Escape')
   const standalone = await open('standalone')
-  await standalone.getByRole('option', { name: '代码表通过', exact: true }).waitFor()
-  await page.locator('#sub-YES').getByText('代码表通过', { exact: true }).waitFor()
+  await standalone.getByRole('option', { name: '数据字典通过', exact: true }).waitFor()
+  await page.locator('#sub-YES').getByText('数据字典通过', { exact: true }).waitFor()
   await page.locator('#sub-OLD').getByText('OLD', { exact: true }).waitFor()
   assert.equal(await page.getByRole('option', { name: '历史内嵌项', exact: true }).count(), 0)
   assert.deepEqual(errors, [])
-  console.log('PC 选择字段浏览器测试通过，覆盖代码表、独立字段、新旧系统状态及历史值保留。')
+  console.log('PC 选择字段浏览器测试通过，覆盖数据字典、独立字段、新旧系统状态及历史值保留。')
 } finally {
   await browser?.close()
   await server?.close()

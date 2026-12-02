@@ -58,7 +58,7 @@
             <el-option label="导出名称" value="LABEL" />
             <el-option label="导出代码" value="CODE" />
           </el-select>
-          <small class="codec-hint">使用实体字段绑定的代码表，名称与代码自动转换。</small>
+          <small class="codec-hint">使用实体字段绑定的数据字典，名称与代码自动转换。</small>
         </template>
         <template v-if="row.codec.type === 'ENTITY_REFERENCE'">
           <small class="codec-hint">关联实体：{{ referenceState(row).target?.entityName || (referenceState(row).error ? '不可用' : '读取中') }}</small>

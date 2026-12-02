@@ -81,7 +81,7 @@ public class NodeHistoryReturnPolicy {
 
     /**
      * 读取实例所属部署的候选。旧部署没有清单时沿用节点策略及重提行为。
-     * 发布清单还须用实际办理历史过滤，不能直接作为执行目标。
+     * 发布清单还须用实际到达的活动历史过滤，不能直接作为执行目标。
      */
     public Configuration readPublished(Process process, FlowElement node) {
         String raw = ConfiguredTaskPropertyReader.read(process, SNAPSHOT_PROPERTY);

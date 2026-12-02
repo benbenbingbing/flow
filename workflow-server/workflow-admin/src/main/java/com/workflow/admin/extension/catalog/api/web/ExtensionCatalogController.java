@@ -87,6 +87,24 @@ public class ExtensionCatalogController {
     }
 
     /**
+     * 分页返回当前流程可选的动作处理器，供设计器展示和查看详情。
+     *
+     * @param processConfigId 流程配置 ID，用于确定处理器的实体可见范围
+     * @param keyword 可选的搜索关键字，例如动作名称或编码
+     * @param pageNum 从 1 开始的页码
+     * @param pageSize 每页最多返回的条目数
+     * @return 匹配条目的当前页及总数
+     */
+    @GetMapping("/flow-action-options")
+    public Result<PageResult<ExtensionCatalogItem>> flowActionOptions(
+            @RequestParam String processConfigId,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "1") int pageNum,
+            @RequestParam(defaultValue = "10") int pageSize) {
+        return Result.success(service.flowActionOptions(processConfigId, keyword, pageNum, pageSize));
+    }
+
+    /**
      * 校验并获取列表访问；不满足约束时阻止后续处理。
      *
      * @throws ForbiddenException 当前用户缺少所需访问权限时抛出

@@ -801,8 +801,7 @@ async function initializeOpenForm(opening: any, row: any, options: any) {
     launchRuntimeContext.value = { ...launchRuntimeContext.value, params, parameters: params, initialData }
     if (mode === 'create') {
       resetForm()
-      dialogTitle.value = runtimeForm.value?.formName
-        ? `新增数据 - ${runtimeForm.value.formName}${runtimeForm.value.formKey ? `（${runtimeForm.value.formKey}）` : ''}` : '新增数据'
+      dialogTitle.value = '新增数据'
       applyCreateInitialData(initialData)
     } else {
       stage = '实体详情'
@@ -877,13 +876,16 @@ const openEdit = async (row: any, options: any = {}) => {
 
 /** 把服务端字段错误分发到所有表单页签，并定位第一个可操作的错误。 */
 async function showServerValidationErrors(error: any) {
-  let firstTab = ''
+  const opening = currentOpening
+  let firstTarget: ReturnType<typeof runtimeValidationTargets>[number] | undefined
   for (const target of runtimeValidationTargets()) {
-    if (await target.instance.applyServerValidationError?.(error)) {
-      firstTab ||= target.tabName || ''
-    }
+    const applied = await target.instance.applyServerValidationError(error)
+    if (!isCurrentOpening(opening)) return
+    if (applied) firstTarget ||= target
   }
-  if (firstTab) activeTab.value = firstTab
+  if (!firstTarget) return
+  if (firstTarget.tabName) activeTab.value = firstTarget.tabName
+  await firstTarget.instance.scrollToValidationError()
 }
 
 /** 收集当前已挂载的全部表单实例，保留所属页签以便定位错误。 */
@@ -916,10 +918,14 @@ function runtimeValidationTargets() {
 
 /** 校验所有已挂载页签并执行无副作用预校验；服务端在最终提交时仍会权威重验。 */
 async function validateRuntimeForms() {
+  const opening = currentOpening
   for (const formRef of runtimeValidationTargets()) {
-    if ((await formRef.instance.validate()) === false) {
-      // 唯一性或普通字段错误可能位于未激活页签，切过去才能让用户看到就地提示。
+    const valid = await formRef.instance.validate()
+    if (!isCurrentOpening(opening)) return false
+    if (valid === false) {
+      // 先激活页签，定位时才能取得字段在滚动容器内的实际位置。
       if (formRef.tabName) activeTab.value = formRef.tabName
+      await formRef.instance.scrollToValidationError()
       return false
     }
   }

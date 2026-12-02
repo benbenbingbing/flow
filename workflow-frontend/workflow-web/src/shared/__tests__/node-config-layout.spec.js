@@ -77,13 +77,14 @@ assert.match(nodeConfigPanelSource, /:ordered="assigneeForm.handlingMode === 'SE
 
 const lastBasicSection = nodeConfigPanelSource.lastIndexOf("activeTab === 'basic'")
 const lastBasicSectionEnd = nodeConfigPanelSource.indexOf('</section>', lastBasicSection)
-const firstBasicSection = nodeConfigPanelSource.indexOf('<section v-show="activeTab')
+const firstBasicSection = nodeConfigPanelSource.indexOf('class="config-tab-content"')
 const basicSections = nodeConfigPanelSource.slice(firstBasicSection, lastBasicSectionEnd)
 assert.doesNotMatch(basicSections, /:collapsible="false"/, '常用各分组都应允许折叠')
-const defaultExpandedGroups = [...basicSections.matchAll(
-  /<SettingsSection\b[^>]*title="([^"]+)"[^>]*:default-expanded="([^"]+)"/g
-)].map(([, title, expanded]) => [title, expanded])
-assert.deepEqual(defaultExpandedGroups, [['基本配置', 'true']], '常用仅基本配置默认展开')
+assert.match(
+  basicSections,
+  /<SettingsSection\b[^>]*title="基本配置"[^>]*:default-expanded="!hasTypeSpecificCommonSection"/,
+  '基本配置仅在作为首个分组时默认展开'
+)
 const nextApproverEditorSource = readFileSync(new URL('../../components/NextApproverConfigEditor.vue', import.meta.url), 'utf8')
 assert.doesNotMatch(nextApproverEditorSource, /:default-expanded=/, '已配置展示时下一节点审批人也应默认折叠')
 assert.ok(lastBasicSection > nodeConfigPanelSource.indexOf('title="审批设置"'))

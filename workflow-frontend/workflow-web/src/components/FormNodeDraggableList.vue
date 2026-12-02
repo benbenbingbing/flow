@@ -44,7 +44,7 @@ const props = defineProps({
   parentId: { type: [String, Number], default: '' },
   canDrop: { type: Function, required: true },
   disabled: { type: Boolean, default: false },
-  handle: { type: String, default: '.form-node-drag-handle' },
+  handle: { type: String, default: '.form-node-design-item, .form-node-drag-handle' },
   tag: { type: String, default: 'div' },
   componentData: { type: Object, default: () => ({}) },
   zoneClass: { type: [String, Array, Object], default: '' }
@@ -131,11 +131,17 @@ function initializeSortable() {
   sortableInstance = new Sortable(container, {
     group: dragGroup,
     handle: props.handle,
+    filter: filterDragStart,
+    preventOnFilter: false,
     draggable: '.form-node-sortable-item',
     disabled: props.disabled,
     animation: 160,
     direction: () => resolveDragDirection(container),
     forceFallback: true,
+    // 锁定排序前允许触屏滑动画布，长按后由 Sortable 在 touchmove 中阻止滚动。
+    supportPointer: false,
+    delay: 200,
+    touchStartThreshold: 5,
     fallbackOnBody: true,
     fallbackTolerance: 3,
     swapThreshold: 0.65,
@@ -150,6 +156,15 @@ function initializeSortable() {
     onEnd: handleEnd
   })
   sortableReady.value = true
+}
+
+/** 只响应当前列表的卡片区域，保留宽度手柄、关联预览及控件的原生交互。 */
+function filterDragStart(event, item) {
+  if (!item) return false
+  const target = event.target
+  // 嵌套列表的空白处也有自己的归属，按住时不能拖起外层容器。
+  return target.closest('.form-node-drop-zone') !== item.parentElement
+    || Boolean(target.closest('.form-node-grid-resize-handle, .relation-design-preview, button, input, textarea, select, a[href]'))
 }
 
 function resolveDragDirection(container) {

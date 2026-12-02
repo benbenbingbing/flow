@@ -174,7 +174,7 @@ export default {
         }, {
           id: 'process-node-config-navigation',
           title: '节点配置页签与首屏原则',
-          lead: '点击流程节点会自动打开右侧属性抽屉。页签按节点能力动态显示，最多为“常用、协同、高级、流程动作”；不适用于当前节点的页签不会显示。',
+          lead: '点击流程节点会自动打开右侧属性抽屉。设计器根据节点能力显示“常用、高级、流程动作”页签。',
           blocks: [
             {
               type: 'callout',
@@ -186,18 +186,18 @@ export default {
               type: 'table',
               columns: optionColumns,
               rows: [
-                { option: '用户任务', meaning: '显示“常用、协同、高级、流程动作”。常用包含基本配置、办理人配置和审批设置等。', notes: '知会在协同页签，自动跳过、选择节点回退、SLA 和空办理人策略在高级页签。' },
-                { option: '服务任务 / 发送任务', meaning: '显示“常用、协同、流程动作”。常用展示任务主配置，协同展示知会。', notes: 'REST 可靠性、结果映射等仍在常用内按低频分组折叠。' },
+                { option: '用户任务', meaning: '显示“常用、高级、流程动作”。常用先显示办理人配置，再显示基本配置。', notes: '高级包含知会配置、自动跳过、选择节点回退、SLA 和空办理人策略。' },
+                { option: '服务任务 / 发送任务', meaning: '显示“常用、高级、流程动作”。常用展示任务主配置，高级包含知会配置。', notes: 'REST 可靠性、结果映射等在常用内按低频分组折叠。' },
                 { option: '其他任务、调用活动与网关', meaning: '显示“常用、流程动作”。常用展示类型专属配置。', notes: '页面不会为不支持的能力显示空页签。' },
-                { option: '开始、结束事件与连线', meaning: '开始、结束事件显示适用的基础配置和流程动作；连线条件与连线实体状态并入常用。', notes: '开始事件暂不支持节点表单配置；连线实体状态是常用内的折叠配置区。' },
-                { option: '基本配置', meaning: '位于常用顶部并默认展开，包含节点名称、节点 ID 和设计备注。', notes: '用户任务还可以在此选择节点表单并设置强制只读。其他分组默认折叠，点击标题展开。' }
+                { option: '开始、结束事件与连线', meaning: '开始、结束事件显示适用的基础配置和流程动作。顺序流的常用分组依次为流转条件、实体状态、基本配置。', notes: '开始事件暂不支持节点表单配置。' },
+                { option: '基本配置', meaning: '有专属配置分组的节点将基本配置放在常用第二位。组内首项为节点 ID。', notes: '常用默认展开第一个分组，点击分组标题可展开其他分组。用户任务可在基本配置中选择节点表单并设置强制只读。' }
               ]
             },
             {
               type: 'callout',
               tone: 'info',
               title: '按节点适用',
-              text: '“常用、协同、高级、流程动作”是页签上限，不表示所有节点都必须显示四个。连线只有“常用、流程动作”，常用中包含条件和实体状态。'
+              text: '高级中的知会配置默认折叠，点击分组标题即可展开。连线显示“常用、流程动作”，可在常用中设置流转条件和实体状态。'
             }
           ]
         },
@@ -209,9 +209,9 @@ export default {
               type: 'table',
               columns: fieldColumns,
               rows: [
+                { field: '节点 ID', meaning: 'BPMN 元素技术标识，位于“常用 → 基本配置”。', defaultLimit: '只读，由设计器生成。', effect: '用于节点表单、审批配置、状态映射、动作绑定和日志。', publish: '发布后删除重建会产生新 ID，历史配置不会自动迁移。' },
                 { field: '节点名称', meaning: '图上显示的业务名称。', defaultLimit: '可选但强烈建议填写；不同节点有示例占位。', effect: '显示在流程图、待办、动作上下文和版本节点。', publish: '同一流程内建议语义唯一，例如“部门经理审批”。' },
                 { field: '节点编码', meaning: '表单条件用于识别当前节点的业务编码，例如 finance_review。', defaultLimit: '可选，同一流程内唯一。以英文字母开头，只能使用英文字母、数字和下划线，最长 64 个字符。', effect: '表单可通过“当前流程节点编码”配置条件显示、条件编辑或禁用和条件必填。', publish: '编码随流程版本发布，办理待办时取该实例所属版本的值。' },
-                { field: '节点 ID', meaning: 'BPMN 元素技术标识，位于“常用 → 基本配置”。', defaultLimit: '只读，由设计器生成。', effect: '用于节点表单、审批配置、状态映射、动作绑定和日志。', publish: '发布后删除重建会产生新 ID，历史配置不会自动迁移。' },
                 { field: '设计备注', meaning: 'BPMN documentation，位于“常用 → 基本配置”。', defaultLimit: '可选多行。', effect: '写入 XML，供设计审计。', publish: '建议记录进入条件、处理要求、输出和异常路径。' }
               ]
             }
@@ -794,7 +794,7 @@ export default {
                 { field: '执行方式', meaning: 'IN_TRANSACTION 或 AFTER_COMMIT。', defaultLimit: '随时机默认；处理器可限制支持方式。', effect: '决定是否与流程事务绑定。', publish: '外部通知优先 AFTER_COMMIT，强一致写入使用 IN_TRANSACTION。' },
                 { field: '失败策略', meaning: '事务内 ROLLBACK/CONTINUE；提交后 RETRY/IGNORE。', defaultLimit: '随执行方式自动切换默认。', effect: '决定失败时流程、重试和日志行为。', publish: '详见事务失败策略。' },
                 { field: '最大重试', meaning: 'AFTER_COMMIT + RETRY 的最大次数。', defaultLimit: '0–20，默认 5；指数退避，最长等待约 6 小时，超限进入死信。', effect: '控制异步重试。', publish: '处理器必须幂等。' },
-                { field: '处理器', meaning: '从动作处理器目录选择；界面显示可配置中文名称，Bean 名只作为技术标识。', defaultLimit: '必填；仅显示 GLOBAL 或明确包含当前绑定实体的启用动作。', effect: '执行具体业务逻辑，并阻止其他实体误用不属于自己的动作。', publish: '目标环境必须存在相同 Bean，并配置兼容的中文目录、可见范围、时机和执行方式。' },
+                { field: '处理器', meaning: '点击字段打开选择弹窗，可按名称或编码查询并分页浏览。表格显示名称、编码、状态和说明，点“详情”可查看实现来源、固定契约和配置 Schema。', defaultLimit: '必填；仅显示 GLOBAL 或明确包含当前绑定实体的启用动作。', effect: '翻页时保留已选项，确认后将处理器绑定到当前动作。', publish: '目标环境必须存在相同 Bean，并配置兼容的中文目录、可见范围、时机和执行方式。' },
                 { field: '描述', meaning: '动作说明。', defaultLimit: '可选。', effect: '帮助审计。', publish: '说明输入、输出、幂等和失败补偿。' },
                 { field: '参数配置', meaning: '名称、类型和值。', defaultLimit: '类型为 string、number、boolean、variable、expression。', effect: '序列化为 paramsJson 传给处理器。', publish: '变量/表达式会自动补 ${...}；参数名不可重复。' },
                 { field: '是否启用', meaning: '动作开关。', defaultLimit: '默认开启。', effect: '禁用动作不触发。', publish: '只有启用动作在发布前校验。' },
@@ -813,10 +813,10 @@ export default {
               columns: fieldColumns,
               rows: [
                 { field: '处理器', meaning: 'Spring 容器中的 FlowActionProvider Bean 名和实现类。', defaultLimit: '只读；Bean 未注册时标记为不可用。', effect: '作为执行器定位实际代码的稳定技术键。', publish: '跨环境必须保持 Bean 名稳定，不能只迁移中文名称。' },
-                { field: '中文名称', meaning: '流程设计器下拉框展示的业务名称。', defaultLimit: '必填，例如“发送待办通知”“同步审批结果”。', effect: '避免配置人员直接面对英文 Bean 名。', publish: '名称可调整，不影响已发布动作的 handlerName 快照。' },
-                { field: '用途说明', meaning: '说明动作做什么、适合哪些时机、输入输出和风险。', defaultLimit: '可选但建议填写。', effect: '选择处理器后显示在字段下方，帮助避免误配。', publish: '外部调用应注明幂等、超时和补偿要求。' },
+                { field: '中文名称', meaning: '处理器选择弹窗中的业务名称。', defaultLimit: '必填，例如“发送待办通知”“同步审批结果”。', effect: '用于按业务用途搜索和识别处理器。', publish: '名称可调整，不影响已发布动作的 handlerName 快照。' },
+                { field: '用途说明', meaning: '说明动作做什么、适合哪些时机、输入输出和风险。', defaultLimit: '可选但建议填写。', effect: '显示在处理器列表和详情中，供配置时核对。', publish: '外部调用应注明幂等、超时和补偿要求。' },
                 { field: '可见范围', meaning: 'GLOBAL 表示所有流程可选；ENTITY 表示仅指定实体绑定的流程可选。', defaultLimit: '未配置处理器默认不可选；ENTITY 必须选择实体。', effect: '从后端过滤处理器目录，前端不能通过伪造 entityCode 绕过。', publish: '流程保存时后端会按 processConfigId 再次校验。' },
-                { field: '指定实体', meaning: 'ENTITY 范围允许使用该动作的实体编码集合。', defaultLimit: '至少一项；支持多选。', effect: '当前流程绑定实体不在集合中时，下拉不显示且保存被拒绝。', publish: '实体编码必须存在；实体改绑流程后应重新检查动作。' },
+                { field: '指定实体', meaning: 'ENTITY 范围允许使用该动作的实体编码集合。', defaultLimit: '至少一项；支持多选。', effect: '选择弹窗按流程绑定实体过滤，保存时再次校验。', publish: '实体编码必须存在；实体改绑流程后应重新检查动作。' },
                 { field: '启用', meaning: '是否允许新流程配置选择此处理器。', defaultLimit: '未配置目录默认关闭。', effect: '关闭后从选择列表移除，但不会删除历史执行记录。', publish: '禁用已有草稿动作后，重新保存或发布会被后端阻止。' },
                 { field: '保存', meaning: '保存当前处理器的中文目录配置。', defaultLimit: '仅 super_admin 可调用，后端同样强制校验。', effect: '立即影响流程设计器处理器选项。', publish: '配置属于目标环境运行能力，不导出密钥或外部 URL。' }
               ]
@@ -915,7 +915,7 @@ export default {
               rows: [
                 { field: '跳过方式', meaning: '选择不跳过、始终跳过或满足条件时跳过。', defaultLimit: '默认不跳过；仅用户任务支持。', effect: '始终跳过会直接继续流转；条件跳过仅在表达式结果为 true 时继续流转。', publish: '命中后不创建待办，也不会写入当前节点审批结果或意见。' },
                 { field: '条件表达式', meaning: '通过条件组设置自动跳过规则，支持比较和“为空／不为空”。', defaultLimit: '“满足条件时跳过”须填写完整的条件组。空值判断无需填写比较值。', effect: '未设置、null、空字符串和空集合属于空值。条件满足时跳过，否则正常创建待办。', publish: '普通比较所引用的实体字段应在流程到达用户任务前赋值。' },
-                { field: '选择节点回退', meaning: '可为用户任务设置自动、仅指定节点或禁用。显式设置优先。', defaultLimit: '新建流程默认自动，已有流程默认禁用。可选目标需在实例已实际办理的同一段单执行路径内。', effect: '有权办理且存在目标时，审批详情左下角的三个点显示回退入口。选中目标并填写意见后，按目标节点已有的办理规则生成待办。', publish: '发布固化候选。回退拓扑与设置相同的版本复用清单。并行、包容、多实例、事件及子流程边界限制候选。' }
+                { field: '选择节点回退', meaning: '可为用户任务设置自动、仅指定节点或禁用。显式设置优先。', defaultLimit: '新建流程默认自动，已有流程默认禁用。候选限于同一段单执行路径上实际办理或自动跳过的节点。', effect: '有权办理且存在目标时，审批详情左下角的三个点显示回退入口。选中目标并填写意见后，本次到达目标时忽略自动跳过，按目标节点的办理规则生成待办。', publish: '发布固化候选。回退拓扑与设置相同的版本复用清单。并行、包容、多实例、事件及子流程边界限制候选。' }
               ]
             },
             {

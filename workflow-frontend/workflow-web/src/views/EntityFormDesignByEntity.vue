@@ -135,7 +135,7 @@
           <div class="form-canvas" :class="form.layoutType">
             <div v-if="formFields.length" class="form-drag-guide">
               <el-icon><Rank /></el-icon>
-              <span>拖拽右上角手柄移动节点。拖拽右缘调整栅格宽度，已有节点松手即保存。</span>
+              <span>长按节点卡片后拖动可调整位置。拖拽右缘调整栅格宽度，已有节点松手即保存。</span>
             </div>
             <div v-if="formFields.length === 0 && !inlineRelationContents.length" class="empty-tip">
               <el-empty description="点击左侧字段或实体关系添加到表单">
@@ -1247,7 +1247,8 @@ import {
 import { entityApi } from '@/api/entity'
 import { entityListConfigApi } from '@/api/entityListConfig'
 import { entityListRuntimeApi } from '@/api/entityListRuntime'
-import { isEntityListPicker, normalizePickerSchema, pickerSchemaSource, pickerWriteMode } from '@flow/workflow-core/data-picker'
+import { isDictionaryPicker, isEntityListPicker, normalizePickerSchema, pickerSchemaSource, pickerWriteMode,
+  supportsDictionaryPicker } from '@flow/workflow-core/data-picker'
 import {
   getFormById,
   createForm,
@@ -2749,7 +2750,7 @@ async function ensureChildFormReleaseBinding(field) {
   delete field.childFormReleaseVersion
     }
 
-// 给表单字段补充实体编码与代码表绑定；不拷贝历史内嵌候选。
+// 给表单字段补充实体编码与数据字典绑定；不拷贝历史内嵌候选。
 function enrichFieldCodes() {
   if (entityFields.value.length === 0 || formFields.value.length === 0) return
   formFields.value.forEach(field => {
@@ -3964,6 +3965,12 @@ function confirmComponentConfig() {
 function getDataPickerSetupIssue(field) {
   if (!isDataPickerField(field)) return ''
   const config = safeParseConfig(field.componentProps)
+  if (isDictionaryPicker(config)) {
+    if (!supportsDictionaryPicker(field.fieldType, field.dictType)) return '数据字典来源仅支持字符串属性或已绑定数据字典的单选属性'
+    if (!config.pickerDict?.dictCode) return '请选择数据选择器的数据字典'
+    if (String(field.fieldType).toUpperCase() === 'SELECT' && config.pickerDict.dictCode !== field.dictType) return '请选择单选属性已绑定的数据字典'
+    return ''
+  }
   if (isEntityListPicker(config)) {
     if (!config.pickerList?.entityId || !config.pickerList?.listKey) return '请选择数据选择器的目标实体和已发布列表'
   } else {

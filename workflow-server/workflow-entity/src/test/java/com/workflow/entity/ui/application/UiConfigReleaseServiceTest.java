@@ -28,6 +28,7 @@ import com.workflow.port.platform.model.audit.SystemAuditEvent;
 import com.workflow.port.platform.SystemOperationLogPort;
 import com.workflow.entity.definition.infrastructure.persistence.mapper.EntityDefinitionMapper;
 import com.workflow.entity.definition.infrastructure.persistence.mapper.EntityFieldMapper;
+import com.workflow.port.system.SysDictPort;
 import com.workflow.entity.definition.infrastructure.persistence.record.EntityDefinition;
 import com.workflow.entity.definition.infrastructure.persistence.record.EntityField;
 import com.workflow.entity.list.api.response.EntityListConfigDTO;
@@ -1622,7 +1623,7 @@ class UiConfigReleaseServiceTest {
                 mock(UiConfigReleaseAuditMapper.class),
                 new UiConfigInterfaceReferenceValidator(
                         mock(UiExtensionDefinitionMapper.class),
-                        codec),
+                        codec, mock(EntityFieldMapper.class), mock(SysDictPort.class)),
                 new UiEventBindingSnapshotService(
                         mock(UiEventBindingMapper.class),
                         mock(UiExtensionDefinitionMapper.class),
@@ -1858,7 +1859,7 @@ class UiConfigReleaseServiceTest {
                 mock(UiConfigReleaseAuditMapper.class),
                 new UiConfigInterfaceReferenceValidator(
                         mock(UiExtensionDefinitionMapper.class),
-                        codec),
+                        codec, mock(EntityFieldMapper.class), mock(SysDictPort.class)),
                 new UiEventBindingSnapshotService(
                         mock(UiEventBindingMapper.class),
                         mock(UiExtensionDefinitionMapper.class),
@@ -2499,7 +2500,7 @@ class UiConfigReleaseServiceTest {
                 mock(UiConfigReleaseAuditMapper.class),
                 new UiConfigInterfaceReferenceValidator(
                         dataSourceDefinitionMapper,
-                        codec),
+                        codec, mock(EntityFieldMapper.class), mock(SysDictPort.class)),
                 new UiEventBindingSnapshotService(
                         eventBindingMapper,
                         dataSourceDefinitionMapper,

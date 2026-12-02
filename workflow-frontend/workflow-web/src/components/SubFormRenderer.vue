@@ -503,7 +503,7 @@ function formatCellValue(value, field) {
   return value
 }
 
-// 只读子表同样使用代码表名称；没有绑定时保留原始值，不解析历史字段选项。
+// 只读子表同样使用数据字典名称；没有绑定时保留原始值，不解析历史字段选项。
 function getFieldOptions(field) {
   return field.runtimeOptions ?? dictionaryOptions.value[field.dictType] ?? []
 }

@@ -29,7 +29,7 @@ function drawer({ manage = true, permission = true } = {}) {
   return { ...state, props, userStore, definitions, trees, writes, events, errors, messages }
 }
 
-test('加载停用代码表及完整代码项，不依赖启用候选列表', async () => {
+test('加载停用数据字典及完整字典项，不依赖启用候选列表', async () => {
   const page = drawer()
   const loaded = page.loadDict()
   page.definitions[0].resolve({ id: 'dict-1', dictCode: 'expense_type', status: '1' })
@@ -41,7 +41,7 @@ test('加载停用代码表及完整代码项，不依赖启用候选列表', as
   assert.equal(page.loading.value, false)
 })
 
-test('切换代码表时迟到响应不能覆盖新抽屉', async () => {
+test('切换数据字典时迟到响应不能覆盖新抽屉', async () => {
   const page = drawer()
   const first = page.loadDict()
   page.props.dictCode = 'new_type'
@@ -56,7 +56,7 @@ test('切换代码表时迟到响应不能覆盖新抽屉', async () => {
   assert.equal(page.loadError.value, '')
 })
 
-test('代码表不存在显示异常，不创建或自动换绑', async () => {
+test('数据字典不存在显示异常，不创建或自动换绑', async () => {
   const page = drawer()
   const loaded = page.loadDict()
   page.definitions[0].resolve(null)
@@ -104,7 +104,7 @@ test('维护名称排序和停用状态保留原标识、层级及扩展字段�
   assert.equal(page.saving.value, false)
 })
 
-test('新增代码项以编码补充存储值，成功后刷新且不改变字段绑定', async () => {
+test('新增字典项以编码补充存储值，成功后刷新且不改变字段绑定', async () => {
   const page = drawer()
   page.dict.value = { id: 'dict-1', dictCode: 'expense_type' }
   page.openItemEditor()

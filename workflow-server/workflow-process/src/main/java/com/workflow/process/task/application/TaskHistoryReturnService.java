@@ -13,6 +13,7 @@ import com.workflow.process.audit.infrastructure.persistence.record.ProcessOpera
 import com.workflow.process.command.application.ProcessCommandExecutor;
 import com.workflow.process.command.application.ProcessCommandFailures;
 import com.workflow.process.command.application.ProcessInvocationAccess;
+import com.workflow.process.instance.application.WorkflowReservedVariables;
 import com.workflow.process.status.application.ProcessEndReason;
 import com.workflow.process.task.application.nextapproval.NextApproverOverrideStore;
 import com.workflow.process.task.application.operation.NodeHistoryReturnPolicy;
@@ -20,7 +21,6 @@ import com.workflow.process.task.infrastructure.persistence.record.ProcessTask;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
-import org.flowable.bpmn.model.ExclusiveGateway;
 import org.flowable.bpmn.model.FlowNode;
 import org.flowable.bpmn.model.SequenceFlow;
 import org.flowable.bpmn.model.UserTask;
@@ -176,8 +176,11 @@ public class TaskHistoryReturnService {
         }
         clearRoutingState(instanceId, selected);
 
+        // 写入移动后新建的执行，Flowable 创建目标待办前就能读取，其他执行无需关闭原生跳过。
         runtime.createChangeActivityStateBuilder().processInstanceId(instanceId)
-                .moveExecutionToActivityId(source.getExecutionId(), target.nodeId()).changeState();
+                .moveExecutionToActivityId(source.getExecutionId(), target.nodeId())
+                .localVariable(target.nodeId(), WorkflowReservedVariables.HISTORY_RETURN_TARGET_NODE_VARIABLE, target.nodeId())
+                .changeState();
 
         List<Task> after = tasks.createTaskQuery().processInstanceId(instanceId).active().list();
         if (after.size() != 1 || taskId.equals(after.get(0).getId())
@@ -235,9 +238,11 @@ public class TaskHistoryReturnService {
         if (sourceActivity == null) return Map.of();
         byExecution.values().forEach(group -> group.sort(HISTORY_ORDER));
         Map<String, ReturnHistory> restored = previousReturns(instanceId);
-        // Flowable 原生跳过也会写历史任务。业务镜像中的实际办理结果才能证明该任务可重开。
+        // Flowable 原生跳过仍会记录历史活动，但不会创建业务待办镜像。已建镜像的任务仍按办理结果判断。
+        Set<String> mirroredTasks = new HashSet<>();
         Set<String> handledTasks = new HashSet<>();
         for (var mirror : mirrors.getTasksByProcessInstance(instanceId)) {
+            mirroredTasks.add(mirror.getTaskId());
             if (ProcessTask.STATUS_DONE.equals(mirror.getStatus()) && StringUtils.hasText(mirror.getAction())
                     && !"return".equals(mirror.getAction()) && !"skip".equals(mirror.getAction())) {
                 handledTasks.add(mirror.getTaskId());
@@ -278,8 +283,14 @@ public class TaskHistoryReturnService {
                     || preceding.getEndTime() == null || ProcessEndReason.isCancelled(preceding.getDeleteReason())) break;
             cursor = preceding;
             affectedNodes.add(previous.getId());
-            if (previous instanceof ExclusiveGateway || !handledTasks.contains(cursor.getTaskId())) continue;
-            invalidated.add(cursor.getId());
+            if (!(previous instanceof UserTask previousTask)) continue;
+            boolean handled = handledTasks.contains(cursor.getTaskId());
+            boolean autoSkipped = StringUtils.hasText(previousTask.getSkipExpression())
+                    && StringUtils.hasText(cursor.getTaskId()) && !StringUtils.hasText(cursor.getAssignee())
+                    && !mirroredTasks.contains(cursor.getTaskId());
+            if (!handled && !autoSkipped) continue;
+            // 已跳过的活动可作为落点，但没有审批结果需要标记为失效。
+            if (handled) invalidated.add(cursor.getId());
             boolean resubmit = previous.getId().equals(config.resubmitNodeId());
             if (config.permits(previous.getId()) && (!resubmit || StringUtils.hasText(startedBy)) && shownNodes.add(previous.getId())) {
                 var target = new Target(cursor.getId(), previous.getId(),

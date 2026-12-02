@@ -120,7 +120,7 @@ export function useFormField(props, emit, options = {}) {
     }
   })
 
-  // 候选只由宿主按代码表或数据源解析；不读取字段及组件中的内嵌配置。
+  // 候选只由宿主按数据字典或数据源解析；不读取字段及组件中的内嵌配置。
   const currentOptions = computed(() => Array.isArray(props.options) ? props.options : [])
 
   // 占位文本

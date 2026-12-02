@@ -7,7 +7,7 @@ const recipients = [
   { id: 'u1', code: 'reviewer', name: '复核人', entityType: 'USER' },
   { id: 'u2', code: 'observer', name: '观察人', entityType: 'USER' }
 ]
-async function fixture(page, { result, done, todo = [], started = [], formActions = [action], taskOps = {}, instanceOps = {}, hasFormCloseBinding = false } = {}) {
+async function fixture(page, { result, done, todo = [], started = [], formActions = [action], taskOps = {}, instanceOps = {}, hasFormCloseBinding = false, approvalForm = form } = {}) {
   const errors = [], unexpected = [], writes = [], reads = [], closes = []
   page.on('pageerror', error => errors.push(error.message))
   await page.route('**/api/**', async route => {
@@ -27,7 +27,7 @@ async function fixture(page, { result, done, todo = [], started = [], formAction
     else if (endpoint.includes('/FORM_CLOSE/')) { closes.push(body); data = { effects: [] } }
     else if (endpoint.startsWith('/ui-runtime/events/')) data = { effects: [] }
     else if (endpoint === '/entity-data/entity/test/detail/record-test/load') data = { id: 'record-test', name: '测试记录', data: { amount: 7 } }
-    else if (endpoint === '/process-instance/instance-test/form-runtime') data = { processInstanceId: 'instance-test', processName: '回退重审流程', status: 'RUNNING', formConfig: { ...form, hasFormCloseBinding }, entityData: { id: 'record-test', amount: 7 }, tasks: [] }
+    else if (endpoint === '/process-instance/instance-test/form-runtime') data = { processInstanceId: 'instance-test', processName: '回退重审流程', status: 'RUNNING', formConfig: { ...approvalForm, hasFormCloseBinding }, entityData: { id: 'record-test', amount: 7 }, tasks: [] }
     else if (endpoint === '/process-instance/instance-test/progress') data = { processInstanceId: 'instance-test', processName: '回退重审流程', status: 'RUNNING', bpmnXml: xml, activeNodes: ['review'], completedNodes: ['review'], tasks: [], nodeHistory: [{ nodeId: 'review', nodeName: '再次审批', startTime: '2026-09-24 10:00:00', duration: 60000, status: 'ACTIVE' }] }
     else if (endpoint.endsWith('/next-approval-preview')) data = { status: 'READY', nextNodes: [], scopeKey: 'scope-test' }
     else if (endpoint.endsWith('/history/instance-test')) data = []
@@ -41,6 +41,36 @@ async function fixture(page, { result, done, todo = [], started = [], formAction
   })
   return { errors, unexpected, writes, reads, closes }
 }
+
+test('提交审批长表单时滚动到未通过校验的业务字段', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 560 })
+  const fields = Array.from({ length: 26 }, (_, index) => ({
+    id: `approval-field-${index}`, fieldCode: `review${index}`, fieldName: `审批字段 ${index + 1}`,
+    fieldType: 'STRING', componentType: 'input', isRequired: index === 25 ? 1 : 0
+  }))
+  const state = await fixture(page, {
+    approvalForm: { ...form, fields },
+    formActions: [{ key: 'submitApproval', label: '提交审批', type: 'built-in', placement: 'FOOTER', visible: true, enabled: true }],
+    taskOps: { approve: true }
+  })
+  await page.goto('/tests/e2e/fixture.html')
+  await page.getByRole('button', { name: '打开审批', exact: true }).click()
+  const approvalDialog = page.locator('.entity-approval-dialog')
+  const invalidInput = approvalDialog.getByRole('textbox', { name: '审批字段 26' })
+  await expect(invalidInput).toBeVisible()
+  await expect(invalidInput).not.toBeInViewport()
+
+  await approvalDialog.getByRole('button', { name: '提交审批', exact: true }).click()
+  await expect(invalidInput).toBeInViewport({ ratio: 1 })
+  const error = approvalDialog.locator('.el-form-item__error')
+  await expect(error).toContainText('审批字段 26')
+  await expect(error).not.toHaveClass(/el-zoom-in-top-enter-active/)
+  await expect(error).toBeInViewport({ ratio: 1 })
+  expect(state.writes).toHaveLength(0)
+  expect(state.errors).toEqual([])
+  expect(state.unexpected).toEqual([])
+})
+
 for (const mode of ['编辑', '审批']) test(`PC ${mode}真实弹窗：取消确认不执行，确认后按 form.amount 正确回填`, async ({ page }) => {
   const state = await fixture(page)
   await page.goto('/tests/e2e/fixture.html')

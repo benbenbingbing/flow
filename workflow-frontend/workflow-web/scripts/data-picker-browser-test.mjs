@@ -8,6 +8,7 @@ import path from 'node:path'
 // 运行真实 Element Plus/Vant 面板；内存接口按相同绑定协议提供数据，不访问业务库。
 const harness = `
 import {createApp,h,reactive,nextTick} from 'vue'
+import {createPinia} from 'pinia'
 import ElementPlus,{ElForm} from 'element-plus'
 import 'element-plus/dist/index.css'
 import 'vant/lib/index.css'
@@ -17,6 +18,7 @@ import MobileField from '/@fs/${path.resolve('../packages/workflow-mobile-ui/src
 import MobileForm from '/@fs/${path.resolve('../packages/workflow-mobile-ui/src/form/MobileFormRenderer.vue')}'
 import {pickerListSchema} from '@flow/workflow-core/data-picker'
 import {entityListRuntimeApi} from '@/api/entityListRuntime'
+import {getPickerDictionary} from '@/api/entityForm'
 const schema={schemaVersion:'1',valueField:'code',labelField:'name',fields:[{code:'code',type:'STRING',label:'客户编码'},{code:'name',type:'STRING',label:'客户名称'},{code:'contact',type:'STRING',label:'联系人'}],columns:[{field:'code'},{field:'name'}]}
 const state=reactive({pc:{customer:'',contact:''},mobile:{customer:'',contact:''},disabled:false,failure:false,delay:false,scope:'A',calls:[],patches:[]})
 const pending=[]
@@ -43,12 +45,12 @@ const mobileForm={id:'f',fields:[fields.mobile,{fieldCode:'contact',fieldType:'S
 const mobileFormRuntime={...runtimes.mobile,initialize:async()=>{}}
 const app=createApp({setup(){return()=>h('main',{style:'max-width:900px;margin:20px auto'},['pc','mobile'].map(side=>h('section',{id:side,style:'margin:20px;border:1px solid #ddd;padding:16px'},[
  h('h2',side==='pc'?'电脑端':'移动端'),h(side==='pc'?PcField:MobileField,{ref:value=>{fieldRefs[side]=value},field:fields[side],modelValue:state[side].customer,formData:state[side],mode:'edit',disabled:state.disabled,
- context:{form:{id:'f',configHash:'hash'},mode:'edit',params:{scope:state.scope},getFormData:()=>state[side]},dataSourceRuntime:runtimes[side],services:{entityListRuntime:entityListRuntimeApi},
+ context:{form:{id:'f',configHash:'hash'},mode:'edit',params:{scope:state.scope},getFormData:()=>state[side]},dataSourceRuntime:runtimes[side],services:{entityListRuntime:entityListRuntimeApi,loadPickerDictionary:getPickerDictionary},
  'onUpdate:modelValue':value=>{state[side].customer=value},
  'onPatch-form':patch=>{state.patches.push({side,patch});Object.assign(state[side],patch)}}),h('p',state[side].contact)
  ])).concat(state.mobileForm ? [h('section',{id:'mobile-form'},[h(MobileForm,{form:mobileForm,modelValue:state.mobileForm,
  mode:'edit',dataSourceRuntime:mobileFormRuntime,'onUpdate:modelValue':value=>{state.mobileForm=value}})])] : []))}})
-app.use(ElementPlus).mount('#app')
+app.use(createPinia()).use(ElementPlus).mount('#app')
 const listFields=[{fieldCode:'name',fieldName:'成员姓名',showInList:true,isQuery:true,queryType:'LIKE'},{fieldCode:'contact',fieldName:'工号',showInList:true},
  {fieldCode:'externalNo',fieldName:'外部编号',showInList:true},{fieldCode:'amount',fieldName:'金额',showInList:true},
  {fieldCode:'shipDay',fieldName:'交付日期',showInList:true},{fieldCode:'enabled',fieldName:'启用',showInList:true}]
@@ -87,15 +89,25 @@ window.pickerTest={state,pending,validate:side=>fieldRefs[side].validate(),settl
     pickerSchema:pickerListSchema(listFields,[{fieldCode:'contact',fieldType:'STRING'},{fieldCode:writeField,fieldType}])})
   }
  },
+ useDictionary:()=>{
+  state.calls.length=0
+  for(const side of ['pc','mobile']){
+   state[side]={customer:side==='mobile'?'OLD':'',contact:''}
+   Object.assign(fields[side],{fieldType:'STRING',dataSourceBindings:{},componentProps:{pickerSource:'DICTIONARY',
+    pickerDict:{dictCode:'units'},pickerPageSize:1,
+    pickerMappings:[{sourcePath:'selection.data.ext1',targetPath:'form.contact',overwrite:'ALWAYS',clearOnEmpty:false}]}})
+  }
+ },
  mountSettings:()=>{
   const field=reactive({fieldType:'TEXT',fieldCode:'customer',componentProps:{pickerSchemaSource:'MANUAL',pickerSchema:schema,
    pickerWriteField:'name',pickerMappings:[{sourcePath:'selection.data.contact',targetPath:'form.contact',overwrite:'ALWAYS',clearOnEmpty:false}]}})
+  window.pickerTest.settingsField=field
   const host=document.createElement('main')
   host.id='settings';host.style.margin='16px'
   document.body.append(host)
   createApp({setup(){return()=>h(ElForm,{labelWidth:'90px',size:'small'},()=>h(DataPickerSettings,{field,formId:'f',
    fields:[{fieldId:'contact-id',fieldCode:'contact',fieldType:'STRING',fieldLabel:'联系人'},
-    {fieldId:'customer-no-id',fieldCode:'customer_no',fieldType:'STRING',fieldLabel:'客户编号'}]}))}}).use(ElementPlus).mount(host)
+   {fieldId:'customer-no-id',fieldCode:'customer_no',fieldType:'STRING',fieldLabel:'客户编号'}]}))}}).use(createPinia()).use(ElementPlus).mount(host)
  }
 }
 `
@@ -115,6 +127,20 @@ try {
   const page = await browser.newPage({ viewport: { width: 1100, height: 850 } })
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
+  await page.route('**/api/system/dict/**', async route => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith('/list')) {
+      await route.fulfill({ json: { code: 200, data: [{ dictCode: 'units', dictName: '计量单位' }, { dictCode: 'other', dictName: '另一份数据字典' }] } })
+      return
+    }
+    assert.equal(url.pathname, '/api/system/dict/item/tree/code/units')
+    assert.equal(url.searchParams.get('view'), 'picker')
+    await route.fulfill({ json: { code: 200, data: { exists: true, enabled: true, items: [
+      { itemCode: '001', itemLabel: '箱', itemValue: 'carton', status: '0', ext1: '整箱发货' },
+      { itemCode: '002', itemLabel: '件', status: '0', ext1: '按件发货' },
+      { itemCode: 'OLD', itemLabel: '历史单位', status: '1' }
+    ] } } })
+  })
   await page.goto(`http://127.0.0.1:3398/${path.basename(fixture)}/index.html`)
   await page.waitForFunction(() => Boolean(window.pickerTest))
   const settle = () => page.evaluate(() => pickerTest.settle())
@@ -233,6 +259,23 @@ try {
   assert.equal(await toggle.getAttribute('aria-checked'), 'false')
   await page.screenshot({ path: '/tmp/flow-data-picker-mobile.png', fullPage: true })
 
+  await page.evaluate(() => pickerTest.useDictionary()); await settle()
+  assert.equal(await page.locator('#mobile .van-field input').first().inputValue(), '历史单位', await page.locator('#mobile').innerText())
+  assert.equal((await state('mobile')).contact, '', '历史回显不触发回填')
+  await page.locator('#mobile .van-field').first().click(); await settle()
+  assert.doesNotMatch(await page.locator('.van-popup:visible').innerText(), /历史单位/)
+  await page.locator('.van-popup:visible input').fill('件')
+  await page.locator('.van-popup:visible').getByRole('button', { name: '搜索', exact: true }).click(); await settle()
+  await options.first().click(); await settle()
+  assert.deepEqual(await state('mobile'), { customer: '002', contact: '按件发货' })
+  await page.setViewportSize({ width: 1100, height: 850 })
+  await page.locator('#pc').getByRole('button', { name: '选择', exact: true }).click(); await settle()
+  assert.match(await dialog.innerText(), /项编码/)
+  await dialog.getByRole('button', { name: '选择', exact: true }).click(); await settle()
+  assert.deepEqual(await state('pc'), { customer: '001', contact: '整箱发货' })
+  assert.equal(await page.locator('#pc input').first().inputValue(), '箱')
+  assert.equal(await page.evaluate(() => pickerTest.state.calls.length), 0, '数据字典无需执行接口扩展')
+
   await page.setViewportSize({ width: 1100, height: 900 })
   await page.evaluate(() => pickerTest.mountSettings())
   const settings = page.locator('#settings')
@@ -282,8 +325,19 @@ try {
   await source.getByText('实体列表', { exact: true }).click()
   assert.match(await source.innerText(), /目标实体/)
   assert.equal(await returnedFields.count(), 0)
+  await page.evaluate(() => Object.assign(pickerTest.settingsField, { fieldType: 'SELECT', dictType: 'units' }))
+  await source.getByText('数据字典', { exact: true }).click()
+  await source.getByRole('button', { name: '选择系统数据字典' }).click()
+  const dictionaryDialog = page.locator('.dict-definition-picker-dialog:visible')
+  await dictionaryDialog.getByText('计量单位', { exact: true }).click()
+  assert.equal(await dictionaryDialog.getByText('另一份数据字典', { exact: true }).count(), 0)
+  await dictionaryDialog.getByRole('button', { name: '确认选择' }).click()
+  assert.deepEqual(await page.evaluate(() => JSON.parse(pickerTest.settingsField.componentProps).pickerDict), { dictCode: 'units' })
+  assert.equal(await source.getByRole('combobox', { name: '分页查询接口' }).count(), 0)
+  await write.getByRole('button', { name: '添加映射' }).click()
+  await chooseOption(write.locator('.picker-grid-row .el-select').first(), '扩展字段1 (ext1)')
   assert.deepEqual(errors, [])
-  console.log('data picker browser acceptance passed: PC/mobile interface and entity list runtime, designer groups and mapping layout')
+  console.log('data picker browser acceptance passed: PC/mobile interface, entity list, dictionary, and designer')
 } finally {
   await browser?.close(); await server?.close()
   rmSync(fixture, { recursive: true, force: true })

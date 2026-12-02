@@ -3,7 +3,7 @@
 -- 2026-11-26 同步至 V147，新增供通用下拉使用的实体状态只读接口种子。
 -- 2026-11-24 同步至 V145，移除职务适用单位和人数模式字段及检查约束。
 -- 2026-11-18 同步至 V144，引擎流程启动动作统一归入发起后；空库无动作绑定数据需转换，结构及种子不变。
--- 2026-11-18 同步 V143，实体字段增加只读选项接口绑定，历史代码表和种子不变。
+-- 2026-11-18 同步 V143，实体字段增加只读选项接口绑定，历史数据字典和种子不变。
 -- 2026-11-18 同步至 V142，引擎任务完成时机归入节点离开前；空库无动作绑定数据需转换，结构及种子不变。
 -- 2026-11-18 同步至 V141，普通审批与加签办理统一前后时机；空库无动作绑定数据需转换，结构及种子不变。
 -- 2026-11-17 同步至 V140，合并撤回和终止后置时机；空库无动作绑定数据需转换，结构及种子不变。
@@ -5719,8 +5719,8 @@ COMMENT ON COLUMN "entity_field"."ref_entity_id" IS '关联实体ID。';
 COMMENT ON COLUMN "entity_field"."ref_field_code" IS '关联字段编码。';
 COMMENT ON COLUMN "entity_field"."ref_list_key" IS '子列表或实体引用默认使用的已发布列表编码。';
 COMMENT ON COLUMN "entity_field"."field_id" IS '旧字段编码（兼容保留）；旧字段编码；迁移注释明确为兼容保留，不是该行主键。';
-COMMENT ON COLUMN "entity_field"."dict_type" IS '绑定的系统代码表编码。';
-COMMENT ON COLUMN "entity_field"."options_interface_id" IS '已注册的只读选项接口ID；与代码表互斥，供表单加载外部候选';
+COMMENT ON COLUMN "entity_field"."dict_type" IS '绑定的系统数据字典编码。';
+COMMENT ON COLUMN "entity_field"."options_interface_id" IS '已注册的只读选项接口ID；与数据字典互斥，供表单加载外部候选';
 COMMENT ON COLUMN "entity_field"."value_storage" IS '值存储方式：字段值存储：SCALAR/MULTI_TABLE。';
 COMMENT ON COLUMN "entity_field"."deleted" IS '逻辑删除标记：是否删除。';
 COMMENT ON TABLE "entity_field_file_item" IS '实体字段附件项表';

@@ -5,13 +5,13 @@
         <span class="trigger-primary">{{ selectedDict?.dictName || modelValue }}</span>
         <span v-if="selectedDict?.dictName" class="secondary-text">{{ modelValue }}</span>
       </span>
-      <span v-else class="trigger-placeholder">选择系统代码表</span>
+      <span v-else class="trigger-placeholder">选择系统数据字典</span>
       <el-icon><Search /></el-icon>
     </button>
 
     <el-dialog
       v-model="visible"
-      title="选择代码表"
+      title="选择数据字典"
       width="min(880px, 94vw)"
       append-to-body
       destroy-on-close
@@ -20,19 +20,19 @@
     >
       <template #header>
         <div class="dialog-heading">
-          <strong>选择代码表</strong>
+          <strong>选择数据字典</strong>
           <span>按名称或编码搜索，选择后点击确认</span>
         </div>
       </template>
 
-      <el-input v-model="keyword" clearable placeholder="搜索代码表名称或编码" class="search-input">
+      <el-input v-model="keyword" clearable placeholder="搜索数据字典名称或编码" class="search-input">
         <template #prefix><el-icon><Search /></el-icon></template>
       </el-input>
 
       <PageState
         v-if="error"
         type="error"
-        title="代码表加载失败"
+        title="数据字典加载失败"
         :description="error"
         retryable
         compact
@@ -46,7 +46,7 @@
           border
           stripe
           height="380"
-          :empty-text="keyword.trim() ? '未找到匹配的代码表' : '暂无代码表，可返回字段配置新建'"
+          :empty-text="keyword.trim() ? '未找到匹配的数据字典' : '暂无数据字典，可返回字段配置新建'"
           @row-click="selectRow"
         >
           <el-table-column label="选择" width="64" align="center">
@@ -54,13 +54,13 @@
               <el-radio
                 v-model="draftCode"
                 :value="row.dictCode"
-                :aria-label="`选择代码表 ${row.dictName || row.dictCode}`"
+                :aria-label="`选择数据字典 ${row.dictName || row.dictCode}`"
                 @click.stop
               ><span /></el-radio>
             </template>
           </el-table-column>
-          <el-table-column prop="dictName" label="代码表名称" min-width="220" show-overflow-tooltip />
-          <el-table-column prop="dictCode" label="代码表编码" min-width="260" show-overflow-tooltip />
+          <el-table-column prop="dictName" label="数据字典名称" min-width="220" show-overflow-tooltip />
+          <el-table-column prop="dictCode" label="数据字典编码" min-width="260" show-overflow-tooltip />
         </el-table>
         <div class="pagination-container">
           <el-pagination
@@ -74,7 +74,7 @@
       </template>
 
       <div class="selection-summary" aria-live="polite">
-        <span>已选代码表：</span>
+        <span>已选数据字典：</span>
         <span v-if="draftCode" class="selection-value">
           <strong>{{ draftDict?.dictName || draftCode }}</strong>
           <span v-if="draftDict?.dictName" class="secondary-text">{{ draftCode }}</span>
@@ -144,7 +144,7 @@ function selectRow(row) {
   draftCode.value = row.dictCode
 }
 
-/** 仅提交仍在候选列表中的代码表编码；字段的持久化沿用页面原有保存流程。 */
+/** 仅提交仍在候选列表中的数据字典编码；字段的持久化沿用页面原有保存流程。 */
 function confirmSelection() {
   if (props.disabled || !draftDict.value || props.loading || props.error) return
   emit('update:modelValue', draftCode.value)

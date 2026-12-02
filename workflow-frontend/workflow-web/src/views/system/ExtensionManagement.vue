@@ -241,48 +241,7 @@
       size="min(720px, 94vw)"
       destroy-on-close
     >
-      <div v-if="detail" class="detail-content">
-        <el-descriptions :column="2" border>
-          <el-descriptions-item label="类型">
-            {{ typeLabel(detail.capabilityType) }}
-          </el-descriptions-item>
-          <el-descriptions-item label="实现归属">
-            {{ originLabel(detail.implementationOrigin) }}
-          </el-descriptions-item>
-          <el-descriptions-item label="状态">
-            {{ statusLabel(detail.status) }}
-          </el-descriptions-item>
-          <el-descriptions-item label="名称">
-            {{ detail.displayName || '-' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="编码">
-            {{ detail.key || '-' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="实现来源" :span="2">
-            {{ detail.implementationClass || detail.sourceName || '-' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="说明" :span="2">
-            {{ detail.description || '-' }}
-          </el-descriptions-item>
-        </el-descriptions>
-
-        <section class="detail-section">
-          <h3>固定契约</h3>
-          <pre class="json-viewer">{{ formatJson(contractDetail(detail)) }}</pre>
-        </section>
-        <section class="detail-section">
-          <h3>配置 Schema</h3>
-          <pre class="json-viewer">{{ formatJson(detail.configSchema || detail.extraParamSchema || {}) }}</pre>
-        </section>
-        <section v-if="detail.capabilities?.scriptEvents" class="detail-section">
-          <h3>组件前端事件</h3>
-          <el-table :data="detail.capabilities.scriptEvents" size="small">
-            <el-table-column prop="label" label="名称" width="110" />
-            <el-table-column prop="name" label="事件编码" width="160" />
-            <el-table-column prop="description" label="触发说明" />
-          </el-table>
-        </section>
-      </div>
+      <ExtensionCatalogDetail v-if="detail" :item="detail" :capability-label="typeLabel(detail.capabilityType)" />
     </el-drawer>
 
     <InterfaceExtensionEditorDialog
@@ -306,6 +265,8 @@ import { useRoute } from 'vue-router'
 import { ArrowDown, ArrowUp, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageState from '@/components/PageState.vue'
+import ExtensionCatalogDetail from '@/components/ExtensionCatalogDetail.vue'
+import { originLabel, statusLabel, statusType } from '@/shared/extension-catalog-display'
 import { extensionCatalogApi } from '@/api/system/extension'
 import { uiExtensionApi } from '@/api/uiConfig'
 import { entityApi } from '@/api/entity'
@@ -638,16 +599,6 @@ function sourceLabel(value) {
   }[value] || value || '-'
 }
 
-function originLabel(value) {
-  return {
-    PLATFORM: '平台内置',
-    COMMON: '通用扩展',
-    EXAMPLE: '演示扩展',
-    CUSTOM: '项目自定义',
-    UNKNOWN: '暂无法识别'
-  }[value] || value || '-'
-}
-
 function originTagType(value) {
   return {
     PLATFORM: 'primary',
@@ -664,26 +615,6 @@ function originDescription(value) {
     CUSTOM: '底层执行实现由项目或二次开发代码提供',
     UNKNOWN: '当前实现未加载、未声明归属或存在归属冲突，暂时无法可靠判断'
   }[value] || '未声明实现归属'
-}
-
-function statusLabel(value) {
-  return {
-    ACTIVE: '已启用',
-    DISABLED: '已停用',
-    DISCOVERED: '待纳管',
-    MISSING: '实现缺失',
-    BUILD_ONLY: '仅构建注册'
-  }[value] || value || '-'
-}
-
-function statusType(value) {
-  return {
-    ACTIVE: 'success',
-    DISABLED: 'info',
-    DISCOVERED: 'warning',
-    MISSING: 'danger',
-    BUILD_ONLY: 'info'
-  }[value] || 'info'
 }
 
 function scopeSummary(row) {
@@ -744,38 +675,6 @@ function schemaSize(row) {
   return 0
 }
 
-function contractDetail(row) {
-  if (isInterface(row)) {
-    return {
-      interfaceKind: row.interfaceKind,
-      interfaceContextType: row.interfaceContextType,
-      scopeType: row.scopeType,
-      scopeEntityIds: row.scopeEntityIds || [],
-      implementationType: row.implementationType,
-      providerCode: row.providerCode || null,
-      providerOperationCode: row.providerOperationCode || null,
-      executionPolicy: row.executionPolicy || {},
-      inputSchema: row.inputSchema || {},
-      outputSchema: row.outputSchema || {}
-    }
-  }
-  return {
-    contractVersion: row.contractVersion || 1,
-    supportedUsages: row.supportedUsages || [],
-    supportedTriggerTimings: row.supportedTriggerTimings || [],
-    supportedExecutionModes: row.supportedExecutionModes || [],
-    supportedModes: row.supportedModes || [],
-    supportedNodeTypes: row.supportedNodeTypes || [],
-    supportedBindings: row.supportedBindings || [],
-    visibilityScope: row.visibilityScope || 'GLOBAL',
-    entityCodes: row.entityCodes || [],
-    dynamicExtraParams: row.dynamicExtraParams === true
-  }
-}
-
-function formatJson(value) {
-  return JSON.stringify(value ?? {}, null, 2)
-}
 
 watch(
   () => route.query.type,
@@ -840,32 +739,6 @@ onMounted(load)
   display: flex;
   justify-content: flex-end;
   margin-top: 14px;
-}
-
-.detail-content {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.detail-section h3 {
-  margin: 0 0 10px;
-  font-size: 15px;
-}
-
-.json-viewer {
-  max-height: 320px;
-  margin: 0;
-  padding: 12px;
-  overflow: auto;
-  border: 1px solid var(--el-border-color);
-  background: var(--el-fill-color-light);
-  color: var(--el-text-color-regular);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.6;
-  white-space: pre-wrap;
-  word-break: break-word;
 }
 
 @media (max-width: 900px) {

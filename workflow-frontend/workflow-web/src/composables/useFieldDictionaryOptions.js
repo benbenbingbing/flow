@@ -1,7 +1,7 @@
 import { ref, toValue, watch } from 'vue'
 import { getItemTreeByDictCode } from '@/api/system/dict'
 
-/** 按代码表去重加载字段候选；只用于当前页面展示，不把候选写回实体或表单配置。 */
+/** 按数据字典去重加载字段候选；只用于当前页面展示，不把候选写回实体或表单配置。 */
 export function useFieldDictionaryOptions(fields) {
   const optionsByCode = ref({})
   watch(() => [...new Set((toValue(fields) || []).map(field => field.dictType).filter(Boolean))],

@@ -141,6 +141,7 @@ export const previewFormPublish = (id: string, data: any) => {
 
 
 export const getFormRuntimeRelease = runtimeApi.getFormRuntimeRelease
+export const getPickerDictionary = runtimeApi.getPickerDictionary
 
 export interface FormFieldUniquePrecheckRequest {
   releaseId?: string

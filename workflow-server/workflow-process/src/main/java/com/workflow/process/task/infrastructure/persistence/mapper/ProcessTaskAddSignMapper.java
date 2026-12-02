@@ -98,4 +98,36 @@ public interface ProcessTaskAddSignMapper extends BaseMapper<ProcessTaskAddSign>
             </script>
             """)
     int cancel(@Param("addSignId") String addSignId);
+
+    /**
+     * 查询流程实例下所有进行中（ACTIVE/WAITING_SOURCE）的加签记录。
+     * <p>
+     * 供任务同步时兜底对账：源任务已被引擎删除的编排需要关闭，不能只看单个源任务。
+     *
+     * @param processInstanceId 流程实例ID
+     * @return 进行中的加签记录列表
+     */
+    default List<ProcessTaskAddSign> findOpenByProcessInstanceId(String processInstanceId) {
+        return selectList(Wrappers.<ProcessTaskAddSign>lambdaQuery()
+                .eq(ProcessTaskAddSign::getProcessInstanceId, processInstanceId)
+                .in(ProcessTaskAddSign::getStatus, "ACTIVE", "WAITING_SOURCE"));
+    }
+
+    /**
+     * 将加签记录置为 CLOSED（源任务被引擎删除后的自动收口）。
+     * <p>
+     * CLOSED 与 CANCELLED（发起人主动撤销）、COMPLETED（正常完成）语义不同，
+     * 统计和审计按状态区分；WHERE 限定进行中状态保证并发收口幂等。
+     *
+     * @param addSignId 加签记录ID
+     * @return 受影响行数，0 表示记录已被其他路径收口
+     */
+    @Update("""
+            <script>
+            UPDATE process_task_add_sign SET status = 'CLOSED', complete_time = ${@com.workflow.integration.database.api.runtime.DatabaseRuntimeSql@currentNow(_databaseId)}
+             WHERE id = #{addSignId}
+             AND status IN ('ACTIVE','WAITING_SOURCE')
+            </script>
+            """)
+    int close(@Param("addSignId") String addSignId);
 }

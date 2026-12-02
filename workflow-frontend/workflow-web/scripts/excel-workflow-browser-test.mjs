@@ -161,7 +161,7 @@ try {
  await click('设置页')
  await page.getByRole('button',{name:'按实体字段生成方案',exact:true}).waitFor()
  // 发布失败常驻显示具体列和修复位置；打开编辑器仍可对照，重试成功后清除。
- const publicationMessage='方案“基础资料”（basic） → 导出设置 → D 列“类别”（实体字段：“类别” / category）→ 转换规则 → 字典代码：字段绑定的代码表“categories”不存在或已停用。请检查该代码表，或到“字段设计”中重新绑定后发布实体'
+ const publicationMessage='方案“基础资料”（basic） → 导出设置 → D 列“类别”（实体字段：“类别” / category）→ 转换规则 → 字典代码：字段绑定的数据字典“categories”不存在或已停用。请检查该数据字典，或到“字段设计”中重新绑定后发布实体'
  await page.evaluate(message=>window.excelTest.state.publicationFailure=message,publicationMessage)
  await click('发布')
  const publicationAlert=page.locator('.excel-settings > .publication-failure')

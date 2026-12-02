@@ -273,3 +273,124 @@ test('多页签仅执行一次表单初始化，相同字典与选项读取合�
   expect(calls).toHaveLength(1)
   optionsGate.resolve(); clean(state)
 })
+
+test('保存长表单时切到错误字段所在页签，展开折叠区并滚动到字段', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 560 })
+  const extraFields = Array.from({ length: 26 }, (_, index) => ({
+    id: `detail-${index}`, fieldCode: `detail${index}`, fieldName: `补充字段 ${index + 1}`,
+    fieldType: 'STRING', componentType: 'input'
+  }))
+  const required = { id: 'required', fieldCode: 'requiredText', fieldName: '必填说明', fieldType: 'STRING', componentType: 'input', isRequired: 1 }
+  const state = await setup(page, { config: () => form({
+    fields: [field, ...extraFields, required],
+    nodes: [
+      { id: 'amount-node', nodeType: 'FIELD', bindingType: 'ENTITY_FIELD', bindingRef: field.fieldCode, props: field },
+      { id: 'tabs', nodeType: 'TAB_SET' },
+      { id: 'extra', nodeType: 'TAB', parentId: 'tabs', props: { label: '补充信息' } },
+      { id: 'details', nodeType: 'COLLAPSE', parentId: 'extra', props: { label: '说明详情', defaultExpanded: false } },
+      ...[...extraFields, required].map((item, index) => ({
+        id: `${item.id}-node`, nodeType: 'FIELD', parentId: 'details', bindingType: 'ENTITY_FIELD',
+        bindingRef: item.fieldCode, props: item, orderKey: (index + 1) * 100
+      }))
+    ]
+  }) })
+  await start(page)
+  const formDialog = dialog(page)
+  const save = formDialog.getByRole('button', { name: '保存', exact: true })
+  const extraTab = formDialog.getByRole('tab', { name: '补充信息' })
+  const collapse = formDialog.getByRole('button', { name: '说明详情' })
+  const invalidInput = formDialog.getByRole('textbox', { name: '必填说明' })
+  await expect(formDialog.getByRole('tab', { name: '基本信息' })).toHaveAttribute('aria-selected', 'true')
+  await expect(invalidInput).toBeHidden()
+
+  await save.click()
+  await expect(extraTab).toHaveAttribute('aria-selected', 'true')
+  await expect(collapse).toHaveAttribute('aria-expanded', 'true')
+  await expect(invalidInput).toBeInViewport({ ratio: 1 })
+  const error = formDialog.locator('.el-form-item__error')
+  await expect(error).toContainText('必填说明')
+  await expect(error).not.toHaveClass(/el-zoom-in-top-enter-active/)
+  await expect(error).toBeInViewport({ ratio: 1 })
+  expect(state.writes).toHaveLength(0)
+
+  await invalidInput.fill('已补充说明')
+  await save.click()
+  await expect(formDialog).toHaveCount(0)
+  expect(state.writes).toHaveLength(1)
+  expect(state.writes[0].body.data.requiredText).toBe('已补充说明')
+  clean(state)
+})
+
+test('平铺长表单保存并发起时滚动到未通过校验的字段', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 560 })
+  const fields = Array.from({ length: 26 }, (_, index) => ({
+    id: `item-${index}`, fieldCode: `item${index}`, fieldName: `字段 ${index + 1}`,
+    fieldType: 'STRING', componentType: 'input', isRequired: index === 25 ? 1 : 0
+  }))
+  const state = await setup(page, {
+    config: () => form({ fields }),
+    actions: () => [action('saveAndStart', '保存并发起')]
+  })
+  await start(page)
+  const formDialog = dialog(page)
+  const invalidInput = formDialog.getByRole('textbox', { name: '字段 26' })
+  await expect(invalidInput).toBeVisible()
+  await expect(invalidInput).not.toBeInViewport()
+
+  await formDialog.getByRole('button', { name: '保存并发起', exact: true }).click()
+  await expect(invalidInput).toBeInViewport({ ratio: 1 })
+  const error = formDialog.locator('.el-form-item__error')
+  await expect(error).toContainText('字段 26')
+  await expect(error).not.toHaveClass(/el-zoom-in-top-enter-active/)
+  await expect(error).toBeInViewport({ ratio: 1 })
+  expect(state.writes).toHaveLength(0)
+  clean(state)
+})
+
+test('保存时附件控件已在可视区底部，仍会滚动显示完整的必填附件提示', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 560 })
+  const details = Array.from({ length: 26 }, (_, index) => ({
+    id: `file-detail-${index}`, fieldCode: `fileDetail${index}`, fieldName: `附件说明 ${index + 1}`,
+    fieldType: 'STRING', componentType: 'input'
+  }))
+  const attachment = {
+    id: 'attachment', fieldCode: 'attachment', fieldName: '我是文件', fieldType: 'FILE', componentType: 'file',
+    fileItems: [{ itemName: '需求说明书', required: true }, { itemName: '设计说明书' }]
+  }
+  details.splice(20, 0, attachment)
+  const state = await setup(page, { config: () => form({
+    fields: [field, ...details],
+    nodes: [
+      { id: 'amount-node', nodeType: 'FIELD', bindingType: 'ENTITY_FIELD', bindingRef: field.fieldCode, props: field },
+      { id: 'tabs', nodeType: 'TAB_SET' },
+      { id: 'attachments', nodeType: 'TAB', parentId: 'tabs', props: { label: '附件信息' } },
+      ...details.map((item, index) => ({
+        id: `${item.id}-node`, nodeType: 'FIELD', parentId: 'attachments', bindingType: 'ENTITY_FIELD',
+        bindingRef: item.fieldCode, props: item, orderKey: (index + 1) * 100
+      }))
+    ]
+  }) })
+  await start(page)
+  const formDialog = dialog(page)
+  await formDialog.getByRole('tab', { name: '附件信息', exact: true }).click()
+  const fieldItem = formDialog.locator('.el-form-item').filter({ has: page.getByRole('button', { name: '点击上传', exact: true }) })
+  const error = fieldItem.locator('.el-form-item__error')
+  await expect(fieldItem).toBeVisible()
+  const gap = await fieldItem.evaluate(item => {
+    item.scrollIntoView({ block: 'end' })
+    const scrollport = item.closest('.form-dialog-tabs > .el-tabs__content')
+    return scrollport.getBoundingClientRect().bottom - item.getBoundingClientRect().bottom
+  })
+  expect(gap).toBeGreaterThanOrEqual(0)
+  expect(gap).toBeLessThan(3)
+  await expect(fieldItem).toBeInViewport({ ratio: 1 })
+  await expect(error).toHaveCount(0)
+
+  await formDialog.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(error).toHaveText('我是文件缺少必填附件项：需求说明书')
+  await expect(error).not.toHaveClass(/el-zoom-in-top-enter-active/)
+  await expect(error).toBeInViewport({ ratio: 1 })
+  await expect(fieldItem).toBeInViewport({ ratio: 1 })
+  expect(state.writes).toHaveLength(0)
+  clean(state)
+})

@@ -24,9 +24,14 @@ public class DictionaryReadAdapter implements SysDictPort {
     private final SysDictItemService items;
 
     @Override
-    public List<DictionaryEntry> listActiveTree(String dictionaryCode) {
+    public boolean isActiveDictionary(String dictionaryCode) {
         var dictionary = dictionaries.getByCode(dictionaryCode);
-        if (dictionary == null || !SysDict.Status.ENABLED.getValue().equals(dictionary.getStatus())) return List.of();
+        return dictionary != null && SysDict.Status.ENABLED.getValue().equals(dictionary.getStatus());
+    }
+
+    @Override
+    public List<DictionaryEntry> listActiveTree(String dictionaryCode) {
+        if (!isActiveDictionary(dictionaryCode)) return List.of();
         return activeEntries(items.getItemTreeByDictCode(dictionaryCode));
     }
 

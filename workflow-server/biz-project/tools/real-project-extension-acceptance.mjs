@@ -318,7 +318,7 @@ const acceptanceFields = [
   )
 ]
 
-/** 验收也通过正式代码表建模，避免脚本重新引入实体内嵌候选。 */
+/** 验收也通过正式数据字典建模，避免脚本重新引入实体内嵌候选。 */
 async function ensureAcceptanceDictionaries() {
   const existing = await api('GET', '/system/dict/list')
   for (const [dictCode, dictName, choices] of [

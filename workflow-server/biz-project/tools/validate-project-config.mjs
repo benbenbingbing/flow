@@ -51,7 +51,7 @@ const processByKey = new Map(processes.map((process) => [process.businessKey, pr
 for (const entity of entities) {
   assertSupportedEntityOptions(entity);
   for (const field of entity.fields) {
-    if (field.dictType) assert(dictionaryCodes.has(field.dictType), `${entity.businessKey}.${field.fieldCode}: 缺少代码表资产 ${field.dictType}`);
+    if (field.dictType) assert(dictionaryCodes.has(field.dictType), `${entity.businessKey}.${field.fieldCode}: 缺少数据字典资产 ${field.dictType}`);
   }
   assert(entity.assetType === "ENTITY", `${entity.businessKey}: assetType 必须为 ENTITY`);
   assert(

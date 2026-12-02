@@ -24,12 +24,30 @@ export const DEFAULT_PICKER_SCHEMA = Object.freeze({
   columns: [{ field: 'name', label: '名称' }]
 })
 
+export const DICTIONARY_PICKER_SCHEMA = Object.freeze({
+  schemaVersion: 'dictionary-v1', valueField: 'itemCode', labelField: 'itemLabel',
+  fields: [
+    { code: 'itemCode', label: '项编码', type: 'STRING' },
+    { code: 'itemLabel', label: '项名称', type: 'STRING' },
+    { code: 'itemValue', label: '项值', type: 'STRING' },
+    ...Array.from({ length: 5 }, (_, index) => ({ code: `ext${index + 1}`, label: `扩展字段${index + 1}`, type: 'STRING' }))
+  ],
+  columns: [{ field: 'itemCode' }, { field: 'itemLabel' }]
+})
+
 export const isEntityListPicker = config => config.pickerSource === 'ENTITY_LIST'
+export const isDictionaryPicker = config => config.pickerSource === 'DICTIONARY'
+export const supportsDictionaryPicker = (fieldType, dictType) => {
+  const type = String(fieldType || '').toUpperCase()
+  return type === 'STRING' || (type === 'SELECT' && Boolean(dictType))
+}
 export const pickerSchemaSource = (config, hasDescriptionBinding = false) =>
-  config.pickerSchemaSource || (config.pickerSchema || hasDescriptionBinding ? 'INTERFACE' : 'DEFAULT')
+  isDictionaryPicker(config) ? 'DICTIONARY'
+    : config.pickerSchemaSource || (config.pickerSchema || hasDescriptionBinding ? 'INTERFACE' : 'DEFAULT')
 
 /** 键只用于定位候选。历史 STRING、SELECT 未声明模式时仍用键回显，新增类型默认写入业务值。 */
 export function pickerWriteMode(config, fieldType) {
+  if (isDictionaryPicker(config)) return 'KEY'
   const type = String(fieldType || '').toUpperCase()
   return config.pickerValueMode || (type !== 'STRING' && nativeComponents.has(type) ? 'FIELD' : 'KEY')
 }
@@ -295,9 +313,41 @@ export async function preparePickerPatch(field, selection, record, confirmOverwr
   return isCurrent() ? patch : null
 }
 
+/** 展开数据字典及子项，父级或整表停用时保留历史名称，同时禁止选择对应分支。 */
+function* dictionaryPickerRows(items, parentEnabled) {
+  for (const item of items) {
+    const enabled = parentEnabled && String(item.status) === '0'
+    yield { ...item, disabled: !enabled }
+    if (Array.isArray(item.children)) yield* dictionaryPickerRows(item.children, enabled)
+  }
+}
+
+/** 把通用数据字典读取转换成选择器的分页与按键解析。确认与回显都重新读取，避免提交已停用项。 */
+export function createDictionaryPickerLoader(loadDictionary, dictCode) {
+  return async (usage, { pageNum, pageSize, keyword, values }) => {
+    if (!dictCode) fail('请先配置并发布数据字典')
+    if (!loadDictionary) fail('当前页面未提供数据字典查询能力')
+    const dictionary = await loadDictionary(dictCode)
+    if (typeof dictionary?.exists !== 'boolean' || typeof dictionary.enabled !== 'boolean' || !Array.isArray(dictionary.items)) {
+      fail('数据字典查询结果不合法')
+    }
+    if (usage === 'FIELD_PICKER_RESOLVE') {
+      return dictionary.exists
+        ? [...dictionaryPickerRows(dictionary.items, dictionary.enabled)].filter(row => values.includes(row.itemCode)) : []
+    }
+    if (!dictionary.exists) fail('数据字典不存在')
+    if (!dictionary.enabled) fail('数据字典已停用')
+    const search = String(keyword || '').trim().toLowerCase()
+    const rows = [...dictionaryPickerRows(dictionary.items, true)].filter(row => !row.disabled
+      && [row.itemCode, row.itemLabel].some(value => String(value ?? '').toLowerCase().includes(search)))
+    const start = (pageNum - 1) * pageSize
+    return { records: rows.slice(start, start + pageSize), total: rows.length }
+  }
+}
+
 /**
  * 两端共用的选择会话。查询、回显、确认各自有修订号，关闭/换记录/改参数后旧结果不能提交。
- * load 只执行当前字段的已发布绑定；数据源异常保留原值，由宿主决定何时应用补丁。
+ * load 只读取当前字段的已发布来源；数据源异常保留原值，由宿主决定何时应用补丁。
  */
 export function createDataPickerRuntime({ onChange = () => {} } = {}) {
   let generation = 0, queryRevision = 0, restoreRevision = 0, confirmRevision = 0, settings

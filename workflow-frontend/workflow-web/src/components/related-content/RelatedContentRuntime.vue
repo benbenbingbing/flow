@@ -656,7 +656,10 @@ async function saveTarget() {
   targetSaveLoading.value = true
   try {
     if (!renderer) throw new Error('子表单尚未加载完成，请稍后保存')
-    if (renderer.validate && !(await renderer.validate())) return
+    if (renderer.validate && !(await renderer.validate())) {
+      if (isCurrent()) await renderer.scrollToValidationError?.()
+      return
+    }
     if (!isCurrent()) return
     await runtime?.prevalidateBeforeSubmit({ form, fields: form.fields, nodes: form.nodes })
     if (!isCurrent()) return
@@ -681,7 +684,9 @@ async function saveTarget() {
     if (!refreshed) ElMessage.warning('子表单已保存，重新加载失败，请重新打开当前记录')
   } catch (error) {
     if (!isCurrent()) return
-    await renderer?.applyServerValidationError?.(error)
+    if (await renderer?.applyServerValidationError?.(error) && isCurrent()) {
+      await renderer.scrollToValidationError?.()
+    }
     ElMessage.error(error?.message || '子表单保存失败')
   } finally {
     targetSaveLoading.value = false

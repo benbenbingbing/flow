@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createDataPickerRuntime, createEntityListPickerSource, DEFAULT_PICKER_SCHEMA, normalizePickerSchema, normalizePickerRows, pickerListSchema, pickerQuerySchemaFields, preparePickerPatch } from '../src/shared/data-picker.js'
+import { createDataPickerRuntime, createDictionaryPickerLoader, createEntityListPickerSource, DEFAULT_PICKER_SCHEMA, DICTIONARY_PICKER_SCHEMA,
+  normalizePickerSchema, normalizePickerRows, pickerListSchema, pickerQuerySchemaFields, preparePickerPatch } from '../src/shared/data-picker.js'
 import { referenceListParameterState } from '../src/shared/page-parameters.js'
 import { createFormDataSourceRuntime } from '../src/shared/form-runtime/dataSourceRuntime.js'
 
@@ -40,6 +41,43 @@ test('回显独立于当前页，不触发回填；确认重新解析权威记�
   const result = await runtime.confirm(runtime.getState().rows[0], async selection => selection.data.contact)
   assert.equal(result, '最新联系人')
   assert.deepEqual(calls.filter(call => call.usage === 'FIELD_PICKER_RESOLVE').map(call => call.input.values), [['001'], ['001']])
+})
+
+test('数据字典可搜索和分页，停用分支可回显，确认按最新状态和扩展字段回填', async () => {
+  const first = { itemCode: '001', itemLabel: '箱', itemValue: 'carton', status: '0', ext1: '旧说明' }
+  const second = { itemCode: '002', itemLabel: '件', status: '0' }
+  const retiredChild = { itemCode: '003', itemLabel: '小包', status: '0' }
+  let dictionary = { exists: true, enabled: true, items: [first, second, { status: '1', children: [retiredChild] }] }
+  const runtime = createDataPickerRuntime()
+  runtime.configure({ schema: DICTIONARY_PICKER_SCHEMA, pageSize: 1, dynamicSchema: false,
+    load: createDictionaryPickerLoader(async code => { assert.equal(code, 'units'); return dictionary }, 'units') })
+  await runtime.restore('003')
+  assert.equal(runtime.getState().selected.label, '小包')
+  assert.match(runtime.getState().restoreError, /失效/)
+
+  await runtime.open()
+  assert.equal(runtime.getState().total, 2)
+  await runtime.query({ pageNum: 2 })
+  assert.equal(runtime.getState().rows[0].value, '002')
+  await runtime.query({ keyword: '001' })
+  assert.equal(runtime.getState().total, 1)
+  const selected = runtime.getState().rows[0]
+  first.ext1 = '整箱发货'
+  const field = { fieldCode: 'unit', fieldType: 'STRING', componentProps: { pickerSource: 'DICTIONARY', pickerMappings: [
+    { sourcePath: 'selection.data.ext1', targetPath: 'form.notes', overwrite: 'ALWAYS', clearOnEmpty: false }
+  ] } }
+  assert.deepEqual(await runtime.confirm(selected, row => preparePickerPatch(field, row, {})), { unit: '001', notes: '整箱发货' })
+
+  dictionary = { ...dictionary, enabled: false }
+  assert.equal(await runtime.confirm(selected, () => assert.fail('停用后禁止确认')), null)
+  await runtime.restore('001')
+  assert.equal(runtime.getState().selected.label, '箱')
+  await runtime.open()
+  assert.match(runtime.getState().error, /数据字典已停用/)
+  dictionary = { exists: false, enabled: false, items: [] }
+  await runtime.restore('001')
+  assert.equal(runtime.getState().selected, null)
+  assert.match(runtime.getState().restoreError, /失效/)
 })
 
 test('九种属性从同一条记录按声明取值，记录标识始终是字符串', async () => {

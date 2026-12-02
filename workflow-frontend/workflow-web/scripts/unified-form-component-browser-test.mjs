@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 // 挂载真实设计器和节点树运行时；全部接口走内存适配器，不读取或改写业务配置。
-const summary = JSON.parse(readFileSync('../custom/biz-project/manifests/fields/ProjectAcceptanceSummaryNode.v1.extension.json', 'utf8'))
+const summary = JSON.parse(readFileSync('../custom/biz-project/src/extensions/fields/ProjectAcceptanceSummaryNode/ProjectAcceptanceSummaryNode.v1.extension.json', 'utf8'))
 const password = JSON.parse(readFileSync('../packages/workflow-extensions/src/extensions/platform/fields/password/password.v1.extension.json', 'utf8'))
 const additionalComponents = ['data_picker', 'cascader', 'reference', 'multi_reference'].map(name =>
  JSON.parse(readFileSync(`../packages/workflow-extensions/src/extensions/platform/fields/${name}/${name}.v1.extension.json`, 'utf8')))
@@ -77,6 +77,7 @@ request.defaults.adapter=async config=>{
  else if(url==='/entity-list-config/entity/catalog')data=[targetList]
  else if(url==='/entity-list-config/catalog-list/releases')data=[{status:'ACTIVE',snapshotDocument:{list:{...targetList,viewConfig:targetViewConfig}}}]
  else if(url==='/entity-form/component-design/fields')data=[]
+ else if(url==='/system/dict/list')data=[{dictCode:'customer_codes',dictName:'客户数据字典'}]
  else if(url==='/entity-forms/component-design/nodes')data=state.designerNodes
  else if(url==='/entity-forms/component-design/diff')data={changed:false,changedItems:[],changedSections:[],canDiscardDraft:false}
  else if(url==='/entity-form/component-design/patch')data={...designerForm,...body,revision:++designerForm.revision}
@@ -277,8 +278,24 @@ try{
  assert.equal(JSON.parse(picker.propsDocument).componentProps.pickerTitle,'客户选择面板')
  assert.equal(JSON.parse(picker.propsDocument).componentProps.pickerSchema.labelField,'name')
  assert.equal(JSON.parse(picker.dataSourceBindingsDocument).FIELD_PICKER_QUERY.extensionId,'FIELD_PICKER_QUERY')
+
+ // 从已持久化的自定义接口切换来源，校验真实设计器保存的节点只带数据字典配置。
+ await openConfig()
+ await clickText('数据字典',`${componentConfig} .el-radio-button__inner`)
+ await clickText('选择系统数据字典',`${componentConfig} .dict-definition-picker button`)
+ await clickText('客户数据字典','.dict-definition-picker-dialog .cell')
+ await clickText('确认选择','.dict-definition-picker-dialog button')
+ await confirmConfig()
+ assert.doesNotMatch(await evaluate('document.querySelector(".component-type-row").innerText'),/待配置/)
+ await clickText('保存当前属性','.node-property-actions button')
+ const dictionaryPicker = await evaluate('JSON.parse(JSON.stringify(componentTest.state.designerNodes[0]))')
+ const dictionaryConfig = JSON.parse(dictionaryPicker.propsDocument).componentProps
+ assert.equal(dictionaryConfig.pickerSource,'DICTIONARY')
+ assert.deepEqual(dictionaryConfig.pickerDict,{dictCode:'customer_codes'})
+ assert.equal(Object.hasOwn(dictionaryConfig,'pickerSchema'),false)
+ assert.deepEqual(JSON.parse(dictionaryPicker.dataSourceBindingsDocument),{})
  await closeNode()
- console.log('component configuration modal checks passed: staged edits, cascade, picker bindings and field description')
+ console.log('component configuration modal checks passed: staged edits, cascade, picker interfaces and saved dictionary')
 
  // 单选和多选共用已发布列表的参数契约，取消后保留旧值，确认后通过节点接口保存。
  for (const [id, title] of [['design-single', '实体记录单选'], ['design-multiple', '实体记录多选']]) {

@@ -1,33 +1,33 @@
 <template>
   <el-drawer
     v-model="visible"
-    :title="editable ? '维护代码表' : '查看代码表'"
+    :title="editable ? '维护数据字典' : '查看数据字典'"
     size="min(860px, 94vw)"
     append-to-body
     :close-on-click-modal="false"
     :before-close="closeDrawer"
   >
-    <PageState v-if="loadError" type="error" title="代码表加载失败" :description="loadError" retryable @retry="loadDict" />
+    <PageState v-if="loadError" type="error" title="数据字典加载失败" :description="loadError" retryable @retry="loadDict" />
     <div v-else v-loading="loading" class="bound-dict-content">
       <template v-if="dict">
         <el-descriptions :column="1" border>
-          <el-descriptions-item label="代码表名称">{{ dict.dictName }}</el-descriptions-item>
-          <el-descriptions-item label="代码表编码">{{ dict.dictCode }}</el-descriptions-item>
+          <el-descriptions-item label="数据字典名称">{{ dict.dictName }}</el-descriptions-item>
+          <el-descriptions-item label="数据字典编码">{{ dict.dictCode }}</el-descriptions-item>
           <el-descriptions-item label="状态">{{ dict.status === '0' ? '启用' : '停用' }}</el-descriptions-item>
         </el-descriptions>
         <el-alert
           v-if="dict.status !== '0'"
-          title="此代码表已停用，当前字段仍保留原绑定。"
+          title="此数据字典已停用，当前字段仍保留原绑定。"
           type="warning" :closable="false" show-icon
         />
         <el-alert
           v-if="editable"
-          title="修改会影响所有引用此代码表的字段。代码项在此单独保存并生效，不随实体字段草稿撤销。"
-          description="已有代码项的编码和存储值不可修改；不再使用的选项请停用，并保留历史数据回显。"
+          title="修改会影响所有引用此数据字典的字段。字典项在此单独保存并生效，不随实体字段草稿撤销。"
+          description="已有字典项的编码和存储值不可修改；不再使用的选项请停用，并保留历史数据回显。"
           type="warning" :closable="false" show-icon
         />
-        <el-button v-if="editable" type="primary" class="add-dict-item" @click="openItemEditor()">新增代码项</el-button>
-        <el-table :data="items" row-key="id" border default-expand-all empty-text="暂无代码项">
+        <el-button v-if="editable" type="primary" class="add-dict-item" @click="openItemEditor()">新增字典项</el-button>
+        <el-table :data="items" row-key="id" border default-expand-all empty-text="暂无字典项">
           <el-table-column prop="itemCode" label="编码" min-width="120" show-overflow-tooltip />
           <el-table-column prop="itemLabel" label="名称" min-width="150" show-overflow-tooltip />
           <el-table-column prop="itemValue" label="存储值" min-width="110" show-overflow-tooltip />
@@ -50,7 +50,7 @@
 
   <el-dialog
     v-model="itemEditorVisible"
-    :title="itemForm.id ? '编辑代码项' : '新增代码项'"
+    :title="itemForm.id ? '编辑字典项' : '新增字典项'"
     width="min(540px, 94vw)"
     append-to-body
     :close-on-click-modal="false"
@@ -66,7 +66,7 @@
       </el-form-item>
       <el-form-item v-if="itemForm.id" label="存储值">
         <el-input v-model="itemForm.itemValue" disabled />
-        <div class="form-tip">保留已有值，避免改变历史数据含义；新增代码项时值与编码保持一致。</div>
+        <div class="form-tip">保留已有值，避免改变历史数据含义；新增字典项时值与编码保持一致。</div>
       </el-form-item>
       <el-form-item label="排序">
         <el-input-number v-model="itemForm.sort" :precision="0" />
@@ -80,7 +80,7 @@
     </el-form>
     <template #footer>
       <el-button :disabled="saving" @click="itemEditorVisible = false">取消</el-button>
-      <el-button type="primary" :loading="saving" @click="saveItem">保存代码项</el-button>
+      <el-button type="primary" :loading="saving" @click="saveItem">保存字典项</el-button>
     </template>
   </el-dialog>
 </template>
@@ -118,7 +118,7 @@ watch(() => [props.modelValue, props.dictCode], () => {
   else ++loadVersion
 }, { immediate: true })
 
-/** 按绑定编码独立读取详情，停用代码表也可查看；迟到的请求不能覆盖新打开的代码表。 */
+/** 按绑定编码独立读取详情，停用数据字典也可查看；迟到的请求不能覆盖新打开的数据字典。 */
 async function loadDict() {
   const version = ++loadVersion
   const code = props.dictCode
@@ -128,19 +128,19 @@ async function loadDict() {
   items.value = []
   try {
     const definition = await getDictByCode(code)
-    if (!definition) throw new Error(`代码表 ${code} 不存在，请联系管理员检查绑定`)
+    if (!definition) throw new Error(`数据字典 ${code} 不存在，请联系管理员检查绑定`)
     const tree = await getItemTreeByDictId(definition.id)
     if (version !== loadVersion) return
     dict.value = definition
     items.value = tree || []
   } catch (error) {
-    if (version === loadVersion) loadError.value = error?.message || '无法读取代码表，请稍后重试'
+    if (version === loadVersion) loadError.value = error?.message || '无法读取数据字典，请稍后重试'
   } finally {
     if (version === loadVersion) loading.value = false
   }
 }
 
-/** 保留原代码项的层级、备注和扩展字段，仅通过本入口维护名称、排序和状态。 */
+/** 保留原字典项的层级、备注和扩展字段，仅通过本入口维护名称、排序和状态。 */
 function openItemEditor(item) {
   if (!editable.value || !dict.value || saving.value) return
   itemForm.value = item ? { ...item, children: undefined } : {
@@ -158,12 +158,12 @@ async function saveItem() {
   const itemLabel = String(draft.itemLabel || '').trim()
   const itemValue = draft.id ? draft.itemValue : itemCode
   if (!itemCode || !itemLabel) {
-    ElMessage.warning('请填写代码项编码和名称')
+    ElMessage.warning('请填写字典项编码和名称')
     return
   }
   const allItems = flattenItems(items.value)
   if (allItems.some(item => item.id !== draft.id && (item.itemCode === itemCode || item.itemValue === itemValue))) {
-    ElMessage.warning('代码项编码或存储值已存在')
+    ElMessage.warning('字典项编码或存储值已存在')
     return
   }
   saving.value = true
@@ -175,11 +175,11 @@ async function saveItem() {
     if (draft.id) await updateDictItem(draft.id, data)
     else await createDictItem(data)
     itemEditorVisible.value = false
-    ElMessage.success('代码项已保存')
+    ElMessage.success('字典项已保存')
     emit('changed')
     await loadDict()
   } catch (error) {
-    showRequestError(error, '保存代码项失败')
+    showRequestError(error, '保存字典项失败')
   } finally {
     saving.value = false
   }
@@ -190,7 +190,7 @@ function flattenItems(tree) {
   return tree.flatMap(item => [item, ...flattenItems(item.children || [])])
 }
 
-/** 保存期间禁止关闭外层抽屉，以免提交中的代码项失去所属代码表上下文。 */
+/** 保存期间禁止关闭外层抽屉，以免提交中的字典项失去所属数据字典上下文。 */
 function closeDrawer(done) {
   if (saving.value) return
   itemEditorVisible.value = false

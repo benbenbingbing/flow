@@ -525,7 +525,7 @@ try {
       }
       else if (customMode==='open-list') await until("relationTest.state.calls.some(c=>c.url==='/entity-lists/ZDWREQ/requirements/query')")
       else if (customMode==='open-related-content') await until("[...document.querySelectorAll('.el-drawer input')].some(e=>e.getClientRects().length&&e.value==='关联需求 all-3')")
-      else if (execution.formMode==='create') await until("[...document.querySelectorAll('.entity-data-form-dialog')].some(e=>e.innerText.includes('新增数据 - 需求详情表单'))")
+      else if (execution.formMode==='create') await until("[...document.querySelectorAll('.entity-data-form-dialog')].some(e=>e.innerText.includes('新增数据'))")
       else await until("[...document.querySelectorAll('.el-dialog input')].some(e=>e.getClientRects().length&&e.value==='关联需求 all-3')")
     }
     assert.deepEqual(errors, [])

@@ -1,7 +1,8 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { safeParseConfig } from '../shared/config-runtime/index.js'
 import { getFormDataSourceBindings } from '../shared/form-runtime/dataSourceRuntime.js'
-import { createDataPickerRuntime, createEntityListPickerSource, DEFAULT_PICKER_SCHEMA, isEntityListPicker, pickerNativeComponent,
+import { createDataPickerRuntime, createDictionaryPickerLoader, createEntityListPickerSource, DEFAULT_PICKER_SCHEMA,
+  DICTIONARY_PICKER_SCHEMA, isEntityListPicker, pickerNativeComponent,
   pickerNumericValue, pickerSchemaSource, preparePickerPatch } from '../shared/data-picker.js'
 import { referenceListParameterState } from '../shared/page-parameters.js'
 import { formRuleContext } from '../utils/linkageEngine.js'
@@ -10,7 +11,7 @@ import { formRuleContext } from '../utils/linkageEngine.js'
  * 让 PC、移动端共用字段的查询、回显和回填生命周期；组件仅展示会话并发出一次 patch-form。
  * 当前记录和绑定参数变化会撤销旧面板，异步确认后也不能把上一记录的数据写入新表单。
  */
-export function useDataPickerFieldRuntime(props, emit, confirmOverwrite, getListApi, sanitizeRichText) {
+export function useDataPickerFieldRuntime(props, emit, confirmOverwrite, getListApi, sanitizeRichText, getDictionaryLoader) {
   const state = shallowRef({})
   const runtime = createDataPickerRuntime({ onChange: value => { state.value = value } })
   const config = computed(() => safeParseConfig(props.field.componentProps))
@@ -40,16 +41,18 @@ export function useDataPickerFieldRuntime(props, emit, confirmOverwrite, getList
   })
   // 业务值可能重复，已有值直接交给原生控件展示，只有键模式才需要请求名称回显。
   async function restore() { await runtime.restore(nativeComponent.value ? null : props.modelValue) }
-  watch([identity, () => props.dataSourceRuntime, () => getListApi?.()], () => {
+  watch([identity, () => props.dataSourceRuntime, () => getListApi?.(), () => getDictionaryLoader?.()], () => {
     const settings = config.value
     const isList = isEntityListPicker(settings)
     const schemaMode = pickerSchemaSource(settings, getFormDataSourceBindings(props.field, 'FIELD_PICKER_SCHEMA').length > 0)
+    const dictionary = schemaMode === 'DICTIONARY'
+      ? createDictionaryPickerLoader(getDictionaryLoader?.(), settings.pickerDict?.dictCode) : null
     const list = isList && createEntityListPickerSource(getListApi?.(), settings, () => sourceParameters.value,
       () => props.context?.runtimeContext || {})
     runtime.configure({
-      schema: isList || schemaMode !== 'DEFAULT' ? settings.pickerSchema : DEFAULT_PICKER_SCHEMA,
+      schema: dictionary ? DICTIONARY_PICKER_SCHEMA : schemaMode === 'DEFAULT' && !isList ? DEFAULT_PICKER_SCHEMA : settings.pickerSchema,
       pageSize: settings.pickerPageSize || 10, dynamicSchema: schemaMode === 'INTERFACE', list,
-      load: async (usage, picker) => {
+      load: dictionary || (async (usage, picker) => {
         const bindings = getFormDataSourceBindings(props.field, usage)
         if (bindings.length !== 1) throw new Error(`数据选择器必须配置一个 ${usage} 接口`)
         if (!props.dataSourceRuntime?.executeOwnerUsage) throw new Error('当前页面未提供数据接口执行能力')
@@ -60,7 +63,7 @@ export function useDataPickerFieldRuntime(props, emit, confirmOverwrite, getList
         })
         // executeOwnerUsage 已处理 transport 与输出映射，不再按业务字段 data 猜测外层包装。
         return results[0]
-      } })
+      }) })
     restore()
   }, { immediate: true })
   watch(() => props.modelValue, restore)

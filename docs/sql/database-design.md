@@ -283,7 +283,7 @@ active_process_definition_key bigint GENERATED ALWAYS AS ( CASE WHEN COALESCE(`d
 | `ref_field_code` | 关联字段编码 | `varchar(100)` | 是 | `NULL` | 关联字段编码。 | 现存 |
 | `ref_list_key` | 子列表或实体引用默认使用的已发布列表编码 | `varchar(100)` | 是 | `NULL` | 子列表或实体引用默认使用的已发布列表编码。 | 现存 |
 | `field_id` | 旧字段编码 | `varchar(100)` | 是 | `NULL` | 旧字段编码（兼容保留）；旧字段编码；迁移注释明确为兼容保留，不是该行主键。 | 兼容保留 |
-| `dict_type` | 绑定的系统代码表编码 | `varchar(100)` | 是 | `NULL` | 字典来源的字段按此代码表校验；与选项接口互斥。 | 现存 |
+| `dict_type` | 绑定的系统数据字典编码 | `varchar(100)` | 是 | `NULL` | 字典来源的字段按此数据字典校验；与选项接口互斥。 | 现存 |
 | `options_interface_id` | 已注册的只读选项接口 ID | `varchar(64)` | 是 | `NULL` | 引用接口扩展，由应用校验归属、只读及数组契约；表单通过发布绑定取候选。保存时仅校验业务编码形状，不执行接口。字段发布后绑定锁定。 | V143 |
 | `value_storage` | 值存储方式 | `varchar(20)` | 是 | `'SCALAR'` | 字段值存储：SCALAR/MULTI_TABLE。 | 现存 |
 | `deleted` | 逻辑删除标记 | `tinyint` | 是 | `'0'` | 是否删除。 | 现存 |
@@ -318,7 +318,7 @@ V146 更新有效动态实体的旧系统提交人字段元数据。旧发布快
 
 ### 1.3 entity_field_option 实体字段静态选项表
 
-> 已停止读取和写入选项配置，保留存量数据；仅在所属实体字段被删除时清理。现有候选来自代码表或 [外部选项接口](../entity-field-option-interface.md)。
+> 已停止读取和写入选项配置，保留存量数据；仅在所属实体字段被删除时清理。现有候选来自数据字典或 [外部选项接口](../entity-field-option-interface.md)。
 
 #### 1.3.1 业务说明
 
@@ -2484,7 +2484,7 @@ NodeConfigService 和流程节点同步服务仍通过本表读写节点表单�
 | `field_type` | 字段类型 | `varchar(50)` | 否 | 无 | 字段类型。 | 现存 |
 | `is_required` | 是否必填 | `tinyint(1)` | 是 | `'0'` | 是否必填。 | 现存 |
 | `default_value` | 默认值 | `varchar(500)` | 是 | `NULL` | 默认值。 | 现存 |
-| `options_json` | 选项配置JSON | `text` | 是 | `NULL`（隐式） | 历史内嵌选项，仅保留数据，不再作为候选来源；新配置使用代码表。 | 历史保留 |
+| `options_json` | 选项配置JSON | `text` | 是 | `NULL`（隐式） | 历史内嵌选项，仅保留数据，不再作为候选来源；新配置使用数据字典。 | 历史保留 |
 | `validate_rules` | 验证规则JSON | `text` | 是 | `NULL`（隐式） | 验证规则JSON。 | 现存 |
 | `sort_order` | 排序号 | `int` | 是 | `'0'` | 排序顺序。 | 现存 |
 | `create_time` | 创建时间 | `datetime` | 是 | `CURRENT_TIMESTAMP` | 创建时间。 | 现存 |
@@ -3016,7 +3016,7 @@ V105 新增摘要字段与索引，并扩展候选显示名称；详见 [V105](.
 | `operation_type` | 加签类型 | `varchar(20)` | 否 | `'PARALLEL'` | 加签类型（如 before前加签/after后加签/parallel并行加签）。 | 现存 |
 | `operator_id` | 操作人ID | `varchar(64)` | 否 | 无 | 操作人ID。 | 现存 |
 | `comment` | 加签操作备注 | `varchar(1000)` | 是 | `NULL` | 加签操作备注。 | 现存 |
-| `status` | 状态 | `varchar(20)` | 否 | `'ACTIVE'` | 加签状态：PENDING-进行中，COMPLETED-已完成，CANCELED-已取消。 | 现存 |
+| `status` | 状态 | `varchar(20)` | 否 | `'ACTIVE'` | 加签状态：ACTIVE-进行中，WAITING_SOURCE-等待源任务收口，COMPLETED-已完成，CANCELLED-发起人撤销，CLOSED-源任务被引擎删除后自动关闭。 | 现存 |
 | `engine_execution_id` | Flowable引擎执行实例ID | `varchar(64)` | 是 | `NULL` | Flowable引擎执行实例ID。 | 现存 |
 | `source_completed` | 原任务是否已提交 | `tinyint` | 否 | `'0'` | 原任务是否已提交。 | 现存 |
 | `source_action` | 原任务提交动作 | `varchar(100)` | 是 | `NULL` | 原任务提交动作。 | 现存 |
@@ -3037,6 +3037,7 @@ V105 新增摘要字段与索引，并扩展候选显示名称；详见 [V105](.
 #### 6.5.4 业务规则
 
 加签主记录与具体人员分别保存；处理顺序与恢复操作需遵守任务服务事务。
+源引擎任务被删除（或签汇聚、会签提前达标/失败、干预跳转、终止撤回等）时，进行中的加签由删除监听器在同事务内自动关闭（CLOSED），未办理子任务置为跳过；任务同步另按“源任务是否存活”兜底对账，覆盖历史脏数据。已暂存的源任务提交随之作废，操作日志记录 ADD_SIGN_AUTO_CLOSED 及被丢弃的动作、意见和提交人。
 
 #### 6.5.5 来源与迁移
 

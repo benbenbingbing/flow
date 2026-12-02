@@ -38,7 +38,7 @@ public class EntityFieldDTO {
     @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
     private String optionsJson;
 
-    /** 仅接收用于拒绝旧结构化选项，选项只能由代码表在运行时解析。 */
+    /** 仅接收用于拒绝旧结构化选项，选项只能由数据字典在运行时解析。 */
     @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
     private List<Map<String, Object>> options;
     /** 字典类型 */

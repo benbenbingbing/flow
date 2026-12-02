@@ -2,8 +2,11 @@ package com.workflow.entity.ui.application.validation;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workflow.core.serialization.JsonDocumentCodec;
+import com.workflow.entity.definition.infrastructure.persistence.mapper.EntityFieldMapper;
+import com.workflow.entity.definition.infrastructure.persistence.record.EntityField;
 import com.workflow.entity.ui.infrastructure.persistence.mapper.UiExtensionDefinitionMapper;
 import com.workflow.entity.ui.infrastructure.persistence.record.UiExtensionDefinition;
+import com.workflow.port.system.SysDictPort;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -108,7 +111,8 @@ class DataPickerConfigurationPolicyTest {
     @Test
     void publishingChecksReadContractsAndActualTargetFieldTypes() {
         var mapper = mock(UiExtensionDefinitionMapper.class);
-        var validator = new UiConfigInterfaceReferenceValidator(mapper, new JsonDocumentCodec(new ObjectMapper()));
+        var validator = new UiConfigInterfaceReferenceValidator(mapper, new JsonDocumentCodec(new ObjectMapper()),
+                mock(EntityFieldMapper.class), mock(SysDictPort.class));
         for (String id : List.of("describe", "query", "resolve")) {
             var definition = new UiExtensionDefinition();
             definition.setId(id); definition.setExtensionType("INTERFACE"); definition.setEnabled(true);
@@ -129,6 +133,39 @@ class DataPickerConfigurationPolicyTest {
         assertThrows(IllegalArgumentException.class, () -> validator.validate(unbound));
         var definition = mapper.selectById("resolve"); definition.setInterfaceKind("WRITE");
         assertThrows(IllegalArgumentException.class, () -> validator.validate(snapshot("STRING")));
+    }
+
+    @Test
+    void dictionaryPublicationUsesFixedFieldsAndActualSelectDictionaryWithoutInterfaces() {
+        var interfaces = mock(UiExtensionDefinitionMapper.class);
+        var entityFields = mock(EntityFieldMapper.class);
+        var dictionaries = mock(SysDictPort.class);
+        var validator = new UiConfigInterfaceReferenceValidator(interfaces, new JsonDocumentCodec(new ObjectMapper()),
+                entityFields, dictionaries);
+        var entityField = new EntityField();
+        entityField.setFieldCode("unit");
+        entityField.setFieldType(EntityField.FieldType.SELECT);
+        entityField.setDictType("units");
+        when(entityFields.findByEntityIdAndFieldCode("entity-1", "unit")).thenReturn(entityField);
+        when(dictionaries.isActiveDictionary("units")).thenReturn(true);
+
+        var component = Map.of("pickerSource", "DICTIONARY", "pickerDict", Map.of("dictCode", "units"),
+                "pickerMappings", List.of(Map.of("sourcePath", "selection.data.ext1", "targetPath", "form.notes",
+                        "overwrite", "IF_EMPTY", "clearOnEmpty", false)));
+        var node = Map.of("nodeType", "FIELD", "bindingType", "ENTITY_FIELD", "bindingRef", "unit", "propsDocument", Map.of(
+                "fieldCode", "unit", "fieldType", "SELECT", "fieldLabel", "计量单位", "componentType", "data_picker", "componentProps", component));
+        var notes = Map.of("nodeType", "FIELD", "bindingType", "ENTITY_FIELD", "propsDocument", Map.of("fieldCode", "notes", "fieldType", "STRING"));
+        var snapshot = Map.<String, Object>of("configType", "FORM", "form", Map.of("id", "form-1", "entityId", "entity-1"), "nodes", List.of(node, notes));
+        assertDoesNotThrow(() -> validator.validate(snapshot));
+        verifyNoInteractions(interfaces);
+
+        entityField.setDictType("other_units");
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> validator.validate(snapshot)).getMessage().contains("必须使用 SELECT 属性绑定的数据字典"));
+        entityField.setDictType("units");
+        when(dictionaries.isActiveDictionary("units")).thenReturn(false);
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> validator.validate(snapshot)).getMessage().contains("不存在或已停用"));
+        assertThrows(IllegalArgumentException.class, () -> DataPickerConfigurationPolicy.validate(component, BINDINGS, "unit", "STRING"));
+        assertThrows(IllegalArgumentException.class, () -> DataPickerConfigurationPolicy.validate(component, Map.of(), "unit", "INTEGER"));
     }
 
     private Map<String, Object> snapshot(String targetType) {

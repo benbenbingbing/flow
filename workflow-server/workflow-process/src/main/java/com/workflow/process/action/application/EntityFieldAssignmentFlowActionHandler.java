@@ -230,7 +230,7 @@ public class EntityFieldAssignmentFlowActionHandler implements FlowActionProvide
             return dictionaries.listDictionaryValues(field.getDictType()).stream()
                     .map(value -> new ValueOption(value.value(), value.label(), !value.enabled())).toList();
         }
-        throw invalid(field, "选择字段未绑定代码表，请重新配置并发布实体");
+        throw invalid(field, "选择字段未绑定数据字典，请重新配置并发布实体");
     }
 
     /** 面向设计器的发布字段投影，不暴露持久化字段对象。 */

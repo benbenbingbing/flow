@@ -63,7 +63,7 @@ const labelPosition = computed(() => resolveMobileLabelPosition(props.context.fo
 const { state, config, nativeComponent, label, open, close, query, commit, clear, retry, validate } = useDataPickerFieldRuntime(props, emit, async () => {
   try { await showConfirmDialog({ title: '确认回填', message: '将更新已有字段内容，是否继续？' }); return true }
   catch { return false }
-}, () => props.services?.entityListRuntime, html => DOMPurify.sanitize(html))
+}, () => props.services?.entityListRuntime, html => DOMPurify.sanitize(html), () => props.services?.loadPickerDictionary)
 function search() {
   if (!state.value.confirming) query({ pageNum: 1, keyword: keyword.value })
 }

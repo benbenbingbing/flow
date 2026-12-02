@@ -72,10 +72,10 @@ public class SysDictController {
     }
 
     /**
-     * 按字段保存的代码表编码读取定义，包含停用的代码表，便于在绑定锁定后查看和维护。
+     * 按字段保存的数据字典编码读取定义，包含停用的数据字典，便于在绑定锁定后查看和维护。
      *
-     * @param dictCode 字段绑定的代码表编码
-     * @return 代码表定义；不存在时返回 null，由调用方提示绑定异常
+     * @param dictCode 字段绑定的数据字典编码
+     * @return 数据字典定义；不存在时返回 null，由调用方提示绑定异常
      */
     @GetMapping("/code/{dictCode}")
     public Result<SysDict> getByCode(@PathVariable String dictCode) {
@@ -174,7 +174,7 @@ public class SysDictController {
      * @param dictCode 字典编码
      * @return 树形结构的字典项列表
      */
-    @GetMapping("/item/tree/code/{dictCode}")
+    @GetMapping(value = "/item/tree/code/{dictCode}", params = "view!=picker")
     @AuthenticatedApi
     @EmbedDelegatedRuntimeApi(
             value = EmbedDelegatedRuntimeApi.Scope.REFERENCE_READ,
@@ -182,6 +182,26 @@ public class SysDictController {
     public Result<List<SysDictItem>> getItemTreeByDictCode(@PathVariable String dictCode) {
         return Result.success(dictItemService.getItemTreeByDictCode(dictCode));
     }
+
+    /**
+     * 读取选择器使用的表状态和完整项树。停用表仍返回项，以便已保存的编码能回显名称。
+     *
+     * @param dictCode 已配置的数据字典编码
+     * @return 表是否存在、是否启用和用于候选及回显的字典项
+     */
+    @GetMapping(value = "/item/tree/code/{dictCode}", params = "view=picker")
+    @AuthenticatedApi
+    @EmbedDelegatedRuntimeApi(
+            value = EmbedDelegatedRuntimeApi.Scope.REFERENCE_READ,
+            targetBinding = EmbedDelegatedRuntimeApi.TargetBinding.NONE)
+    public Result<PickerDictionary> getPickerDictionary(@PathVariable String dictCode) {
+        SysDict dictionary = dictService.getByCode(dictCode);
+        if (dictionary == null) return Result.success(new PickerDictionary(false, false, List.of()));
+        boolean enabled = SysDict.Status.ENABLED.getValue().equals(dictionary.getStatus());
+        return Result.success(new PickerDictionary(true, enabled, dictItemService.getItemTreeByDictId(dictionary.getId())));
+    }
+
+    public record PickerDictionary(boolean exists, boolean enabled, List<SysDictItem> items) { }
 
     /**
      * 新增字典项

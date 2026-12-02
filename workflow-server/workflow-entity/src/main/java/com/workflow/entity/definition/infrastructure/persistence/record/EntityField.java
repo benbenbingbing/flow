@@ -94,7 +94,7 @@ public class EntityField {
     private String optionsJson;
 
     /**
-     * 绑定的系统代码表编码。
+     * 绑定的系统数据字典编码。
      */
     @TableField(value = "dict_type", updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.ALWAYS)
     private String dictType;

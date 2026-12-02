@@ -161,7 +161,7 @@ function hasUnsavedChanges() {
   return Boolean(savedFingerprint) && (JSON.stringify(record.value) !== savedFingerprint || Boolean(comment.value))
 }
 /**
- * 补齐代码表绑定等实体字段元数据，供移动端字段投影和选项加载使用。
+ * 补齐数据字典绑定等实体字段元数据，供移动端字段投影和选项加载使用。
  * 流程表单 DTO 不保证返回 entityId，因此需沿用 PC 按实体编码读取元数据的路径；
  * 这里只补充实体字段，不重新解析最新表单，保留流程固定的发布版本和字段权限。
  */

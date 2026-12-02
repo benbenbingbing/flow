@@ -1,6 +1,6 @@
 {
   "$schema": "../../../../../schemas/extension.schema.json",
-  "$comment": "从已发布实体列表或 READ 接口选取记录，写入稳定字符串业务键或按当前属性类型写入选中记录的指定字段。",
+  "$comment": "从数据字典、已发布实体列表或 READ 接口选取记录，写入稳定字符串业务键或按当前属性类型写入选中记录的指定字段。",
   "schemaVersion": 1,
   "type": "FIELD",
   "name": "data_picker",

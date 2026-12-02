@@ -141,7 +141,7 @@ export function fixedFilterValueType(field = {}) {
   return 'text'
 }
 
-/** 仅使用调用方解析的代码表候选；没有候选时仍可输入真实存储编码。 */
+/** 仅使用调用方解析的数据字典候选；没有候选时仍可输入真实存储编码。 */
 export function fixedFilterFieldOptions(field = {}) {
   const source = field.options
   if (Array.isArray(source)) {

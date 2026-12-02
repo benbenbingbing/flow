@@ -23,13 +23,13 @@ public final class EntitySelectionOptionPolicy {
         if (fields != null) fields.forEach(EntitySelectionOptionPolicy::validateSubmitted);
     }
 
-    /** 旧输入属性只用于报错，不作转换或兜底；调用方应先让用户绑定代码表。 */
+    /** 旧输入属性只用于报错，不作转换或兜底；调用方应先让用户绑定数据字典。 */
     public static void validateSubmitted(EntityFieldDTO field) {
         if (field == null) return;
         if (StringUtils.hasText(field.getOptionsJson())
                 || field.getOptions() != null && !field.getOptions().isEmpty()) {
             throw new IllegalArgumentException("字段「" + field.getFieldName()
-                    + "」不再支持内嵌选项，请移除旧配置并绑定系统代码表");
+                    + "」不再支持内嵌选项，请移除旧配置并绑定系统数据字典");
         }
         field.setOptionsInterfaceId(StringUtils.hasText(field.getOptionsInterfaceId())
                 ? field.getOptionsInterfaceId().trim() : null);
@@ -49,11 +49,11 @@ public final class EntitySelectionOptionPolicy {
                 throw new IllegalArgumentException("字段「" + name + "」只能绑定一种选项来源，且只允许选择字段绑定选项接口");
             }
         } else if (selection && !StringUtils.hasText(dictType)) {
-            throw new IllegalArgumentException("字段「" + name + "」必须绑定系统代码表或选项接口");
+            throw new IllegalArgumentException("字段「" + name + "」必须绑定系统数据字典或选项接口");
         }
     }
 
-    /** 接口多选存储 JSON 数组而非代码项关联，单项长度和数组总长度须能原样落库。 */
+    /** 接口多选存储 JSON 数组而非字典项关联，单项长度和数组总长度须能原样落库。 */
     public static boolean isExternalMultiple(EntityField field) {
         return StringUtils.hasText(field.getOptionsInterfaceId())
                 && (field.getFieldType() == EntityField.FieldType.MULTI_SELECT
@@ -91,7 +91,7 @@ public final class EntitySelectionOptionPolicy {
         if (!SELECTION_TYPES.contains(String.valueOf(type).toUpperCase(java.util.Locale.ROOT))) return;
         if (hasEmbeddedOptions(props)) {
             throw new IllegalArgumentException("字段「" + name
-                    + "」不再支持内嵌选项，请改用系统代码表或动态数据源");
+                    + "」不再支持内嵌选项，请改用系统数据字典或动态数据源");
         }
     }
 

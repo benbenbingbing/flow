@@ -69,6 +69,7 @@ import { formFieldProps } from '@flow/workflow-core/extensions/contracts/form-fi
 import { useDataPickerFieldRuntime, usePickerNumericInput } from '@flow/workflow-core/vue/useDataPickerFieldRuntime'
 import { buildListRequestFilters, isListNullQueryOperator, listQueryDefaults } from '@flow/workflow-core/list-query-filters'
 import { entityListRuntimeApi } from '@/api/entityListRuntime'
+import { getPickerDictionary } from '@/api/entityForm'
 import DateField from '../../date/pc/DateField.vue'
 import NumberField from '../../number/pc/NumberField.vue'
 import RichTextField from '../../rich_text/pc/RichTextField.vue'
@@ -86,7 +87,7 @@ const listFilters = ref({})
 const { state, config, nativeComponent, label, open, close, query, commit: commitPicker, clear, retry, validate: validatePicker } = useDataPickerFieldRuntime(props, emit, async () => {
   try { await ElMessageBox.confirm('将更新已有字段内容，是否继续？', '确认回填', { type: 'warning' }); return true }
   catch { return false }
-}, () => entityListRuntimeApi, html => DOMPurify.sanitize(html))
+}, () => entityListRuntimeApi, html => DOMPurify.sanitize(html), () => getPickerDictionary)
 const editorField = computed(() => ({ ...props.field, componentType: nativeComponent.value }))
 // Element Plus 数字组件使用 Number，长整数和小数改用能保留原始精度的数字输入。
 const exactNumber = computed(() => nativeComponent.value === 'number' && ['LONG', 'DECIMAL'].includes(String(props.field.fieldType).toUpperCase()))

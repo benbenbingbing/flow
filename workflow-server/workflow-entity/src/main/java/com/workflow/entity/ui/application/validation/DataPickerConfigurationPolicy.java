@@ -21,14 +21,26 @@ public final class DataPickerConfigurationPolicy {
             "schemaVersion", "id-name-v1", "valueField", "id", "labelField", "name",
             "fields", List.of(Map.of("code", "id", "type", "STRING"), Map.of("code", "name", "type", "STRING")),
             "columns", List.of(Map.of("field", "name")));
+    private static final Map<String, Object> DICTIONARY_SCHEMA = Map.of(
+            "schemaVersion", "dictionary-v1", "valueField", "itemCode", "labelField", "itemLabel",
+            "fields", List.of("itemCode", "itemLabel", "itemValue", "ext1", "ext2", "ext3", "ext4", "ext5").stream()
+                    .map(code -> Map.of("code", code, "type", "STRING")).toList(),
+            "columns", List.of(Map.of("field", "itemCode"), Map.of("field", "itemLabel")));
     private DataPickerConfigurationPolicy() { }
 
     /** 按来源校验字段契约和回填。只有动态描述模式要求绑定描述接口，历史配置沿用该模式。 */
     static Map<String, Map<?, ?>> validate(Map<?, ?> props, Map<?, ?> bindings, String fieldCode, String fieldType) {
         code(fieldCode);
         String sourceMode = String.valueOf(props.containsKey("pickerSource") ? props.get("pickerSource") : "INTERFACE");
-        if (!Set.of("INTERFACE", "ENTITY_LIST").contains(sourceMode)) invalid("数据来源无效");
+        if (!Set.of("INTERFACE", "ENTITY_LIST", "DICTIONARY").contains(sourceMode)) invalid("数据来源无效");
         boolean listSource = "ENTITY_LIST".equals(sourceMode);
+        if ("DICTIONARY".equals(sourceMode)) {
+            dictionaryCode(props);
+            if ((!"STRING".equals(fieldType) && !"SELECT".equals(fieldType))
+                    || props.containsKey("pickerValueMode") && !"KEY".equals(props.get("pickerValueMode"))) {
+                invalid("数据字典来源仅支持写入 STRING 或 SELECT 属性的字典项编码");
+            }
+        }
         String mode = schemaMode(props, bindings);
         Map<?, ?> schema = schema(props, bindings);
         Map<String, String> fields = validateSchema(schema);
@@ -58,7 +70,7 @@ public final class DataPickerConfigurationPolicy {
         for (String usage : UiDataSourceUsages.FIELD_PICKER_USAGES) {
             Object raw = bindings.get(usage);
             List<?> candidates = raw instanceof List<?> list ? list : raw == null ? List.of() : List.of(raw);
-            if (listSource || UiDataSourceUsages.FIELD_PICKER_SCHEMA.equals(usage) && !"INTERFACE".equals(mode)) {
+            if (!"INTERFACE".equals(sourceMode) || UiDataSourceUsages.FIELD_PICKER_SCHEMA.equals(usage) && !"INTERFACE".equals(mode)) {
                 if (!candidates.isEmpty()) invalid("当前数据来源无需配置 " + usage + " 接口");
                 continue;
             }
@@ -89,6 +101,7 @@ public final class DataPickerConfigurationPolicy {
     }
 
     static String schemaMode(Map<?, ?> props, Map<?, ?> bindings) {
+        if ("DICTIONARY".equals(props.get("pickerSource"))) return "DICTIONARY";
         if ("ENTITY_LIST".equals(props.get("pickerSource"))) return "ENTITY_LIST";
         if (props.containsKey("pickerSchemaSource")) {
             String mode = String.valueOf(props.get("pickerSchemaSource"));
@@ -100,8 +113,19 @@ public final class DataPickerConfigurationPolicy {
     }
 
     static Map<?, ?> schema(Map<?, ?> props, Map<?, ?> bindings) {
-        return "DEFAULT".equals(schemaMode(props, bindings))
-                ? DEFAULT_SCHEMA : object(props.get("pickerSchema"), "请先配置并保存字段描述");
+        return switch (schemaMode(props, bindings)) {
+            case "DEFAULT" -> DEFAULT_SCHEMA;
+            case "DICTIONARY" -> DICTIONARY_SCHEMA;
+            default -> object(props.get("pickerSchema"), "请先配置并保存字段描述");
+        };
+    }
+
+    /** 提取快照中的稳定编码，供发布时核对数据字典与实体字段绑定。 */
+    static String dictionaryCode(Map<?, ?> props) {
+        Map<?, ?> dictionary = object(props.get("pickerDict"), "请选择数据字典");
+        if (dictionary.get("dictCode") instanceof String code && !code.isBlank() && code.length() <= 100) return code;
+        invalid("请选择数据字典");
+        return null;
     }
 
     /** 从分页接口声明中选择的字段必须仍存在且类型相同，更新接口后需要重新选择失效的字段。 */

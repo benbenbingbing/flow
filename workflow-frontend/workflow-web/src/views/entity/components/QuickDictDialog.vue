@@ -1,7 +1,7 @@
 <template>
   <el-dialog
     v-model="visible"
-    title="新建代码表并绑定字段"
+    title="新建数据字典并绑定字段"
     width="640px"
     style="max-width: calc(100vw - 32px)"
     :close-on-click-modal="false"
@@ -9,15 +9,15 @@
     :show-close="!saving"
   >
     <el-form label-width="100px" :disabled="saving" @submit.prevent>
-      <el-form-item label="代码表名称" required>
+      <el-form-item label="数据字典名称" required>
         <el-input v-model="form.dictName" placeholder="例如：报销类型" />
       </el-form-item>
-      <el-form-item label="代码表编码" required>
+      <el-form-item label="数据字典编码" required>
         <el-input v-model="form.dictCode" placeholder="例如：expense_type" />
       </el-form-item>
-      <el-form-item label="代码项" required>
+      <el-form-item label="字典项" required>
         <div class="dict-items-editor">
-          <el-radio-group :model-value="inputMode" aria-label="代码项录入方式" @update:model-value="switchInputMode">
+          <el-radio-group :model-value="inputMode" aria-label="字典项录入方式" @update:model-value="switchInputMode">
             <el-radio-button value="rows">逐行添加</el-radio-button>
             <el-radio-button value="text">批量录入</el-radio-button>
           </el-radio-group>
@@ -43,8 +43,8 @@
             <el-button class="add-item-button" plain @click="addItemRow">+ 添加一行</el-button>
           </template>
           <template v-else>
-            <el-input v-model="itemsText" type="textarea" :rows="6" placeholder="每行格式：编码:名称" aria-label="批量代码项" />
-            <div class="input-hint">每行一个代码项，例如：1:交通费。可切换到逐行添加继续编辑。</div>
+            <el-input v-model="itemsText" type="textarea" :rows="6" placeholder="每行格式：编码:名称" aria-label="批量字典项" />
+            <div class="input-hint">每行一个字典项，例如：1:交通费。可切换到逐行添加继续编辑。</div>
           </template>
         </div>
       </el-form-item>
@@ -82,7 +82,7 @@ let nextRowKey = 0
 const createItemRow = (itemCode = '', itemLabel = '') => ({ key: ++nextRowKey, itemCode, itemLabel })
 const addItemRow = () => itemRows.value.push(createItemRow())
 
-// 每次打开都按当前字段初始化，避免把上一次取消的代码项带入另一个字段。
+// 每次打开都按当前字段初始化，避免把上一次取消的字典项带入另一个字段。
 watch(() => props.modelValue, value => {
   if (!value) return
   form.value = { dictName: props.dictName, dictCode: props.dictCode }
@@ -118,7 +118,7 @@ function switchInputMode(mode) {
   } else {
     // 批量格式无法表达编码中的冒号或字段中的换行；保留逐行草稿供直接提交。
     if (itemRows.value.some(item => /[:\r\n]/.test(item.itemCode) || /[\r\n]/.test(item.itemLabel))) {
-      ElMessage.warning('编码含冒号或代码项含换行，无法切换为批量录入，请继续逐行编辑')
+      ElMessage.warning('编码含冒号或字典项含换行，无法切换为批量录入，请继续逐行编辑')
       return
     }
     itemsText.value = itemRows.value.map(item =>
@@ -129,7 +129,7 @@ function switchInputMode(mode) {
 }
 
 /**
- * 统一校验两种录入方式后创建代码表，成功时向父页面返回代码表以绑定当前字段。
+ * 统一校验两种录入方式后创建数据字典，成功时向父页面返回数据字典以绑定当前字段。
  * 全空行不提交；半填行和去除首尾空白后的重复编码必须修正，防止选项被遗漏或创建失败。
  */
 async function createAndBindDict() {
@@ -137,7 +137,7 @@ async function createAndBindDict() {
   const dictName = form.value.dictName.trim()
   const dictCode = form.value.dictCode.trim()
   if (!dictName || !dictCode) {
-    ElMessage.warning('请填写代码表名称和编码')
+    ElMessage.warning('请填写数据字典名称和编码')
     return
   }
   const draftItems = inputMode.value === 'rows' ? itemRows.value : parseItemsText(itemsText.value)
@@ -148,18 +148,18 @@ async function createAndBindDict() {
     const itemLabel = item.itemLabel.trim()
     if (!itemCode && !itemLabel) continue
     if (!itemCode || !itemLabel) {
-      ElMessage.warning(`第 ${index + 1} 行代码项的编码和名称不能为空`)
+      ElMessage.warning(`第 ${index + 1} 行字典项的编码和名称不能为空`)
       return
     }
     if (itemCodes.has(itemCode)) {
-      ElMessage.warning(`第 ${index + 1} 行代码项编码重复：${itemCode}`)
+      ElMessage.warning(`第 ${index + 1} 行字典项编码重复：${itemCode}`)
       return
     }
     itemCodes.add(itemCode)
     items.push({ itemCode, itemLabel })
   }
   if (!items.length) {
-    ElMessage.warning('请至少填写一个代码项')
+    ElMessage.warning('请至少填写一个字典项')
     return
   }
   saving.value = true
@@ -167,10 +167,10 @@ async function createAndBindDict() {
     const dict = await createDictWithItems({ dict: { dictName, dictCode, status: '0' }, items })
     emit('created', dict)
     visible.value = false
-    ElMessage.success('代码表已创建并绑定')
+    ElMessage.success('数据字典已创建并绑定')
   } catch (error) {
     console.error(error)
-    showRequestError(error, '创建代码表失败')
+    showRequestError(error, '创建数据字典失败')
   } finally {
     saving.value = false
   }

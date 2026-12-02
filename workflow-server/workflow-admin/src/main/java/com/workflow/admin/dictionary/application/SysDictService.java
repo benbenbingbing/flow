@@ -160,37 +160,37 @@ public class SysDictService {
     /**
      * 创建字典类型并批量写入字典项
      * <p>
-     * 校验代码项编码/名称非空且不重复，字典项缺少 itemValue 时以 itemCode 充当，
+     * 校验字典项编码/名称非空且不重复，字典项缺少 itemValue 时以 itemCode 充当，
      * 缺少 parentId 时默认 "0"，缺少 status 时默认启用，sort 为空时按 (index+1)*10 计算。
      * </p>
      *
      * @param dict  字典类型对象
      * @param items 字典项列表
      * @return 保存后的字典类型对象
-     * @throws IllegalArgumentException 代码项为空、编码/名称为空或编码重复时抛出
+     * @throws IllegalArgumentException 字典项为空、编码/名称为空或编码重复时抛出
      */
     @Transactional(rollbackFor = Exception.class)
     @SystemAudit(
             module = AuditModule.SYSTEM,
             action = AuditAction.CREATE,
-            operation = "创建字典及代码项",
+            operation = "创建字典及字典项",
             risk = AuditRiskLevel.MEDIUM,
             targetType = "SYS_DICT",
             captureArguments = true,
             captureResult = true)
     public SysDict createWithItems(SysDict dict, List<SysDictItem> items) {
         if (items == null || items.isEmpty()) {
-            throw new IllegalArgumentException("代码项不能为空");
+            throw new IllegalArgumentException("字典项不能为空");
         }
         Set<String> itemCodes = new HashSet<>();
         for (SysDictItem item : items) {
             DictItemExtensionSupport.validate(item);
             if (!StringUtils.hasText(item.getItemCode())
                     || !StringUtils.hasText(item.getItemLabel())) {
-                throw new IllegalArgumentException("代码项编码和名称不能为空");
+                throw new IllegalArgumentException("字典项编码和名称不能为空");
             }
             if (!itemCodes.add(item.getItemCode())) {
-                throw new IllegalArgumentException("代码项编码重复：" + item.getItemCode());
+                throw new IllegalArgumentException("字典项编码重复：" + item.getItemCode());
             }
         }
         SysDict saved = saveDict(dict);

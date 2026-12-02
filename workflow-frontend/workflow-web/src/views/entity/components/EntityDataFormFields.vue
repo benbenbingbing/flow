@@ -9,7 +9,7 @@
   />
   <el-alert v-if="customSubmissionError" :title="customSubmissionError" type="error" :closable="false" show-icon />
   <el-alert v-if="missingCustomForm" :title="missingCustomFormMessage" type="error" :closable="false" show-icon />
-  <div v-else-if="showCustomForm">
+  <div v-else-if="showCustomForm" ref="customFormRoot">
     <el-alert
       v-if="firstCustomCrossFieldError || firstCustomUniqueError"
       :title="firstCustomCrossFieldError || firstCustomUniqueError"
@@ -125,6 +125,7 @@
 <script setup lang="ts">
 import { uiExtensionRuntimeApi } from '@/api/uiConfig'
 import { isSubFormLayoutField } from '@/shared/form-layout'
+import { scrollToFormValidationError } from '@/shared/form-validation-scroll'
 import { ref, computed, watch, nextTick, provide, onBeforeUnmount } from 'vue'
 import { ElMessage } from 'element-plus'
 import FormPreviewLinkage from '@/components/FormPreviewLinkage.vue'
@@ -191,6 +192,7 @@ const emit = defineEmits<{
 const formData = defineModel<any>('formData', { required: true })
 
 const formRef = ref()
+const customFormRoot = ref<HTMLElement>()
 const previewRef = ref()
 const customFormRef = ref()
 const fieldRendererRefs = new Map()
@@ -729,6 +731,12 @@ async function validate() {
   return true
 }
 
+/** 宿主切到当前页签后，定位运行时表单或旧版、自定义表单的就地错误。 */
+function scrollToValidationError() {
+  if (previewRef.value) return previewRef.value.scrollToValidationError()
+  return scrollToFormValidationError(customFormRoot.value || formRef.value?.$el)
+}
+
 // 触发一次联动更新
 function refreshLinkage() {
   updateLinkageState()
@@ -737,6 +745,7 @@ function refreshLinkage() {
 defineExpose({
   validate,
   applyServerValidationError,
+  scrollToValidationError,
   refreshLinkage
 })
 

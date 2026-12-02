@@ -1,5 +1,6 @@
 package com.workflow.service;
 
+import com.workflow.admin.extension.action.api.response.FlowActionHandlerOption;
 import com.workflow.admin.extension.action.application.FlowActionCatalogService;
 import com.workflow.admin.extension.catalog.application.ExtensionCatalogService;
 import com.workflow.admin.extension.person.application.PersonResolverCatalogService;
@@ -11,12 +12,15 @@ import com.workflow.port.entity.model.ui.UiExtensionCatalogItem;
 import org.springframework.beans.factory.ObjectProvider;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -24,6 +28,41 @@ import static org.mockito.Mockito.when;
  * 扩展目录实体范围过滤测试。
  */
 class ExtensionCatalogServiceTest {
+
+    @Test
+    void paginatesAllVisibleFlowActionsAfterFilteringAndSorting() {
+        var flowActions = mock(FlowActionCatalogService.class);
+        var catalog = new ArrayList<>(IntStream.iterate(105, number -> number - 1)
+                .limit(105).mapToObj(this::flowAction).toList());
+        var disabled = flowAction(106);
+        disabled.setEnabled(false);
+        catalog.add(disabled);
+        when(flowActions.listVisible("process-a")).thenReturn(catalog);
+        when(flowActions.listVisible("process-b")).thenReturn(List.of());
+        var service = new ExtensionCatalogService(flowActions, mock(PersonResolverCatalogService.class),
+                mock(UiExtensionCatalogPort.class), mock(ObjectProvider.class), mock(ObjectProvider.class),
+                mock(ObjectProvider.class));
+
+        var secondPage = service.flowActionOptions("process-a", null, 2, 10);
+        assertEquals(105, secondPage.getTotal());
+        assertEquals(2, secondPage.getPageNum());
+        assertEquals(10, secondPage.getPageSize());
+        assertEquals(10, secondPage.getRecords().size());
+        assertEquals("action-011", secondPage.getRecords().get(0).getKey());
+
+        var lastPage = service.flowActionOptions("process-a", null, Integer.MAX_VALUE, 10);
+        assertEquals(11, lastPage.getPageNum());
+        assertEquals(5, lastPage.getRecords().size());
+        assertEquals("action-105", lastPage.getRecords().get(4).getKey());
+
+        var search = service.flowActionOptions("process-a", " ACTION-105 ", 11, 10);
+        assertEquals(1, search.getTotal());
+        assertEquals(1, search.getPageNum());
+        assertEquals("action-105", search.getRecords().get(0).getKey());
+        assertEquals(0, service.flowActionOptions("process-b", null, 1, 10).getTotal());
+        assertEquals(100, service.options("FLOW_ACTION", null, 200, "process-a", null, null).size());
+        assertThrows(IllegalArgumentException.class, () -> service.flowActionOptions(" ", null, 1, 10));
+    }
 
     @Test
     void registeredConditionInterfacesAreSelectableWithoutDatabaseDefinitions() {
@@ -108,6 +147,17 @@ class ExtensionCatalogServiceTest {
                 .findFirst()
                 .orElseThrow()
                 .getImplementationOrigin());
+    }
+
+    private FlowActionHandlerOption flowAction(int number) {
+        var action = new FlowActionHandlerOption();
+        action.setDefinitionId(String.valueOf(number));
+        action.setActionCode("action-%03d".formatted(number));
+        action.setDisplayName("测试处理器");
+        action.setConfigured(true);
+        action.setAvailable(true);
+        action.setEnabled(true);
+        return action;
     }
 
     private UiExtensionCatalogItem item(

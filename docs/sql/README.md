@@ -46,7 +46,7 @@ H2 的 MySQL、PostgreSQL、Oracle 兼容模式均通过 V147 迁移、Flyway �
 
 ## 2026-11-18 同步 V143 实体字段选项接口
 
-创建前同时核对 SQL 和 Java 迁移，当时最高版本为 V142。新增唯一的 [V143__entity_field_options_interface.java](../../workflow-server/workflow-db-migrator/src/main/java/db/migration/V143__entity_field_options_interface.java)，仅向 `entity_field` 增加可空 `options_interface_id`：MySQL、OB MySQL、PostgreSQL、人大金仓使用 VARCHAR(64)，Oracle、达梦、OB Oracle 使用 VARCHAR2(64 CHAR)。已有代码表、主键、索引、约束、种子和退役对象不变。
+创建前同时核对 SQL 和 Java 迁移，当时最高版本为 V142。新增唯一的 [V143__entity_field_options_interface.java](../../workflow-server/workflow-db-migrator/src/main/java/db/migration/V143__entity_field_options_interface.java)，仅向 `entity_field` 增加可空 `options_interface_id`：MySQL、OB MySQL、PostgreSQL、人大金仓使用 VARCHAR(64)，Oracle、达梦、OB Oracle 使用 VARCHAR2(64 CHAR)。已有数据字典、主键、索引、约束、种子和退役对象不变。
 
 七种脚本逐方言核对一致：**202 张表、2,818 个字段**，`entity_field` 为 32 列。本次变更新增列无非空约束，默认 NULL，七种脚本均有用途注释。H2 在 MySQL、PostgreSQL、Oracle 兼容模式执行增量迁移、验证及再次 migrate，历史字典列及记录保持不变；七种数据库均未实机升级或完整导入。
 

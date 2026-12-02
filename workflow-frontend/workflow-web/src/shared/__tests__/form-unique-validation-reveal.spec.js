@@ -68,7 +68,7 @@ const renderer = source('../../components/FormNodeRenderer.vue')
 const item = source('../../components/FormNodeRuntimeItem.vue')
 const preview = source('../../components/FormPreviewLinkage.vue')
 const subFormRow = source(
-  '../../extensions/builtin/fields/components/SubFormRowRuntime.vue'
+  '../../../../packages/workflow-extensions/src/extensions/platform/fields/sub_form/pc/SubFormRowRuntime.vue'
 )
 
 assert.match(renderer, /:reveal-field-code="revealFieldCode"/)
@@ -77,7 +77,7 @@ assert.match(
   /revealValidationField[\s\S]*?revealFieldCode\.value\s*=\s*''[\s\S]*?await nextTick\(\)[\s\S]*?revealFieldCode\.value\s*=\s*target/,
   '连续提交同一错误字段时也必须重新触发定位'
 )
-assert.match(renderer, /defineExpose\(\{ validate, revealValidationField \}\)/)
+assert.match(renderer, /defineExpose\(\{\s*validate,\s*revealValidationField,/)
 assert.match(item, /revealFieldCode:\s*\{ type: String/)
 assert.match(item, /revealFieldCode:\s*props\.revealFieldCode/)
 assert.match(
@@ -93,7 +93,7 @@ assert.match(
 assert.match(
   preview,
   /uniquePrecheckController\.checkAll[\s\S]*?!uniqueResult\.valid[\s\S]*?revealValidationField/,
-  '根表仅在提交唯一预检失败时触发节点定位'
+  '根表提交唯一预检失败时必须定位错误字段'
 )
 assert.match(
   subFormRow,

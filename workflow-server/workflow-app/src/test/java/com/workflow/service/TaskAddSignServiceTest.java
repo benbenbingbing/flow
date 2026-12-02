@@ -476,6 +476,99 @@ class TaskAddSignServiceTest {
         verifyNoInteractions(businessActions);
     }
 
+    /** 源任务被引擎删除时必须关闭编排：子任务跳过、记录置 CLOSED 并写自动关闭日志。 */
+    @Test
+    void deletedSourceTaskClosesOpenAddSignAndChildren() {
+        ProcessTaskAddSign open = addSign("PARALLEL", false);
+        ProcessTaskAddSignUser child = new ProcessTaskAddSignUser();
+        child.setAddSignId("add-sign-1");
+        child.setUserId("reviewer");
+        child.setGeneratedTaskId("child-task");
+        child.setStatus("TODO");
+        ProcessTask childMirror = sourceMirror();
+        childMirror.setId(2L);
+        childMirror.setTaskId("child-task");
+        when(addSignMapper.findOpenBySourceTaskIdForUpdate("source-task")).thenReturn(open);
+        when(addSignUserMapper.selectList(any())).thenReturn(List.of(child));
+        when(processTaskMapper.selectByTaskId("child-task")).thenReturn(childMirror);
+
+        assertTrue(service.closeOrphanedByDeletedSourceTask("source-task", "源任务已被引擎删除"));
+
+        assertEquals("CANCELLED", child.getStatus());
+        verify(processTaskMapper).completeTask(eq(2L), eq(ProcessTask.STATUS_SKIP), eq("cancel"),
+                eq("源任务已被引擎删除"), eq(0L));
+        verify(addSignMapper).close("add-sign-1");
+        verify(operationLogMapper).insert(argThat((ProcessOperationLog log) ->
+                "ADD_SIGN_AUTO_CLOSED".equals(log.getOperationType())
+                        && "system".equals(log.getOperatorId())
+                        && !log.getNewValue().contains("discardedAction")));
+        verify(taskActionService, never()).completeDeferredTask(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    /** 正常收口路径已置终态的记录查不到进行中编排，监听器重复触发必须是无害空操作。 */
+    @Test
+    void deletedSourceTaskWithoutOpenAddSignIsNoOp() {
+        when(addSignMapper.findOpenBySourceTaskIdForUpdate("source-task")).thenReturn(null);
+
+        assertFalse(service.closeOrphanedByDeletedSourceTask("source-task", "源任务已被引擎删除"));
+
+        verify(addSignMapper, never()).close(anyString());
+        verifyNoInteractions(operationLogMapper, taskActionService);
+    }
+
+    /** 已暂存的源任务提交被孤儿收口丢弃时必须留痕，避免“已提交却无审批记录”无法排查。 */
+    @Test
+    void stagedSubmissionIsTracedWhenOrphanClosed() {
+        ProcessTaskAddSign open = addSign("PARALLEL", true);
+        when(addSignMapper.findOpenBySourceTaskIdForUpdate("source-task")).thenReturn(open);
+        when(addSignUserMapper.selectList(any())).thenReturn(List.of());
+
+        assertTrue(service.closeOrphanedByDeletedSourceTask("source-task", "源任务已被引擎删除"));
+
+        verify(operationLogMapper).insert(argThat((ProcessOperationLog log) ->
+                "ADD_SIGN_AUTO_CLOSED".equals(log.getOperationType())
+                        && log.getOperationComment().contains("暂存的审批提交未生效")
+                        && log.getNewValue().contains("\"discardedAction\":\"approve\"")
+                        && log.getNewValue().contains("\"discardedBy\":\"admin\"")
+                        && log.getNewValue().contains("\"discardedComment\":\"原任务已提交\"")));
+    }
+
+    /** 兜底对账只关闭源任务已不存在的编排，存活任务上的加签保持进行中。 */
+    @Test
+    void reconciliationClosesOnlyOrphanedAddSigns() {
+        ProcessTaskAddSign alive = addSign("PARALLEL", false);
+        alive.setId("add-sign-alive");
+        alive.setSourceTaskId("alive-task");
+        ProcessTaskAddSign orphan = addSign("AFTER", false);
+        orphan.setId("add-sign-orphan");
+        orphan.setSourceTaskId("dead-task");
+        when(addSignMapper.findOpenByProcessInstanceId("process-1")).thenReturn(List.of(alive, orphan));
+        when(addSignMapper.selectByIdForUpdate("add-sign-orphan")).thenReturn(orphan);
+        when(addSignUserMapper.selectList(any())).thenReturn(List.of());
+
+        assertEquals(1, service.closeOrphanedByProcessInstance("process-1", java.util.Set.of("alive-task")));
+
+        verify(addSignMapper).close("add-sign-orphan");
+        verify(addSignMapper, never()).close("add-sign-alive");
+        verify(addSignMapper, never()).selectByIdForUpdate("add-sign-alive");
+    }
+
+    /** 兜底对账与并发收口竞争时，锁内重读已终态的记录必须跳过。 */
+    @Test
+    void reconciliationSkipsRecordsClosedConcurrently() {
+        ProcessTaskAddSign orphan = addSign("PARALLEL", false);
+        orphan.setSourceTaskId("dead-task");
+        ProcessTaskAddSign closed = addSign("PARALLEL", false);
+        closed.setStatus("COMPLETED");
+        when(addSignMapper.findOpenByProcessInstanceId("process-1")).thenReturn(List.of(orphan));
+        when(addSignMapper.selectByIdForUpdate("add-sign-1")).thenReturn(closed);
+
+        assertEquals(0, service.closeOrphanedByProcessInstance("process-1", java.util.Set.of()));
+
+        verify(addSignMapper, never()).close(anyString());
+        verifyNoInteractions(operationLogMapper);
+    }
+
     /** 构造指定加签类型的加签请求 */
     private TaskAddSignRequest request(String type) {
         TaskAddSignRequest request = new TaskAddSignRequest();

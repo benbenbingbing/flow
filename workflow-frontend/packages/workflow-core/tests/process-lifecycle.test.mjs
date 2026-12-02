@@ -23,7 +23,7 @@ test('published inline arrays cannot become runtime candidates through node proj
   const node = { nodeType: 'FIELD', nodeKey: 'choice', bindingType: 'ENTITY_FIELD', bindingRef: 'f', props: { componentType: 'select', options: old } }
   assert.equal(projectRuntimeFields({ fields: [field] }).fields[0].options, undefined)
   assert.equal(projectRuntimeFields({ fields: [field], nodes: [node] }).fields[0].options, undefined)
-  const current = [{ value: 'new', label: '代码表项' }]
+  const current = [{ value: 'new', label: '字典项' }]
   assert.deepEqual(projectRuntimeFields({ fields: [{ ...field, runtimeOptions: current }], nodes: [node] }).fields[0].options, current)
 })
 

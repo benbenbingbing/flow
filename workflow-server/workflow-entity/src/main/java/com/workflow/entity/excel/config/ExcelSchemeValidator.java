@@ -161,8 +161,8 @@ public class ExcelSchemeValidator {
         if ("DICT".equals(type)) {
             require(field.getDictType() != null && !field.getDictType().isBlank(),
                     "status".equals(field.getFieldCode()) && Boolean.TRUE.equals(field.getIsSystem())
-                            ? "系统状态字段不使用代码表。请在“导出设置”中将本列的“字典代码”改为“实体状态”，再选择“导出名称”或“导出代码”"
-                            : "选择了“字典代码”，但实体字段未绑定代码表。请到“字段设计”中为此字段绑定代码表并发布实体，或将本列转换规则改为“文本”");
+                            ? "系统状态字段不使用数据字典。请在“导出设置”中将本列的“字典代码”改为“实体状态”，再选择“导出名称”或“导出代码”"
+                            : "选择了“字典代码”，但实体字段未绑定数据字典。请到“字段设计”中为此字段绑定数据字典并发布实体，或将本列转换规则改为“文本”");
             require(Set.of("CODE", "LABEL", "LABEL_OR_CODE").contains(String.valueOf(codec.getOrDefault("importMode", "LABEL_OR_CODE"))), "字典导入模式不合法");
             require(Set.of("CODE", "LABEL").contains(String.valueOf(codec.getOrDefault("exportMode", "LABEL"))), "字典导出模式不合法");
         }

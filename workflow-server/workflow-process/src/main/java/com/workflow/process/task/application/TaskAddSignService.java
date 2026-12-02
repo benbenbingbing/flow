@@ -602,6 +602,84 @@ public class TaskAddSignService {
     }
 
     /**
+     * 源引擎任务被删除（或签汇聚、会签提前达标/失败、干预跳转、终止撤回等）时，
+     * 关闭仍以它为源任务的进行中加签。正常收口路径已先把记录置为终态，
+     * 这里查不到进行中记录，天然幂等。
+     *
+     * @param sourceTaskId 被引擎删除的任务 ID
+     * @param reason 关闭原因，写入子任务与操作日志
+     * @return 是否实际关闭了一条进行中加签
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public boolean closeOrphanedByDeletedSourceTask(String sourceTaskId, String reason) {
+        ProcessTaskAddSign addSign = findOpenBySourceTaskForUpdate(sourceTaskId);
+        if (addSign == null) {
+            return false;
+        }
+        closeOrphaned(addSign, reason);
+        return true;
+    }
+
+    /**
+     * 兜底对账：关闭流程实例下源任务已不存在的进行中加签。
+     * 删除监听器正常已同事务收口；这里覆盖历史脏数据和事件遗漏，
+     * 由任务同步在每次与引擎对齐后触发。
+     *
+     * @param processInstanceId 流程实例 ID
+     * @param aliveEngineTaskIds 引擎当前存活任务 ID 集合
+     * @return 本次关闭的加签数量
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public int closeOrphanedByProcessInstance(String processInstanceId, Set<String> aliveEngineTaskIds) {
+        int closed = 0;
+        for (ProcessTaskAddSign candidate : addSignMapper.findOpenByProcessInstanceId(processInstanceId)) {
+            if (aliveEngineTaskIds.contains(candidate.getSourceTaskId())) {
+                continue;
+            }
+            // 加锁重读最新状态，避免与并发的正常收口或发起人撤销重复处理。
+            ProcessTaskAddSign addSign = addSignMapper.selectByIdForUpdate(candidate.getId());
+            if (addSign == null || !List.of("ACTIVE", "WAITING_SOURCE").contains(addSign.getStatus())) {
+                continue;
+            }
+            closeOrphaned(addSign, "源任务已不存在");
+            closed++;
+        }
+        return closed;
+    }
+
+    /**
+     * 自动关闭孤儿加签：结束未办理的子任务、置 CLOSED 终态并写操作日志。
+     * 已暂存的源任务提交永远无法再生效，必须把被丢弃的动作和提交人留痕，
+     * 否则“我明明提交了却没有审批记录”无法排查。
+     *
+     * @param addSign 已加锁的进行中加签记录
+     * @param reason 关闭原因
+     */
+    private void closeOrphaned(ProcessTaskAddSign addSign, String reason) {
+        finishRemainingChildren(addSign.getId(), reason);
+        addSignMapper.close(addSign.getId());
+        boolean discardedSubmission = Boolean.TRUE.equals(addSign.getSourceCompleted());
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("type", addSign.getOperationType());
+        details.put("sourceTaskId", addSign.getSourceTaskId());
+        details.put("reason", reason);
+        if (discardedSubmission) {
+            details.put("discardedAction", addSign.getSourceAction() == null ? "" : addSign.getSourceAction());
+            details.put("discardedComment", addSign.getSourceComment() == null ? "" : addSign.getSourceComment());
+            details.put("discardedBy", addSign.getOperatorId() == null ? "" : addSign.getOperatorId());
+        }
+        writeOperationLog(
+                addSign,
+                addSign.getSourceTaskId(),
+                "ADD_SIGN_AUTO_CLOSED",
+                "system",
+                discardedSubmission
+                        ? "源任务已删除，加签自动关闭；暂存的审批提交未生效"
+                        : "源任务已删除，加签自动关闭",
+                details);
+    }
+
+    /**
      * 加签全部完成或驳回后，执行原任务已暂存的输入；后台收口不再次触发审批办理前后。
      *
      * @param addSign 添加签名，作为 {@code addSignMapper.updateById} 的输入影响后续处理

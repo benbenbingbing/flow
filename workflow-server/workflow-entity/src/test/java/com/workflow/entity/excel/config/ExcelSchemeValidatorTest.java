@@ -46,7 +46,7 @@ class ExcelSchemeValidatorTest {
                 .hasMessageContaining("方案“客户资料”（customer_export）")
                 .hasMessageContaining("导出设置 → B 列“等级名称”")
                 .hasMessageContaining("实体字段：“客户等级” / grade")
-                .hasMessageContaining("转换规则").hasMessageContaining("未绑定代码表")
+                .hasMessageContaining("转换规则").hasMessageContaining("未绑定数据字典")
                 .hasMessageContaining("字段设计").hasMessageContaining("发布实体");
     }
 
@@ -57,7 +57,7 @@ class ExcelSchemeValidatorTest {
         assertThatThrownBy(() -> validator.validatePublished(doc, entity(), List.of(status)))
                 .hasMessageContaining("导出设置 → A 列“状态名称”")
                 .hasMessageContaining("实体字段：“状态” / status")
-                .hasMessageContaining("系统状态字段不使用代码表")
+                .hasMessageContaining("系统状态字段不使用数据字典")
                 .hasMessageContaining("改为“实体状态”");
     }
 
@@ -216,7 +216,7 @@ class ExcelSchemeValidatorTest {
     @Test void dictionaryCodecCannotSelectArbitraryDictionary() {
         var doc = document("basic", false, List.of(column("name", "name", "姓名", List.of(), Map.of("type", "DICT"))));
         assertThatThrownBy(() -> validator.validatePublished(doc, entity(), List.of(field("name", EntityField.FieldType.STRING))))
-                .hasMessageContaining("代码表");
+                .hasMessageContaining("数据字典");
     }
     @Test void dateCodecCannotSilentlyTruncateDateTimeField() {
         var doc = document("basic", false, List.of(column("time", "time", "时间", List.of(), Map.of("type", "DATE"))));

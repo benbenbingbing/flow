@@ -32,7 +32,7 @@ import { getFieldOptionQueryKey } from '@flow/workflow-core/form-runtime/dataSou
 
 const props = defineProps(formFieldProps)
 const emit = defineEmits(formFieldEmits)
-// 标准表单可传入已解析候选；独立组件和子表单则按绑定代码表加载，禁止使用字段内嵌选项。
+// 标准表单可传入已解析候选；独立组件和子表单则按绑定数据字典加载，禁止使用字段内嵌选项。
 const hasDynamicOptions = computed(() =>
   ['SELECT', 'MULTI_SELECT', 'SELECT_MULTIPLE', 'RADIO', 'CHECKBOX'].includes(String(props.field.componentType || props.field.fieldType).toUpperCase())
     && getFormDataSourceBindings(props.field, 'FIELD_OPTIONS').length > 0)

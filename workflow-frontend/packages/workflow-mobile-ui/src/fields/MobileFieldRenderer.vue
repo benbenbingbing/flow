@@ -143,7 +143,7 @@ const selectionLabel = computed(() => {
   return values.map(value => selectedRecords.value.find(item => String(item.id) === String(value))?.name || selectedRecords.value.find(item => String(item.id) === String(value))?.nickname || choices.value.find(item => String(item.value) === String(value))?.text || String(value)).join('、')
 })
 let optionGeneration = 0, committed = JSON.stringify(props.modelValue)
-/** 候选只来自已发布的动态选项绑定或实体代码表，缺少来源时提示重新配置。 */
+/** 候选只来自已发布的动态选项绑定或实体数据字典，缺少来源时提示重新配置。 */
 async function loadOptions() {
   const generation = ++optionGeneration; optionError.value = ''; remoteOptions.value = null
   // 宿主已解析系统状态或动态候选时直接消费，包括明确的空结果，不重复请求或提示缺少来源。
@@ -155,18 +155,18 @@ async function loadOptions() {
     if (props.dataSourceRuntime && getFormDataSourceBindings(props.field, 'FIELD_OPTIONS').length) {
       result = await props.dataSourceRuntime.loadOptions(props.field, { form: props.context.form, record: optionRecord(), context: props.context })
     } else if (['select', 'select_multiple', 'radio', 'checkbox'].includes(type.value) && props.field.dictType) {
-      if (!props.services.loadDictionaryOptions) throw new Error('当前表单未提供代码表查询能力')
+      if (!props.services.loadDictionaryOptions) throw new Error('当前表单未提供数据字典查询能力')
       result = await props.services.loadDictionaryOptions(props.field.dictType)
     } else {
-      if (['select', 'select_multiple', 'radio', 'checkbox'].includes(type.value)) throw new Error('选择字段未配置代码表或动态数据源，请重新配置并发布')
+      if (['select', 'select_multiple', 'radio', 'checkbox'].includes(type.value)) throw new Error('选择字段未配置数据字典或动态数据源，请重新配置并发布')
       return
     }
-    // 切换字段、代码表或离开页面后，旧响应不得覆盖当前候选项。
+    // 切换字段、数据字典或离开页面后，旧响应不得覆盖当前候选项。
     if (generation === optionGeneration) remoteOptions.value = result
   }
   catch (cause) { if (generation === optionGeneration) optionError.value = cause.message }
 }
-// 映射参数变化让已打开的选择器退出旧候选，代码表仍只随来源变化重载。
+// 映射参数变化让已打开的选择器退出旧候选，数据字典仍只随来源变化重载。
 watch(optionQueryKey, () => { pickerOpen.value = false })
 watch([type, isDataPicker, () => props.field.id, () => props.field.dictType, hostOptions, optionQueryKey, () => props.context.form?.configHash], loadOptions, { immediate: true })
 onBeforeUnmount(() => { optionGeneration++ })

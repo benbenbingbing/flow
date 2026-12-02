@@ -19,7 +19,7 @@ import request from '/src/utils/request.js'
 import { useUserStore } from '/src/stores/user.js'
 const state = reactive({ calls: [], duplicate: false, saveFailure: false, definitionFailure: false,
   dicts: [{ id:'dict-1',dictCode:'demo_choice',dictName:'费用类别',status:'0' },
-    { id:'dict-2',dictCode:'retired',dictName:'停用代码表',status:'1' }],
+    { id:'dict-2',dictCode:'retired',dictName:'停用数据字典',status:'1' }],
   items:[{id:'item-1',dictId:'dict-1',dictCode:'demo_choice',parentId:'0',itemCode:'1',itemValue:'1',itemLabel:'交通费',sort:10,status:'0',ext1:'保留扩展'}] })
 const fields = [
   {id:'published',fieldCode:'choice',fieldName:'已发布选择',fieldType:'SELECT',dictType:'demo_choice',isPublished:true},
@@ -32,10 +32,10 @@ request.defaults.adapter = async config => {
   const url = config.url, data = config.data ? JSON.parse(config.data) : null
   state.calls.push({url, method:config.method, data})
   let result=[], code=200, message=''
-  if(url==='/entity/demo') result={id:'demo',entityCode:'demo',entityName:'代码表绑定验收',status:'PUBLISHED',lifecycleMode:'STANDALONE',storageMode:'DYNAMIC',fields}
+  if(url==='/entity/demo') result={id:'demo',entityCode:'demo',entityName:'数据字典绑定验收',status:'PUBLISHED',lifecycleMode:'STANDALONE',storageMode:'DYNAMIC',fields}
   else if(url==='/system/dict/list') result=state.dicts.filter(dict=>dict.status==='0')
   else if(url.startsWith('/system/dict/code/')) {
-    if(state.definitionFailure) {code=500;message='代码表暂时无法读取'}
+    if(state.definitionFailure) {code=500;message='数据字典暂时无法读取'}
     else result=state.dicts.find(dict=>dict.dictCode===decodeURIComponent(url.split('/').pop()))||null
   }
   else if(url.startsWith('/system/dict/item/tree/')) result=state.items.filter(item=>item.dictId===url.split('/').pop())
@@ -94,44 +94,44 @@ try {
   assert.equal(await panel.locator('.picker-trigger').isDisabled(), true)
   assert.equal(await panel.getByRole('button', { name: /新建/ }).count(), 0)
   await panel.getByRole('button', { name: '查看', exact: true }).click()
-  await drawer.getByText('查看代码表', { exact: true }).waitFor()
+  await drawer.getByText('查看数据字典', { exact: true }).waitFor()
   await drawer.getByRole('cell', { name: '交通费', exact: true }).waitFor()
   assert.equal(await drawer.getByRole('button', { name: '编辑', exact: true }).count(), 0)
   await closeDrawer()
 
   await panel.getByRole('button', { name: '维护', exact: true }).click()
-  await drawer.getByText('维护代码表', { exact: true }).waitFor()
+  await drawer.getByText('维护数据字典', { exact: true }).waitFor()
   await drawer.getByRole('button', { name: '编辑', exact: true }).click()
   assert.equal(await dialog.getByLabel('编码', { exact: true }).isDisabled(), true)
   assert.equal(await dialog.getByLabel('存储值', { exact: true }).isDisabled(), true)
   await dialog.getByLabel('名称', { exact: true }).fill('差旅费')
   await dialog.getByText('停用', { exact: true }).click()
   await page.evaluate(() => { dictionaryTest.state.saveFailure = true; dictionaryTest.clearMessages() })
-  await dialog.getByRole('button', { name: '保存代码项', exact: true }).click()
+  await dialog.getByRole('button', { name: '保存字典项', exact: true }).click()
   await page.getByText('保存暂时失败', { exact: true }).waitFor()
   assert.equal(await page.locator('.el-message--error').count(), 1)
   assert.equal(await dialog.getByLabel('名称', { exact: true }).inputValue(), '差旅费')
   await page.evaluate(() => { dictionaryTest.state.saveFailure = false; dictionaryTest.clearMessages() })
-  await dialog.getByRole('button', { name: '保存代码项', exact: true }).click()
+  await dialog.getByRole('button', { name: '保存字典项', exact: true }).click()
   await dialog.waitFor({ state: 'hidden' })
   await drawer.getByRole('cell', { name: '差旅费', exact: true }).waitFor()
   assert.deepEqual(await page.evaluate(() => ({code:dictionaryTest.state.items[0].itemCode,value:dictionaryTest.state.items[0].itemValue,status:dictionaryTest.state.items[0].status,ext:dictionaryTest.state.items[0].ext1})),
     { code: '1', value: '1', status: '1', ext: '保留扩展' })
-  await drawer.getByRole('button', { name: '新增代码项', exact: true }).click()
+  await drawer.getByRole('button', { name: '新增字典项', exact: true }).click()
   await dialog.getByLabel('编码', { exact: true }).fill('2')
   await dialog.getByLabel('名称', { exact: true }).fill('餐费')
-  await dialog.getByRole('button', { name: '保存代码项', exact: true }).click()
+  await dialog.getByRole('button', { name: '保存字典项', exact: true }).click()
   await drawer.getByRole('cell', { name: '餐费', exact: true }).waitFor()
   await closeDrawer()
 
   await selectField('停用绑定')
   assert.equal(await panel.locator('.picker-trigger').isDisabled(), true)
   await panel.getByRole('button', { name: '查看', exact: true }).click()
-  await drawer.getByText('此代码表已停用，当前字段仍保留原绑定。', { exact: true }).waitFor()
+  await drawer.getByText('此数据字典已停用，当前字段仍保留原绑定。', { exact: true }).waitFor()
   await closeDrawer()
   await selectField('缺失绑定')
   await panel.getByRole('button', { name: '查看', exact: true }).click()
-  await drawer.getByText('代码表 missing 不存在，请联系管理员检查绑定', { exact: true }).waitFor()
+  await drawer.getByText('数据字典 missing 不存在，请联系管理员检查绑定', { exact: true }).waitFor()
   await closeDrawer()
 
   await selectField('未发布选择')
@@ -139,7 +139,7 @@ try {
   await panel.locator('.picker-trigger').click()
   await dialog.getByRole('button', { name: '确认选择', exact: true }).click()
   await panel.getByRole('button', { name: '新建其他', exact: true }).click()
-  const codeInput = dialog.getByLabel('代码表编码', { exact: true })
+  const codeInput = dialog.getByLabel('数据字典编码', { exact: true })
   assert.notEqual(await codeInput.inputValue(), 'demo_choice')
   await codeInput.fill('demo_choice')
   await dialog.getByRole('textbox', { name: '第 1 行编码', exact: true }).fill('1')
@@ -157,11 +157,11 @@ try {
   await drawer.getByRole('cell', { name: '差旅费', exact: true }).waitFor()
   assert.equal(await drawer.getByRole('button', { name: '编辑', exact: true }).count(), 0)
   assert.equal(await page.evaluate(() => dictionaryTest.state.calls.some(call => call.url.includes('/entity/demo/') && call.method === 'post')), false,
-    '代码项维护不自动保存或修改实体字段绑定')
+    '字典项维护不自动保存或修改实体字段绑定')
   assert.deepEqual(errors, [])
   await page.evaluate(() => dictionaryTest.clearMessages())
   await page.screenshot({ path: '/tmp/flow-entity-dictionary-acceptance.png', animations: 'disabled' })
-  console.log('实体代码表浏览器验收通过：发布锁定、未发布可调整、查看与维护、停用与缺失绑定、失败保留草稿、独立保存、只读权限和单次错误提示。')
+  console.log('实体数据字典浏览器验收通过：发布锁定、未发布可调整、查看与维护、停用与缺失绑定、失败保留草稿、独立保存、只读权限和单次错误提示。')
 } finally {
   await browser?.close()
   await server?.close()
