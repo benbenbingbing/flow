@@ -30,7 +30,7 @@ class PublishedFormCrossFieldValidatorTest {
         start.setIsHidden(1);
         EntityFormField end = new EntityFormField();
         end.setId("e"); end.setFieldCode("end"); end.setFieldType("INTEGER"); end.setFieldLabel("结束");
-        end.setValidationRules("{\"crossField\":{\"version\":1,\"rules\":[{\"id\":\"range\",\"operator\":\"GE\",\"targetFieldCode\":\"start\",\"message\":\"结束不得早于开始\"}]}}");
+        end.setValidationRules("{\"customValidators\":{\"version\":1,\"rules\":[{\"name\":\"compare_fields\",\"version\":1,\"triggers\":[\"CHANGE\"],\"params\":{\"rules\":[{\"id\":\"range\",\"operator\":\"GE\",\"targetFieldCode\":\"start\",\"message\":\"结束不得早于开始\"}]}}]}}");
         EntityForm form = new EntityForm(); form.setId("form-1"); form.setEntityId("entity-1"); form.setFields(List.of(start, end));
         return form;
     }

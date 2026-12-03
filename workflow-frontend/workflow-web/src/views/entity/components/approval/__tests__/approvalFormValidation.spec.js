@@ -55,8 +55,8 @@ assert.match(
 )
 assert.match(
   preview,
-  /getValidationError:\s*\(\)\s*=>\s*\(missingCustomForm\.value\s*\?\s*missingCustomFormMessage\.value\s*:\s*\x27\x27\)\s*\|\|\s*firstCustomValidationError\.value\s*\|\|\s*firstCrossFieldError\.value\s*\|\|\s*firstUniqueError\.value/,
-  'FormPreview 优先报告缺失扩展，再按自定义、跨字段、唯一性校验顺序暴露具体错误'
+  /getValidationError:\s*\(\)\s*=>\s*\(missingCustomForm\.value\s*\?\s*missingCustomFormMessage\.value\s*:\s*\x27\x27\)\s*\|\|\s*approvalRequiredError\.value\s*\|\|\s*firstCustomValidationError\.value\s*\|\|\s*firstCrossFieldError\.value\s*\|\|\s*firstUniqueError\.value/,
+  'FormPreview 报告缺失扩展和审批项追加的必填错误，并保留原有的错误来源顺序'
 )
 
 console.log('approval form validation contract tests passed')

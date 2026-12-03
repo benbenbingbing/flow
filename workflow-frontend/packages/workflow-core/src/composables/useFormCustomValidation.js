@@ -1,7 +1,8 @@
 import { computed, getCurrentInstance, nextTick, onScopeDispose, provide, ref, watch } from 'vue'
 import { collectCrossFieldRuntimeFields, resolveCrossFieldRuntimeState } from '../shared/form-cross-field-runtime.js'
 import { createCustomValidationController } from '../shared/form-custom-validation-runtime.js'
-import { CUSTOM_VALIDATION_CONTEXT_KEY } from '../shared/form-custom-validation.js'
+import { resolveFormUniqueRuntimeIdentity } from '../shared/form-field-uniqueness.js'
+import { CUSTOM_VALIDATION_CONTEXT_KEY, REMOTE_FIELD_PRECHECK_VALIDATOR } from '../shared/form-custom-validation.js'
 
 /**
  * 将校验控制器接入标准表单、自定义整表单和子表行。复用发布字段投影和权限判断，
@@ -23,7 +24,13 @@ export function useFormCustomValidation(options) {
     const raw = runtime.context
     return {
       entityCode: options.getEntityCode?.() || raw.entityCode || runtime.form.entityCode || '',
-      mode: runtime.mode, form: runtime.form,
+      mode: runtime.mode, form: runtime.form, comparisonManaged: Boolean(options.onComparisonBlur),
+      precheck: options.requestPrecheck && (async (payload, signal) => {
+        const { published, formId, configHash, runtimeContext } = resolveFormUniqueRuntimeIdentity(runtime.form, raw)
+        // 设计预览没有已发布身份时不访问运行时接口。
+        if (!published || options.getDesignPreview?.()) return { valid: true }
+        return options.requestPrecheck(formId, { ...payload, configHash, runtimeContext }, signal)
+      }),
       record: { id: raw.recordId || raw.record?.id || null },
       parent: raw.parent || {}, row: raw.row || {}, pageParams: raw.params || raw.parameters || {}
     }
@@ -35,15 +42,23 @@ export function useFormCustomValidation(options) {
   })
   const runtime = {
     get errors() { return errors.value },
-    checkField: controller.check,
-    onFieldBlur: field => controller.check(field, 'BLUR'),
+    checkField: async (field, trigger = 'BLUR') => {
+      if (trigger !== 'CHANGE') return controller.check(field, trigger)
+      const code = typeof field === 'string' ? field : field?.fieldCode
+      const [result] = await controller.checkChanged([code])
+      return result
+    },
+    onFieldBlur: field => {
+      options.onComparisonBlur?.(field)
+      return controller.check(field, 'BLUR')
+    },
     errorFor: field => errors.value[typeof field === 'string' ? field : field?.fieldCode]?.message || ''
   }
   /** 自定义整表单只发 model 更新时，按实际变化字段触发 CHANGE；等待宿主赋值落地。 */
   async function touchChanged(before, after) {
     const changed = fields.value.filter(field => JSON.stringify(before?.[field.fieldCode]) !== JSON.stringify(after?.[field.fieldCode]))
     await nextTick()
-    await Promise.all(changed.map(field => controller.check(field, 'CHANGE')))
+    await controller.checkChanged(changed.map(field => field.fieldCode))
   }
   if (getCurrentInstance()) provide(CUSTOM_VALIDATION_CONTEXT_KEY, runtime)
   watch([
@@ -57,7 +72,9 @@ export function useFormCustomValidation(options) {
   onScopeDispose(() => controller.dispose())
   return {
     errors, runtime, touchChanged, submissionError,
-    firstError: computed(() => submissionError.value || Object.values(errors.value)[0]?.message || ''),
+    // 提交失败的摘要只显示会阻止保存的本地提示，远程反馈继续留在字段下方。
+    firstError: computed(() => submissionError.value || Object.values(errors.value)
+      .find(error => error.ruleName !== REMOTE_FIELD_PRECHECK_VALIDATOR)?.message || ''),
     async validate() {
       await nextTick()
       submissionError.value = ''

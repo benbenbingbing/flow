@@ -1,5 +1,7 @@
 package com.workflow.process.definition.application;
 
+import com.workflow.process.assignment.domain.AllEnabledUserAssignment;
+
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workflow.process.assignment.application.LegacyMultiInstanceAssignmentParser;
@@ -67,12 +69,12 @@ public class ProcessDefinitionPreflightService {
             "startEvent", "endEvent", "intermediateCatchEvent", "intermediateThrowEvent",
             "task", "userTask", "serviceTask", "sendTask", "receiveTask", "manualTask",
             "businessRuleTask", "scriptTask", "callActivity", "subProcess",
-            "exclusiveGateway", "inclusiveGateway", "parallelGateway", "eventBasedGateway");
+            "exclusiveGateway", "inclusiveGateway", "parallelGateway");
 
     /**
      * Flowable 默认会在当前命令内执行完并沿出线继续的节点。
      *
-     * <p>事件网关、捕获事件、接收任务和普通用户任务都会形成等待态，因此不得放入此集合。
+     * <p>捕获事件、接收任务和普通用户任务都会形成等待态，因此不得放入此集合。
      * 调用活动是否同步返回取决于当前草稿不可见的被调用模型，同样不作为确定的同步节点；
      * 嵌入子流程和可触发服务任务则需要结合节点内容单独判断。</p>
      */
@@ -143,41 +145,47 @@ public class ProcessDefinitionPreflightService {
                 parsed = parse(bpmnXml);
                 validateStructure(config, parsed, issues);
                 validateAssignments(config, parsed, issues);
+            } catch (ProcessBpmnGatewayPolicy.RemovedGatewayException exception) {
+                addIssue(issues, ProcessBpmnGatewayPolicy.RemovedGatewayException.CODE, Severity.BLOCKER,
+                        exception.elementId(), exception.elementType(), safeMessage(exception),
+                        "请在流程设计器删除或替换该网关", config.getId());
             } catch (Exception exception) {
                 addIssue(issues, "BPMN_XML_INVALID", Severity.BLOCKER, null, null,
                         "BPMN XML 无法解析: " + safeMessage(exception),
                         "请修复 XML 结构或重新保存流程图", config.getId());
             }
 
-            try {
-                ProcessNodeCodes.read(bpmnXml);
-            } catch (IllegalArgumentException exception) {
-                addIssue(issues, stableCode(exception, "NODE_CODE_INVALID"), Severity.BLOCKER,
-                        elementIdFrom(exception), null, safeMessage(exception),
-                        "请在节点的基本配置中检查节点编码", config.getId());
-            }
+            if (parsed != null) {
+                try {
+                    ProcessNodeCodes.read(bpmnXml);
+                } catch (IllegalArgumentException exception) {
+                    addIssue(issues, stableCode(exception, "NODE_CODE_INVALID"), Severity.BLOCKER,
+                            elementIdFrom(exception), null, safeMessage(exception),
+                            "请在节点的基本配置中检查节点编码", config.getId());
+                }
 
-            // 可执行扩展白名单与发布净化器必须在预检阶段运行，防止部署时才暴露安全或依赖问题。
-            try {
-                BpmnExecutableContentValidator.validate(bpmnXml);
-                if (emptyAssigneePolicyBpmnValidator != null) {
-                    emptyAssigneePolicyBpmnValidator.validate(bpmnXml);
+                // 可执行扩展白名单与发布净化器必须在预检阶段运行，防止部署时才暴露安全或依赖问题。
+                try {
+                    BpmnExecutableContentValidator.validate(bpmnXml);
+                    if (emptyAssigneePolicyBpmnValidator != null) {
+                        emptyAssigneePolicyBpmnValidator.validate(bpmnXml);
+                    }
+                    if (nodeOperationPolicyBpmnValidator != null) {
+                        nodeOperationPolicyBpmnValidator.validate(bpmnXml);
+                    }
+                    if (cancellationStatusValidator != null) {
+                        cancellationStatusValidator.validate(config);
+                    }
+                    String sanitizedBpmn = bpmnPublishSanitizer.sanitize(
+                            bpmnXml,
+                            config.getProcessKey(),
+                            config.getId());
+                    if (historyReturnPolicy != null) historyReturnPolicy.validate(sanitizedBpmn);
+                } catch (RuntimeException exception) {
+                    addIssue(issues, stableCode(exception, "BPMN_EXECUTABLE_INVALID"),
+                            Severity.BLOCKER, elementIdFrom(exception), null,
+                            safeMessage(exception), "请按问题提示修复对应节点的执行配置", config.getId());
                 }
-                if (nodeOperationPolicyBpmnValidator != null) {
-                    nodeOperationPolicyBpmnValidator.validate(bpmnXml);
-                }
-                if (cancellationStatusValidator != null) {
-                    cancellationStatusValidator.validate(config);
-                }
-                String sanitizedBpmn = bpmnPublishSanitizer.sanitize(
-                        bpmnXml,
-                        config.getProcessKey(),
-                        config.getId());
-                if (historyReturnPolicy != null) historyReturnPolicy.validate(sanitizedBpmn);
-            } catch (RuntimeException exception) {
-                addIssue(issues, stableCode(exception, "BPMN_EXECUTABLE_INVALID"),
-                        Severity.BLOCKER, elementIdFrom(exception), null,
-                        safeMessage(exception), "请按问题提示修复对应节点的执行配置", config.getId());
             }
         }
 
@@ -341,7 +349,7 @@ public class ProcessDefinitionPreflightService {
      *
      * <p>原生 {@code skipExpression} 会在当前引擎命令内立即继续；此类环
      * 没有任务待办或其他等待状态来切断调用链，可导致启动/完成请求无限
-     * 自旋。普通用户任务、接收任务、捕获事件和事件网关会形成等待边界；调用活动
+     * 自旋。普通用户任务、接收任务和捕获事件会形成等待边界；调用活动
      * 是否同步返回无法仅由当前草稿证明，按非确定同步节点处理。嵌入子流程只有在其
      * 内部没有等待节点时才视为同步穿透。</p>
      *
@@ -452,7 +460,7 @@ public class ProcessDefinitionPreflightService {
      *
      * <p>子流程自身不是天然等待态；若内部仅含同步任务、路由节点或始终跳过任务，
      * Flowable 会在同一 agenda 中执行到子流程出口。只要存在普通用户任务、接收任务、
-     * 捕获事件、事件网关、调用活动或等待型服务任务，就保守地把整个子流程视为等待边界，
+     * 捕获事件、调用活动或等待型服务任务，就保守地把整个子流程视为等待边界，
      * 避免阻断含真实人工/外部等待的合法业务回路。</p>
      *
      * @param subProcess 子级流程，供本方法判断是否{@code synchronously}{@code completing}子级流程时使用
@@ -470,7 +478,6 @@ public class ProcessDefinitionPreflightService {
             if (("userTask".equals(type) && !isAlwaysSkipped(descendant))
                     || "receiveTask".equals(type)
                     || "intermediateCatchEvent".equals(type)
-                    || "eventBasedGateway".equals(type)
                     || "callActivity".equals(type)
                     || ("serviceTask".equals(type)
                     && isWaitingServiceTask(descendant))
@@ -758,6 +765,9 @@ public class ProcessDefinitionPreflightService {
         }
         String type = String.valueOf(assignment.getOrDefault("assigneeType", ""))
                 .trim().toLowerCase(Locale.ROOT);
+        if (AllEnabledUserAssignment.SOURCE.equals(type)) {
+            return !multiInstance && "CLAIM".equals(assignment.get("handlingMode"));
+        }
         if (Set.of("interface", "resolver").contains(type)) {
             // 实体用户关系字段、相对组织职务在保存时同样投影为 interface + resolverCode。
             return LegacyMultiInstanceAssignmentParser.effectiveResolver(assignment, multiInstance).configured();
@@ -968,6 +978,7 @@ public class ProcessDefinitionPreflightService {
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
         Document document = factory.newDocumentBuilder()
                 .parse(new InputSource(new StringReader(bpmnXml)));
+        ProcessBpmnGatewayPolicy.validate(document);
 
         Map<String, Element> flowNodes = new LinkedHashMap<>();
         Map<String, String> fingerprints = new TreeMap<>();

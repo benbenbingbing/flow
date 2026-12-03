@@ -300,7 +300,7 @@ active_process_definition_key bigint GENERATED ALWAYS AS ( CASE WHEN COALESCE(`d
 业务关联：
 
 - `entity_id` → [entity_definition](#11-entity_definition-实体定义表).`id`。
-- `ref_entity_id` → [entity_definition](#11-entity_definition-实体定义表).`id`。系统提交人字段通过此关联识别 `sys_user` 为目标实体，再按业务主表 `submitter_id` 中的用户主键读取用户记录。
+- `ref_entity_id` → [entity_definition](#11-entity_definition-实体定义表).`id`。动态实体的系统提交人、创建人和更新人字段引用 `sys_user` 对应的实体定义，可根据业务主表的用户主键读取关联用户。
 
 #### 1.2.4 业务规则
 
@@ -308,11 +308,15 @@ active_process_definition_key bigint GENERATED ALWAYS AS ( CASE WHEN COALESCE(`d
 
 动态实体的系统字段 `submitterId` 为只读用户单选关系，`field_type` 为 `REFERENCE`，`ref_entity_type` 为 `USER`。实体首次发起流程时，在同一事务中写入提交人的用户主键，供首个办理节点解析关系。发起失败时随事务回滚，重新发起沿用记录的首次提交人。`submitterName` 保存首次提交人的姓名快照。
 
+动态实体的 `create_by` 和 `update_by` 同样登记为 `REFERENCE` / `USER`，`editable` 为 `0`。两列继续使用可空的 64 字符文本存储。创建时由服务端写入创建人与初始更新人，编辑时记录可信操作者。系统操作可记录 `system`，界面显示为「系统」。无法按用户主键解析的历史身份保留原值供审计，人员路径不将这些值当作用户名重新匹配。
+
 #### 1.2.5 来源与迁移
 
 结构依据：[V001__business_schema.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V001__business_schema.sql)、[V023__remove_subform_display_mode.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V023__remove_subform_display_mode.sql)、[V024__entity_field_sub_list_reference.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V024__entity_field_sub_list_reference.sql)。
 
 V146 更新有效动态实体的旧系统提交人字段元数据。旧发布快照由流程按用户主键解释，保留原有历史内容和版本指纹。[V146__submitter_system_user_reference.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V146__submitter_system_user_reference.sql)
+
+V150 更新有效动态实体的系统创建人和更新人字段元数据。旧发布快照继续按用户主键解释这两列，已配置的 V149 文本末级步骤可以继续执行。[V150__entity_audit_user_references.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V150__entity_audit_user_references.sql)
 
 实现定位：[EntityFieldMapper.java](../../workflow-server/workflow-entity/src/main/java/com/workflow/entity/definition/infrastructure/persistence/mapper/EntityFieldMapper.java)、[TaskDetailService.java](../../workflow-server/workflow-process/src/main/java/com/workflow/process/task/application/TaskDetailService.java)、[EntityFieldService.java](../../workflow-server/workflow-entity/src/main/java/com/workflow/entity/definition/application/EntityFieldService.java)。
 
@@ -2700,7 +2704,7 @@ V132 新增全局内置目录「实体字段赋值」，`id=flow_action_definiti
 | `implementation_version` | 实现版本 | `int` | 否 | `'1'` | 实现版本。 | 现存 |
 | `contract_version` | 平台契约版本 | `int` | 否 | `'1'` | 平台契约版本。 | 现存 |
 | `supported_usages_document` | 支持的用途集合文档 | `text` | 是 | `NULL`（隐式） | 支持的用途集合文档。 | 现存 |
-| `extra_param_schema_document` | 额外参数结构文档 | `longtext` | 是 | `NULL`（隐式） | 额外参数结构文档。 | 现存 |
+| `extra_param_schema_document` | 额外参数结构文档 | `longtext` | 是 | `NULL`（隐式） | 登记节点配置可用的额外参数结构。`entityUserReferenceField` 的 V2 路径支持 `USER_ID_FIELD` 文本末级。 | 现存 |
 | `dynamic_extra_params` | 是否允许动态extraParams | `tinyint` | 否 | `'0'` | 是否允许动态extraParams。 | 现存 |
 | `enabled` | 是否启用 | `tinyint` | 否 | `'0'` | 是否允许在流程配置中选择。 | 现存 |
 | `revision` | 修订号 | `int` | 否 | `'1'` | 目录修订号。 | 现存 |
@@ -2720,9 +2724,13 @@ V132 新增全局内置目录「实体字段赋值」，`id=flow_action_definiti
 
 目录描述与已注册解析器共同决定是否可用，表中的编码不能作为任意类名或脚本执行。
 
+`entityUserReferenceField` 允许把流程业务实体或关联实体上的已发布 `STRING` 字段设为人员路径最后一级。运行时读记录当前值，按 `sys_user.id` 查询有效用户。整条路径的单、多值由各级关系共同决定。该关联通过配置和用户主键查询实现。
+
 #### 5.14.5 来源与迁移
 
 结构依据：[V001__business_schema.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V001__business_schema.sql)。
+
+V149 更新内置解析器种子及参数契约，将实现版本升级为 3。[V149__entity_user_path_text_field.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V149__entity_user_path_text_field.sql)
 
 实现定位：[PersonResolverDefinitionMapper.java](../../workflow-server/workflow-admin/src/main/java/com/workflow/admin/extension/person/infrastructure/persistence/mapper/PersonResolverDefinitionMapper.java)、[BusinessMigrationPreflight.java](../../workflow-server/workflow-db-migrator/src/main/java/com/workflow/dbmigrator/runner/BusinessMigrationPreflight.java)、[PersonResolverRuntimeService.java](../../workflow-server/workflow-process/src/main/java/com/workflow/process/assignment/application/PersonResolverRuntimeService.java)。
 

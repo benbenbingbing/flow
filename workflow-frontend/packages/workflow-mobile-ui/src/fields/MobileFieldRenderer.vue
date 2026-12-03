@@ -52,7 +52,7 @@ import { formFieldProps } from '@flow/workflow-core/extensions/contracts/form-fi
 import { normalizeFieldDefaultValue, useFormField } from '@flow/workflow-core/vue/useFormField'
 import { usePickerNumericInput } from '@flow/workflow-core/vue/useDataPickerFieldRuntime'
 import { pickerNativeComponent } from '@flow/workflow-core/data-picker'
-import { getFormDataSourceBindings } from '@flow/workflow-core/form-runtime'
+import { auditUserReferenceFallback, getFormDataSourceBindings } from '@flow/workflow-core/form-runtime'
 import { getFieldOptionQueryKey } from '@flow/workflow-core/form-runtime/dataSourceRuntime'
 import { referenceListParameterState } from '@flow/workflow-core/page-parameters'
 import MobileReadonlyField from './MobileReadonlyField.vue'
@@ -192,7 +192,9 @@ function normalizeNumber(value) {
 let selectionGeneration = 0
 watch(() => [props.modelValue, props.field.refEntityId], async () => {
   const version = ++selectionGeneration
-  if (!entityType.value || !props.services.resolveEntitySelection) return
+  // 审计回显由只读字段负责，主控件无需重复查询同一个用户。
+  if (auditUserReferenceFallback(props.field, props.modelValue) !== undefined
+      || !entityType.value || !props.services.resolveEntitySelection) return
   const values = (Array.isArray(props.modelValue) ? props.modelValue : [props.modelValue]).filter(value => value != null && value !== '')
   if (!values.length) { selectedRecords.value = []; return }
   try { const records = await props.services.resolveEntitySelection(props.field, values); if (version === selectionGeneration) selectedRecords.value = Array.isArray(records) ? records : [] }

@@ -6,9 +6,13 @@ export function resolveRuntimeNodeField(node, fields = [], nestedNodes = []) {
   if (!['FIELD', 'SUB_FORM', 'REPEATER'].includes(node.nodeType)) return null
   const nodeProps = node.props || {}
   const componentProps = safeParseConfig(nodeProps.componentProps)
+  // 旧表单把实体字段身份保存在属性中。仅在运行时补齐绑定，让审批选项、PC 和移动端识别同一字段。
+  const legacyEntityBinding = node.nodeType === 'FIELD' && node.bindingType === 'NONE'
+    && !node.bindingRef && !nodeProps.relationCode && nodeProps.fieldId && nodeProps.fieldCode
+  const bindingType = legacyEntityBinding ? 'ENTITY_FIELD' : node.bindingType
   const ref = node.bindingRef || nodeProps.fieldCode || nodeProps.fieldId
-  // 显式无绑定节点不能因为 nodeKey 与实体字段同名而继承其值或校验规则。
-  const displayOnly = node.nodeType === 'FIELD' && node.bindingType === 'NONE'
+  // 纯展示组件没有实体字段 ID，即使编码相同也不能继承字段值或校验规则。
+  const displayOnly = node.nodeType === 'FIELD' && bindingType === 'NONE'
   const linked = ref != null && !displayOnly ? fields.find(field =>
     String(field.id) === String(ref)
       || String(field.fieldId) === String(ref)
@@ -49,7 +53,7 @@ export function resolveRuntimeNodeField(node, fields = [], nestedNodes = []) {
     node,
     // 动态候选绑定属于发布节点；投影后仍以该节点身份加载，不能丢失来源后回退旧选项。
     dataSourceBindings: safeParseConfig(node.dataSourceBindingsDocument || node.dataSourceBindings),
-    bindingType: node.bindingType,
+    bindingType,
     isDisplayOnly: displayOnly,
     placeholder: nodeProps.placeholder ?? linked?.placeholder,
     defaultValue: nodeProps.defaultValue ?? linked?.defaultValue,

@@ -18,6 +18,7 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 
 import static com.workflow.migration.application.ConfigMigrationAssignmentSupport.*;
+import static com.workflow.port.entity.EntityUserPathPort.USER_ID_FIELD;
 
 /** 导入目标的动态人员依赖校验；只验证目录和静态配置，不运行解析器获取人员。 */
 @Component
@@ -88,6 +89,11 @@ class ConfigMigrationAssignmentTargetValidator {
                             "MULTI_REFERENCE".equals(text(field.get("fieldType"))));
                 }
             } else {
+                // 待导入字段可能尚未落库，先按包内元数据核对相对人员的单选约束。
+                if ("relativeOrgPosition".equals(key) && "ENTITY_USER_FIELD".equalsIgnoreCase(text(params.get("subject")))) {
+                    var field = fieldLookup.apply(text(params.get("entityCode")) + "/" + text(params.get("fieldCode")));
+                    if (field.isEmpty() || "MULTI_REFERENCE".equals(text(field.get("fieldType")))) return false;
+                }
                 boolean validated = false;
                 for (PersonResolverConfigurationValidationProvider validator : configurationValidators) {
                     if (key.equals(validator.resolverCode())) {
@@ -109,7 +115,8 @@ class ConfigMigrationAssignmentTargetValidator {
             PersonResolveUsage usage, Function<String, Map<String, Object>> lookup) {
         String current = config.entityCode();
         boolean multiple = false;
-        for (var step : config.path()) {
+        for (int i = 0; i < config.path().size(); i++) {
+            var step = config.path().get(i);
             if (!current.equals(step.sourceEntityCode())) return false;
             boolean parent = "PARENT_RELATION".equals(step.type());
             boolean reverse = parent || "REVERSE_REFERENCE".equals(step.type());
@@ -117,10 +124,20 @@ class ConfigMigrationAssignmentTargetValidator {
             Map<String, Object> value = lookup.apply((relation ? "relation:" : "path:")
                     + (reverse ? step.targetEntityCode() : current) + "/" + step.code());
             if (value.isEmpty()) return false;
+            // 普通文本没有引用目标，按字段类型和末级位置校验；保留上游关系累计的基数。
+            if (USER_ID_FIELD.equals(step.type())) {
+                String fieldType = text(value.get("fieldType"));
+                boolean auditReference = "REFERENCE".equals(fieldType)
+                        && EntityUserPathMetadata.isAuditUserField(step.code(), Boolean.TRUE.equals(value.get("isSystem")));
+                if (i != config.path().size() - 1 || !"sys_user".equals(step.targetEntityCode())
+                        || (!"STRING".equals(fieldType) && !auditReference)) return false;
+                current = step.targetEntityCode();
+                continue;
+            }
             String target = relation ? text(value.get("childEntityCode")) : text(value.get("refEntityCode"));
-            // 发布快照或同包旧版本可能仍将系统提交人记为 STRING，按正式路径编译规则识别。
+            // 旧发布快照仍可能把系统提交人和审计身份记为 STRING，沿用正式路径编译规则。
             if ("REFERENCE_FIELD".equals(step.type())
-                    && EntityUserPathMetadata.isSystemSubmitter(step.code(), Boolean.TRUE.equals(value.get("isSystem")))) {
+                    && EntityUserPathMetadata.isDynamicSystemUserField(step.code(), Boolean.TRUE.equals(value.get("isSystem")))) {
                 target = "sys_user";
             }
             if (!relation && target.isEmpty()) {

@@ -1,5 +1,7 @@
 package com.workflow.process.assignment.application;
 
+import com.workflow.process.assignment.domain.AllEnabledUserAssignment;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workflow.contracts.process.assignment.model.PersonPrincipal;
 import com.workflow.contracts.process.assignment.model.PersonPrincipalType;
@@ -189,7 +191,8 @@ public class EmptyAssigneePolicyBpmnValidator {
             return;
         }
         String type = text(config.get("assigneeType"));
-        if (SetLike.dynamic(type)) {
+        // 全员范围在任务访问时实时判断，不在发布时生成固定候选名单。
+        if (SetLike.dynamic(type) || AllEnabledUserAssignment.SOURCE.equalsIgnoreCase(type)) {
             return;
         }
         List<PersonPrincipal> principals = new ArrayList<>();

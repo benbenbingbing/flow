@@ -76,6 +76,9 @@ public class ProcessFormRuntimeDTO {
          * 选择该审批操作时是否要求填写可见备注，用于办理表单标记必填并校验提交。
          */
         private Boolean remarkRequired;
+
+        /** 选择此审批项时由办理页面追加必填校验的表单字段编码。 */
+        private List<String> requiredFieldCodes = List.of();
     }
 
     /**

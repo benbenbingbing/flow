@@ -200,6 +200,32 @@ class ProcessBpmnSynchronousExecutionNormalizerTest {
                 "BPMN_SYNC_NORMALIZATION_INVALID:"));
     }
 
+    @Test
+    void rejectsRemovedGatewaysWithoutAsyncAttributes() {
+        String xml = """
+                <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL">
+                  <process id="flow"><subProcess id="sub"><complexGateway id="join"/></subProcess></process>
+                </definitions>
+                """;
+
+        var exception = assertThrows(ProcessBpmnGatewayPolicy.RemovedGatewayException.class,
+                () -> ProcessBpmnSynchronousExecutionNormalizer.normalize(xml));
+        assertEquals("join", exception.elementId());
+    }
+
+    @Test
+    void keepsSameNamedExtensionElements() {
+        String xml = """
+                <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:ext="urn:workflow:test">
+                  <bpmn:process id="flow">
+                    <bpmn:extensionElements><ext:eventBasedGateway /></bpmn:extensionElements>
+                  </bpmn:process>
+                </bpmn:definitions>
+                """;
+
+        assertEquals(xml, ProcessBpmnSynchronousExecutionNormalizer.normalize(xml));
+    }
+
     private static Document parse(String xml) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);

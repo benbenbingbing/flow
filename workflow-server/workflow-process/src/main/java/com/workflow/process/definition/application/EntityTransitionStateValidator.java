@@ -61,7 +61,7 @@ public final class EntityTransitionStateValidator {
         for (var entry : outgoing.entrySet()) {
             Element split = nodes.get(entry.getKey());
             if (entry.getValue().size() < 2 || split == null
-                    || Set.of("exclusiveGateway", "eventBasedGateway").contains(split.getLocalName())) continue;
+                    || "exclusiveGateway".equals(split.getLocalName())) continue;
             // 连到所有分支共同可达的同步网关后，状态写入已回到顺序区域。
             // 不能遇到任意 join 就停，否则嵌套并行中会漏检外层竞争。
             Set<String> common = null;

@@ -139,6 +139,23 @@ export function isSystemField(fieldOrCode) {
   return SYSTEM_FIELDS.has(fieldCode)
 }
 
+function isAuditUserReference(field) {
+  return field?.isSystem !== false && String(field?.refEntityType).toUpperCase() === 'USER'
+    && ['create_by', 'update_by'].includes(getFieldKey(field))
+}
+
+/** 审计列保留原始身份；用户目录缺少对应记录时仍可显示系统标记或历史值。 */
+export function auditUserReferenceFallback(field, value) {
+  if (!isAuditUserReference(field) || value == null || value === '') return undefined
+  return value === 'system' ? '系统' : String(value)
+}
+
+/** 历史表单沿用发布时的布局和组件。审计回显使用当前实体目录的目标和写保护。 */
+export function auditUserReferenceProps(metadata) {
+  if (!isAuditUserReference(metadata) || metadata.isSystem !== true) return {}
+  return { refEntityType: 'USER', refEntityId: metadata.refEntityId, isReadonly: 1 }
+}
+
 export function getFieldModelPath(fieldOrCode) {
   const fieldCode = typeof fieldOrCode === 'string' ? fieldOrCode : getFieldKey(fieldOrCode)
   return isSystemField(fieldCode) ? fieldCode : `data.${fieldCode}`

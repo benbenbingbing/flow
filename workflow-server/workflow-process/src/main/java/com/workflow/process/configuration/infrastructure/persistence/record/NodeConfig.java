@@ -125,8 +125,6 @@ public class NodeConfig {
         PARALLEL_GATEWAY,
         /** 包容网关 */
         INCLUSIVE_GATEWAY,
-        /** 事件网关 */
-        EVENT_BASED_GATEWAY,
         /** 调用活动（子流程） */
         CALL_ACTIVITY,
         /** 子流程 */

@@ -3,7 +3,7 @@
     <VanNavBar title="审批操作" :left-text="submitting ? '' : '取消'" @click-left="!submitting && $emit('update:show', false)" />
     <div class="approval-content">
       <VanField v-if="config.enabled !== false" label="审批结果" label-align="top"><template #input><VanRadioGroup :model-value="action" direction="horizontal" :disabled="submitting" @update:model-value="$emit('update:action', $event)"><VanRadio v-for="option in config.options || []" :key="option.value" :name="option.value">{{ option.label }}</VanRadio></VanRadioGroup></template></VanField>
-      <VanField v-if="selectedOption?.showComment !== false" :model-value="comment" :label="config.commentLabel || '审批意见'" type="textarea" rows="3" autosize maxlength="2000" show-word-limit :disabled="submitting" placeholder="请输入审批意见" label-align="top" @update:model-value="$emit('update:comment', $event)" />
+      <VanField v-if="selectedOption?.showComment !== false" :model-value="comment" :label="commentLabel" type="textarea" rows="3" autosize maxlength="2000" show-word-limit :disabled="submitting" :placeholder="`请输入${commentLabel}`" :required="remarkRequired" :error-message="remarkError" label-align="top" @update:model-value="$emit('update:comment', $event)" />
       <!-- 查询期间不插入加载占位，保留已返回的预览；新响应到达后更新，避免空结果使弹层高度闪动。 -->
       <p v-if="preview.message" class="preview-message" :class="{ blocked: preview.status === 'BLOCKED' }">{{ preview.message }}</p>
       <section v-for="node in visibleNodes" :key="node.nodeId" class="next-node">
@@ -20,11 +20,18 @@
 import { computed, ref, watch } from 'vue'
 import { Popup as VanPopup, NavBar as VanNavBar, Field as VanField, Radio as VanRadio, RadioGroup as VanRadioGroup, Cell as VanCell, Button as VanButton } from 'vant'
 import { normalizeNextApproverUser, reconcileNextApproverDraftState, buildChangedNextApproverSelections, validateNextApproverDraft, reorderNextApproverValues, createNextApproverPreviewRequestSignature } from '@flow/workflow-core/next-approver'
+import { isApprovalCommentRequired } from '@flow/workflow-core/workflow-task-actions'
 import MobileUserPicker from '../pickers/MobileUserPicker.vue'
 const props = defineProps({ show: Boolean, config: { type: Object, required: true }, action: String, comment: String, preview: { type: Object, required: true }, loading: Boolean, submitting: Boolean, taskId: String, formData: Object, loadOptions: { type: Function, required: true } })
 const emit = defineEmits(['update:show', 'update:action', 'update:comment', 'submit'])
 const drafts = ref({}), touched = ref([]), labels = ref({}), pickerOpen = ref(false), selectedNode = ref(null), error = ref('')
 const selectedOption = computed(() => props.config.options?.find(option => option.value === props.action))
+const commentLabel = computed(() => props.config.commentLabel || '审批意见')
+const remarkRequired = computed(() => isApprovalCommentRequired(props.config, selectedOption.value))
+const remarkValidated = ref(false)
+const remarkError = computed(() => remarkValidated.value && remarkRequired.value && !props.comment?.trim()
+  ? `请填写${commentLabel.value}` : '')
+watch(() => [props.show, props.action], () => { remarkValidated.value = false })
 const visibleNodes = computed(() => (props.preview.nextNodes || []).filter(node => node.visible))
 const pickerIdentity = computed(() => `${props.preview.scopeKey}:${selectedNode.value?.nodeId}:${createNextApproverPreviewRequestSignature({ taskId: props.taskId, action: props.action, actionLabel: selectedOption.value?.label, formData: props.formData })}`)
 const selectedUsers = computed(() => (drafts.value[selectedNode.value?.nodeId] || []).map(userKey => ({ userKey, displayName: userLabel(selectedNode.value, userKey) })))
@@ -45,7 +52,14 @@ async function loadCandidates(query) {
 }
 function selectUsers(users) { if (!selectedNode.value) return; const id = selectedNode.value.nodeId; drafts.value[id] = users.map(user => user.userKey); touched.value = [...new Set([...touched.value, id])]; users.forEach(user => { labels.value[user.userKey] = user.displayName }) }
 function move(node, from, to) { drafts.value[node.nodeId] = reorderNextApproverValues(drafts.value[node.nodeId], from, to); touched.value = [...new Set([...touched.value, node.nodeId])] }
-function validate() { const result = validateNextApproverDraft(props.preview, drafts.value); error.value = result.message; return result }
+/** 提交前先提示缺少的审批意见，再校验下一节点办理人。 */
+function validate() {
+  remarkValidated.value = true
+  if (remarkError.value) return { valid: false, message: remarkError.value }
+  const result = validateNextApproverDraft(props.preview, drafts.value)
+  error.value = result.message
+  return result
+}
 defineExpose({ validate, getChangedSelections: () => buildChangedNextApproverSelections(props.preview, drafts.value) })
 </script>
 <style scoped>

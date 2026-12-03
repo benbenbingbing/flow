@@ -472,12 +472,10 @@ assert.deepEqual(
 
 assert.equal(getNodeTypeText('bpmn:UserTask'), '用户任务')
 assert.equal(getNodeTypeDescription('bpmn:ServiceTask').title, '服务任务')
-assert.equal(getNodeTypeText('bpmn:EventBasedGateway'), '事件网关')
 for (const gatewayType of [
   'bpmn:ExclusiveGateway',
   'bpmn:ParallelGateway',
-  'bpmn:InclusiveGateway',
-  'bpmn:EventBasedGateway'
+  'bpmn:InclusiveGateway'
 ]) {
   assert.notEqual(getNodeTypeDescription(gatewayType).title, '未知节点')
 }

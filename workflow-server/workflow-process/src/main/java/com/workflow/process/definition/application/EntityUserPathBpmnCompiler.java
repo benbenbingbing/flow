@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.workflow.port.entity.EntityUserPathPort;
 import com.workflow.process.assignment.domain.EntityUserReferenceFieldConfig;
+import com.workflow.process.task.application.nextapproval.NextApproverSelectionNormalizer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.w3c.dom.Document;
@@ -48,9 +49,15 @@ public class EntityUserPathBpmnCompiler {
         String collection = node.path("collectionResolverCode").asText(node.path("collectionInterface").asText());
         changed |= compileParams(object, collection, "collectionExtraParams");
         JsonNode selection = node.path("nextApproverSelection");
-        if (selection.path("visible").asBoolean() && "RESOLVER".equals(selection.path("source").path("type").asText())
-                && selection.path("source") instanceof ObjectNode source) {
-            changed |= compileParams(source, source.path("resolverCode").asText(), "extraParams");
+        if (selection.path("source") instanceof ObjectNode source
+                && "RESOLVER".equals(source.path("type").asText())) {
+            // 只读预览由基础办理人配置提供，旧候选路径无需重编译或校验。
+            @SuppressWarnings("unchecked")
+            Map<String, Object> config = json.convertValue(selection, Map.class);
+            var policy = NextApproverSelectionNormalizer.normalize(config);
+            if (policy.visible() && policy.editable()) {
+                changed |= compileParams(source, source.path("resolverCode").asText(), "extraParams");
+            }
         }
         return changed;
     }

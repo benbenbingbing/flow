@@ -46,6 +46,13 @@ export const CONFIG_FIELD_HELP = Object.freeze({
     '含义：把当前行的多个字段组合成一段展示文字。使用方法：以 ${字段编码} 引用字段，例如 ${code}-${name}；code 为 A001、name 为合同审批时显示 A001-合同审批，其他文字原样保留，字段为空时使用单元格“空值文本”。适用场景：编号与名称、姓名与部门等组合展示。组合只读取当前行，不执行脚本、不查询其他记录，也不写回原始字段；在分页后生成，因此不支持作为查询条件或排序字段。',
   'entityForm.interfaceExtension':
     '自定义数据源需实现 UiDataSourceProvider 接口，加 @Component 注册为 Spring Bean；getCode() 提供唯一编码，getDisplayName() 提供名称，execute(...) 执行业务逻辑。部署后在“定制开发 → 扩展管理 → 接口”选择“已注册 Provider”创建并启用接口，业务上下文设为 FORM，作用范围选“全部实体”或包含当前表单所属实体，再在此绑定。',
+  'entityForm.fieldPrecheckProvider': [
+    '在业务模块中实现 FormFieldPrecheckProvider 接口，并用 @Component 注册为 Spring Bean。接口位于 com.workflow.contracts.entity.form.spi 包。',
+    '用 getCode() 和 getDisplayName() 声明编码和名称，版本默认为 1。在 validate(Input input) 中读取 input.value() 并执行只读校验。通过时返回 new Result(true, "")，失败时返回 new Result(false, "提示原因")。',
+    '部署实现后，在下拉框中选择对应的接口和版本。'
+  ].join('\n'),
+  'entityForm.fieldPrecheckRelatedFields':
+    '选填。所选字段的当前值（含未保存的修改）会随当前字段一起送检，后端通过 input.formData() 按字段编码读取。勾选「值变化」后，修改关联字段也会触发当前字段的预检。',
   'entityList.renderComponent':
     '含义：决定已取得的列值如何展示，不负责取值，也不修改原始字段。使用方法：保留自动匹配使用平台默认显示；也可指定文本、状态标签、日期或已注册的渲染组件，再填写其显示参数。只列出当前实体可用的扩展，未设置适用范围的扩展对全部实体可见。适用场景：状态显示为彩色标签、日期格式化或定制单元格样式。开启脱敏后统一以脱敏文本展示；无论使用哪种取值方式，显示设置都在取得列值后生效。',
   'uiConfig.releaseMode':

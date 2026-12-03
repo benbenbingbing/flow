@@ -95,6 +95,31 @@ public class NextApproverOverrideService {
             String submittedScopeKey,
             List<NextApproverSelectionRequest> selections,
             boolean previewWasDeferred) {
+        validateAndStage(task, action, actionLabel, comment, submittedScopeKey, selections, previewWasDeferred, null);
+    }
+
+    /**
+     * 在办理事务内按当前路由和候选范围校验人工改选，通过后暂存给下一节点。
+     *
+     * @param task 当前办理的活动任务
+     * @param action 办理动作编码，用于重新计算路由
+     * @param actionLabel 办理动作名称
+     * @param comment 本次办理意见，可能影响路由
+     * @param submittedScopeKey 预览返回的作用域键，用于拒绝过期选择
+     * @param selections 各命中节点的人工改选结果
+     * @param previewWasDeferred 原预览是否因权威数据尚未生成而延期
+     * @param operatorKey 办理入口已授权的操作人账号，供相对组织规则使用
+     * @throws BusinessConflictException 路由、默认人员或人工选择不满足当前策略时抛出
+     */
+    public void validateAndStage(
+            Task task,
+            String action,
+            String actionLabel,
+            String comment,
+            String submittedScopeKey,
+            List<NextApproverSelectionRequest> selections,
+            boolean previewWasDeferred,
+            String operatorKey) {
         List<NextApproverSelectionRequest> requestedSelections =
                 selections == null ? List.of() : selections;
         NextApprovalPreviewRequest request =
@@ -199,6 +224,7 @@ public class NextApproverOverrideService {
                     && (!policy.editable()
                     || !selectionsByNode.containsKey(
                     target.userTask().getId()))) {
+                if (NextApproverCandidateService.canDeferRelativePositionDefaults(target)) continue;
                 if (previewWasDeferred && policy.editable()) {
                     throw deferredDefaultRequired(
                             target,
@@ -258,10 +284,10 @@ public class NextApproverOverrideService {
             }
             Map<String, String> allowed = new LinkedHashMap<>();
             try {
-                for (SysUser user : candidateService.resolveAllowed(
-                        resolution,
-                        target,
-                        PersonResolveUsage.CANDIDATE)) {
+                List<SysUser> candidates = StringUtils.hasText(operatorKey)
+                        ? candidateService.resolveAllowed(resolution, target, PersonResolveUsage.CANDIDATE, operatorKey)
+                        : candidateService.resolveAllowed(resolution, target, PersonResolveUsage.CANDIDATE);
+                for (SysUser user : candidates) {
                     allowed.put(user.getUsername(), user.getUsername());
                     allowed.put(user.getId(), user.getUsername());
                 }
@@ -437,6 +463,7 @@ public class NextApproverOverrideService {
                                 + safeMessage(exception));
             }
             if (defaults.isEmpty()) {
+                if (NextApproverCandidateService.canDeferRelativePositionDefaults(target)) continue;
                 if (policy.editable()) {
                     return true;
                 }

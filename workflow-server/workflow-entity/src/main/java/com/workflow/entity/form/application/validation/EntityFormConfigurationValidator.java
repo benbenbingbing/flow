@@ -76,6 +76,8 @@ public class EntityFormConfigurationValidator {
     private final FormUniqueRulePolicy uniqueRulePolicy;
     private UiMutableInterfaceReferenceNormalizer interfaceReferenceNormalizer;
     @Autowired
+    private com.workflow.entity.form.application.FormFieldPrecheckRegistry fieldPrechecks;
+    @Autowired
     private com.workflow.entity.form.application.FormContextRules contextRules;
 
     /**
@@ -180,7 +182,14 @@ public class EntityFormConfigurationValidator {
         for (EntityFormField field : form.getFields() == null ? List.<EntityFormField>of() : form.getFields()) {
             Map<String, Object> validation = structuredConfigValidator.parseObject(field.getValidationRules(), "字段校验规则");
             try {
-                FormCrossFieldRulePolicy.validateReferences(validation.get("crossField"), field.getFieldCode(), fieldTypes);
+                FormCrossFieldRulePolicy.validateReferences(FormCustomValidatorRulePolicy.comparison(validation), field.getFieldCode(), fieldTypes);
+                var precheck = FormCustomValidatorRulePolicy.binding(validation, FormCustomValidatorRulePolicy.REMOTE_PRECHECK);
+                if (!precheck.isEmpty()) {
+                    if (!fieldTypes.containsKey(field.getFieldCode())) {
+                        throw new IllegalArgumentException("远程预检必须绑定到当前表单的实体字段");
+                    }
+                    fieldPrechecks.validate(precheck, field.getFieldCode(), fieldTypes.keySet());
+                }
             } catch (IllegalArgumentException exception) {
                 throw new IllegalArgumentException(fieldLabel(field) + exception.getMessage(), exception);
             }
@@ -417,7 +426,7 @@ public class EntityFormConfigurationValidator {
         field.setValidationRules(blankToNull(field.getValidationRules()));
         field.setExtensionConfig(blankToNull(field.getExtensionConfig()));
         validateValidationRules(validation);
-        FormCrossFieldRulePolicy.parse(validation.get("crossField"), field.getFieldType());
+        FormCrossFieldRulePolicy.parse(FormCustomValidatorRulePolicy.comparison(validation), field.getFieldType());
         validateModeAccess(extension);
         if (field.getGridSpan() != null && (field.getGridSpan() < 1 || field.getGridSpan() > 24)) {
             throw new IllegalArgumentException("字段栅格宽度必须在 1 到 24 之间");

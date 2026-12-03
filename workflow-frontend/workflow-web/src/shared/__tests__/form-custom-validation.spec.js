@@ -209,3 +209,39 @@ test('BLUR is never implicitly converted to CHANGE for custom or selection contr
     assert.equal((await execute(1200, 'SUBMIT', f)).valid, false, componentType)
   }
 })
+
+test('remote precheck passes only selected unsaved values and never runs on submit', async () => {
+  const f = field([binding('remote_field_precheck', {
+    providerCode: 'eligibility', providerVersion: 1, fieldCodes: ['customer', 'currency', 'missing']
+  }, ['CHANGE'])])
+  let record = { amount: 1, customer: null, currency: 'CNY', other: '不应发送' }
+  const requests = []
+  const controller = createCustomValidationController({
+    getFields: () => [f, { fieldCode: 'currency' }], getRecord: () => record,
+    getState: () => ({ visible: true, editable: true }),
+    getContext: () => ({
+      entityCode: 'expense',
+      precheck: (payload, signal) => new Promise(resolve => requests.push({ payload, signal, resolve }))
+    })
+  })
+  try {
+    const original = controller.checkChanged(['currency'])
+    assert.deepEqual(requests[0].payload, {
+      fieldCode: 'amount', trigger: 'CHANGE', value: 1, formData: { customer: null, currency: 'CNY' }
+    })
+    record = { ...record, currency: 'EUR' }
+    const changed = controller.checkChanged(['currency'])
+    requests[1].resolve({ valid: false, message: '当前组合不可用' })
+    await changed
+    assert.equal(requests[0].signal.aborted, true)
+    requests[0].resolve({ valid: true })
+    await original
+    assert.equal(controller.getErrors().amount.message, '当前组合不可用')
+    const submitted = await controller.validate()
+    assert.equal(submitted.valid, true)
+    assert.deepEqual(submitted.errors, [])
+    assert.equal(requests.length, 2)
+  } finally {
+    controller.dispose()
+  }
+})

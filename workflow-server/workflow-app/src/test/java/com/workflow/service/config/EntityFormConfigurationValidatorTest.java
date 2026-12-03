@@ -350,8 +350,7 @@ class EntityFormConfigurationValidatorTest {
         form.setEntityId("entity-1"); form.setFormName("范围表单"); form.setFormKey("rangeForm");
         EntityFormField start = field(); start.setFieldCode("start"); start.setFieldType("INTEGER"); start.setComponentType("number");
         EntityFormField end = field(); end.setFieldCode("end"); end.setFieldType("INTEGER"); end.setComponentType("number");
-        end.setValidationRules(writeJson(Map.of("crossField", Map.of("version", 1, "rules", List.of(
-                Map.of("id", "range", "operator", "GE", "targetFieldCode", "start"))))));
+        end.setValidationRules(writeJson(comparison("start")));
         form.setFields(List.of(start, end));
         EntityField actualStart = entityField("s", "start", EntityField.FieldType.INTEGER);
         EntityField actualEnd = entityField("e", "end", EntityField.FieldType.INTEGER);
@@ -375,8 +374,7 @@ class EntityFormConfigurationValidatorTest {
             node.setPropsDocument(writeJson(Map.of("fieldId", "entity-" + code, "fieldCode", code,
                     "fieldType", "DATETIME", "componentType", "datetime", "label", code)));
             if ("processEndTime".equals(code)) {
-                node.setRulesDocument(writeJson(Map.of("validation", Map.of("crossField", Map.of(
-                        "version", 1, "rules", List.of(Map.of("id", "range", "operator", "GE", "targetFieldCode", "processStartTime")))))));
+                node.setRulesDocument(writeJson(Map.of("validation", comparison("processStartTime"))));
             }
             return node;
         }).toList();
@@ -432,5 +430,10 @@ class EntityFormConfigurationValidatorTest {
         field.setComponentType("input");
         field.setGridSpan(24);
         return field;
+    }
+    private static Map<String, Object> comparison(String target) {
+        return Map.of("customValidators", Map.of("version", 1, "rules", List.of(Map.of(
+                "name", "compare_fields", "version", 1, "triggers", List.of("CHANGE"), "params", Map.of("rules", List.of(
+                Map.of("id", "range", "operator", "GE", "targetFieldCode", target)))))));
     }
 }

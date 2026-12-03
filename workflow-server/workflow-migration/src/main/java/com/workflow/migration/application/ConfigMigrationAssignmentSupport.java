@@ -226,6 +226,14 @@ final class ConfigMigrationAssignmentSupport {
                         if ("ORGANIZATION".equals(scopeType)) scopeType = "DEPT";
                         if (Set.of("USER", "GROUP", "ROLE", "DEPT").contains(scopeType)) {
                             field(rule, "values", scopeType, selectionContext, mapper);
+                        } else if ("RELATIVE_ORGANIZATION".equals(scopeType) && Boolean.TRUE.equals(selected.get("editable"))) {
+                            // 查找基准随流程运行时确定，只迁移显式配置的身份和业务层级编码。
+                            if ("FIXED_USER".equals(rule.get("subject"))) {
+                                field(rule, "values", "USER", selectionContext, mapper);
+                            }
+                            if ("BUSINESS_LEVEL".equals(rule.get("lookup"))) {
+                                field(rule, "businessLevelCode", "ORG_BUSINESS_LEVEL", selectionContext, mapper);
+                            }
                         }
                         rules.add(rule);
                     }
@@ -279,19 +287,13 @@ final class ConfigMigrationAssignmentSupport {
             if ("2".equals(text(params.get("schemaVersion")))) {
                 rewriteUserPath(params, context, mapper);
             } else {
-                String entity = text(params.get("entityCode"));
-                String field = text(params.get("fieldCode"));
-                String original = entity + "/" + field;
-                String coordinate = mapper.map("ENTITY_USER_FIELD", original, context);
-                String[] parts = coordinate.split("/", 2);
-                if (parts.length == 2) {
-                    // 显式字段映射已给出完整目标坐标，不能再把目标实体当作来源重复映射。
-                    params.put("entityCode", coordinate.equals(original) ? mapper.map("ENTITY", parts[0], context) : parts[0]);
-                    params.put("fieldCode", parts[1]);
-                }
+                rewriteUserField(params, context, mapper);
             }
         } else if ("relativeOrgPosition".equals(code)) {
             field(params, "positionCode", "POSITION", context, mapper);
+            if ("ENTITY_USER_FIELD".equalsIgnoreCase(text(params.get("subject")))) {
+                rewriteUserField(params, context, mapper);
+            }
             Map<String, Object> hierarchy = object(params.get("hierarchy"));
             if ("BUSINESS_LEVEL".equals(hierarchy.get("mode"))) {
                 field(hierarchy, "businessLevelCode", "ORG_BUSINESS_LEVEL", context, mapper);
@@ -310,6 +312,18 @@ final class ConfigMigrationAssignmentSupport {
             String mapped = mapper.map("PERSON_RESOLVER", code, resolverContext);
             config.put("resolverCode", mapped);
             if (config.containsKey("interfaceName")) config.put("interfaceName", mapped);
+        }
+    }
+
+    /** 实体字段可随包进行实体与字段编码映射；同一 BPMN 内的前序节点 ID 随流程图保留。 */
+    private static void rewriteUserField(Map<String, Object> params, Map<String, Object> context, ReferenceMapper mapper) {
+        String original = text(params.get("entityCode")) + "/" + text(params.get("fieldCode"));
+        String coordinate = mapper.map("ENTITY_USER_FIELD", original, context);
+        String[] parts = coordinate.split("/", 2);
+        if (parts.length == 2) {
+            // 显式字段映射已给出完整目标坐标，不能再把目标实体当作来源重复映射。
+            params.put("entityCode", coordinate.equals(original) ? mapper.map("ENTITY", parts[0], context) : parts[0]);
+            params.put("fieldCode", parts[1]);
         }
     }
 

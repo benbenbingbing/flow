@@ -13,6 +13,7 @@ import java.util.Map;
  * @param processInstanceId       ACTIVE_TASK 的流程实例 ID
  * @param entityCode              ACTIVE_TASK 的业务实体编码
  * @param recordId                ACTIVE_TASK 的业务记录 ID
+ * @param readonly               由流程入口确认当前绑定是否禁止编辑
  * @param formValues              服务端按实际入口提供的流程值，独立于客户端的业务定位信息
  */
 public record UiRuntimeResolutionContext(
@@ -23,7 +24,8 @@ public record UiRuntimeResolutionContext(
         String processInstanceId,
         String entityCode,
         String recordId,
-        Map<String, String> formValues) {
+        Map<String, String> formValues,
+        boolean readonly) {
 
     public UiRuntimeResolutionContext {
         formValues = formValues == null ? Map.of() : Map.copyOf(formValues);
@@ -34,10 +36,21 @@ public record UiRuntimeResolutionContext(
         this(purpose, processVersionHistoryId, nodeId, taskId, processInstanceId, entityCode, recordId, Map.of());
     }
 
+    public UiRuntimeResolutionContext(UiRuntimePurpose purpose, String processVersionHistoryId, String nodeId,
+            String taskId, String processInstanceId, String entityCode, String recordId, Map<String, String> formValues) {
+        this(purpose, processVersionHistoryId, nodeId, taskId, processInstanceId, entityCode, recordId, formValues, false);
+    }
+
+    /** 将任务节点的只读设置带到后续填写阶段接口，作为服务端授权依据。 */
+    public UiRuntimeResolutionContext withReadonly(boolean value) {
+        return new UiRuntimeResolutionContext(purpose, processVersionHistoryId, nodeId, taskId, processInstanceId,
+                entityCode, recordId, formValues, value);
+    }
+
     /** 由流程入口附加可信取值，不改变已有授权坐标。 */
     public UiRuntimeResolutionContext withFormValues(Map<String, String> values) {
         return new UiRuntimeResolutionContext(purpose, processVersionHistoryId, nodeId, taskId, processInstanceId,
-                entityCode, recordId, values);
+                entityCode, recordId, values, readonly);
     }
 
     /**

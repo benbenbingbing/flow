@@ -1,5 +1,10 @@
 import { resolveAllowedAddSignTypes } from './workflow-operation-guards.js'
 
+/** 审批意见是办理面板的输入，只有当前审批项显示并要求填写时才校验。 */
+export function isApprovalCommentRequired(config, option) {
+  return config.enabled !== false && option?.showComment !== false && option?.remarkRequired === true
+}
+
 /**
  * 认领是候选任务的可选操作，不再决定能否进入审批。
  * 优先使用新版 canClaim；仅在字段缺失时兼容旧服务端，显式 false 不得被旧字段放开。

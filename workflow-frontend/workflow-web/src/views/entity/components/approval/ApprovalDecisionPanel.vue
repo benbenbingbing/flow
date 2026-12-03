@@ -36,6 +36,7 @@
             <el-form-item label="审批操作" required>
               <el-radio-group
                 :model-value="action"
+                :disabled="submitting"
                 @update:model-value="emit('update:action', $event)"
               >
                 <el-radio-button
@@ -55,6 +56,7 @@
               <el-input
                 :model-value="comment"
                 type="textarea"
+                :disabled="submitting"
                 :rows="3"
                 :placeholder="`请输入${approvalConfig.commentLabel || '审批备注'}`"
                 @update:model-value="emit('update:comment', $event)"
@@ -82,6 +84,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { ArrowDown, ArrowUp } from '@element-plus/icons-vue'
+import { isApprovalCommentRequired } from '@flow/workflow-core/workflow-task-actions'
 import NextApproverSection from '@/components/NextApproverSection.vue'
 
 const props = defineProps({
@@ -105,6 +108,7 @@ const props = defineProps({
     type: Boolean,
     default: false
   },
+  submitting: Boolean,
   taskId: {
     type: String,
     default: ''
@@ -132,9 +136,7 @@ const nextApproverSectionRef = ref()
 const selectedOption = computed(() =>
   props.approvalConfig.options?.find(option => option.value === props.action)
 )
-const remarkRequired = computed(() => props.approvalConfig.enabled !== false
-  && selectedOption.value?.showComment !== false
-  && selectedOption.value?.remarkRequired === true)
+const remarkRequired = computed(() => isApprovalCommentRequired(props.approvalConfig, selectedOption.value))
 
 function validate() {
   const result = remarkRequired.value && !props.comment?.trim()

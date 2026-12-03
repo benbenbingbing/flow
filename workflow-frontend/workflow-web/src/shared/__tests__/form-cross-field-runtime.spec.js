@@ -2,9 +2,13 @@ import assert from 'node:assert/strict'
 import { collectCrossFieldRuntimeFields, createCrossFieldController, resolveCrossFieldRuntimeState } from '@flow/workflow-core/form-cross-field-runtime'
 import { normalizeFormFieldValidation } from '@flow/workflow-core/form-node-property-schema'
 
+const comparison = (rules, triggers = ['CHANGE']) => ({
+  customValidators: { version: 1, rules: [{ name: 'compare_fields', version: 1, triggers, params: { rules } }] }
+})
+
 const config = { version: 1, rules: [{ id: 'range', operator: 'GE', targetFieldCode: 'start', message: '结束不得早于开始' }] }
 const start = { id: 's', fieldCode: 'start', fieldType: 'INTEGER', isHidden: 1 }
-const end = { id: 'e', fieldCode: 'end', fieldType: 'INTEGER', validationRules: { crossField: config } }
+const end = { id: 'e', fieldCode: 'end', fieldType: 'INTEGER', validationRules: comparison(config.rules) }
 let fields = [start, end]
 let record = { start: 10, end: 5 }
 let mode = 'edit'
@@ -45,9 +49,9 @@ assert.equal(controller.refresh().valid, false, '未改变值时保留服务端�
 record.end = 21
 assert.equal(controller.refresh().valid, true, '程序或用户修正后清除过期服务端错误')
 controller.applyServerErrors([serverError])
-fields[1].validationRules = { crossField: { version: 1, rules: [] } }
+fields[1].validationRules = comparison([])
 assert.equal(controller.refresh().valid, true, '删除规则后不残留错误')
-fields[1].validationRules = { crossField: config }
+fields[1].validationRules = comparison(config.rules)
 record.end = 1
 controller.reset()
 assert.equal(controller.refresh().valid, true)
@@ -60,13 +64,13 @@ assert.equal(controller.validate().deferred, true, '未加载的比较来源留�
 form = { fields, nodes: [
   { id: 'tab', nodeType: 'TAB_PANE', propsDocument: { active: false, collapsed: true } },
   { id: 's', nodeType: 'FIELD', bindingType: 'ENTITY_FIELD', bindingRef: 'start' },
-  { id: 'e', parentId: 'tab', nodeType: 'FIELD', bindingType: 'ENTITY_FIELD', bindingRef: 'end', rulesDocument: { validation: { crossField: { version: 1, rules: [] } } } },
+  { id: 'e', parentId: 'tab', nodeType: 'FIELD', bindingType: 'ENTITY_FIELD', bindingRef: 'end', rulesDocument: { validation: comparison([]) } },
   { id: 'sub', nodeType: 'SUB_FORM' },
   { id: 'child', parentId: 'sub', nodeType: 'FIELD', bindingType: 'ENTITY_FIELD', bindingRef: 'child' }
 ] }
 const projected = collectCrossFieldRuntimeFields(form)
 assert.equal(projected.length, 2, '子表字段不进入主记录')
-assert.deepEqual(projected[1].validationRules.crossField.rules, [], '节点显式清空覆盖旧投影')
+assert.deepEqual(projected[1].validationRules.customValidators.rules[0].params.rules, [], '节点显式清空覆盖旧投影')
 assert.equal(state(end).visible, true, '未激活页签/折叠面板仍校验')
 form.nodes[0].propsDocument.hidden = true
 assert.equal(state(end).visible, false, '业务隐藏的父容器跳过')
@@ -77,9 +81,10 @@ assert.equal(state(end).visible, false)
 assert.equal(resolveCrossFieldRuntimeState(end, { form, mode, record, context: { permissions: ['admin'] } }).visible, true)
 console.log('cross-field runtime: lifecycle, dependencies, field state and node scope passed')
 
-for (const crossField of [config, { version: 1, rules: [] }]) {
-  const validation = normalizeFormFieldValidation('INTEGER', { crossField, min: 0 })
-  assert.deepEqual(validation.crossField, crossField, '保存与显式清空跨字段配置应保留')
+for (const rules of [config.rules, []]) {
+  const binding = comparison(rules)
+  const validation = normalizeFormFieldValidation('INTEGER', { ...binding, min: 0 })
+  assert.deepEqual(validation.customValidators, binding.customValidators, '保存与显式清空比较配置应保留')
 }
 
 // 实际草稿曾以 NONE 保存实体字段；发布后的规则仍需按节点属性参与校验。
@@ -87,7 +92,7 @@ const dateConfig = { version: 1, rules: [{ id: 'dates', operator: 'GE', targetFi
 const legacyNodes = ['processStartTime', 'processEndTime'].map(code => ({
   id: code, nodeType: 'FIELD', bindingType: 'NONE', bindingRef: null,
   props: { fieldId: `entity-${code}`, fieldCode: code, fieldType: 'DATETIME' },
-  rules: code === 'processEndTime' ? { validation: { crossField: dateConfig } } : {}
+  rules: code === 'processEndTime' ? { validation: comparison(dateConfig.rules) } : {}
 }))
 const legacyForm = { nodes: legacyNodes }
 const legacyFields = collectCrossFieldRuntimeFields(legacyForm)
@@ -113,3 +118,16 @@ assert.equal(collectCrossFieldRuntimeFields({ nodes: [
   { id: 'child-form', nodeType: 'SUB_FORM' },
   ...legacyNodes.map(node => ({ ...node, parentId: 'child-form' }))
 ] }).length, 0, '历史绑定兼容不能引入子表字段')
+
+// 仅失焦时，依赖字段变化不会主动执行。提交仍按最新值执行比较。
+fields = [{ ...start }, { ...end, componentProps: {}, validationRules: comparison(config.rules, ['BLUR']) }]
+form = { fields }; mode = 'edit'; record = { start: 10, end: 5 }
+controller.reset()
+controller.touch('start')
+assert.equal(controller.refresh().valid, true)
+assert.equal(controller.blur('end').valid, false)
+record.end = 15
+assert.equal(controller.blur('end').valid, true)
+record.start = 20
+assert.equal(controller.refresh().valid, true)
+assert.equal(controller.validate().valid, false)

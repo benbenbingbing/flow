@@ -18,8 +18,8 @@
     <el-alert v-if="missingCustomForm" :title="missingCustomFormMessage" type="error" :closable="false" show-icon />
     <template v-else-if="form?.customComponent">
       <el-alert
-        v-if="firstCrossFieldError || firstUniqueError"
-        :title="firstCrossFieldError || firstUniqueError"
+        v-if="approvalRequiredError || firstCrossFieldError || firstUniqueError"
+        :title="approvalRequiredError || firstCrossFieldError || firstUniqueError"
         type="error"
         :closable="false"
         show-icon
@@ -34,7 +34,7 @@
           @update:modelValue="handleCustomFormUpdate"
           :readonly="readonly"
           :fields="processedFields"
-          :linkageState="linkageState"
+          :linkageState="fieldLinkageState"
           :mode="mode"
           :config="formViewConfig.customComponentProps || {}"
           :context="runtimeContext"
@@ -53,7 +53,7 @@
       :nodes="form.nodes"
       :fields="processedFields"
       :model-value="formData"
-      :linkage-state="linkageState"
+      :linkage-state="fieldLinkageState"
       :readonly="readonly"
       :mode="mode"
       :context="runtimeContext"
@@ -180,7 +180,7 @@
 </template>
 
 <script setup>
-import { projectRuntimeFields } from '@flow/workflow-core/form-runtime/formModel'
+import { isApprovalRequiredField, projectRuntimeFields, runtimeFieldState, validateRuntimeFields } from '@flow/workflow-core/form-runtime/formModel'
 import { createFormNodeVisibility } from '@flow/workflow-core/form-runtime/nodeProjection'
 import { isSubFormLayoutField, resolveFormLabelPosition, resolveFormLabelWidth } from '@/shared/form-layout'
 
@@ -199,13 +199,13 @@ import { useFieldDictionaryOptions } from '@/composables/useFieldDictionaryOptio
 import { CROSS_FIELD_ERROR_CODE } from '@flow/workflow-core/form-cross-field-validation'
 import { getCustomFormComponent, hasCustomFormComponent } from '@/extensions/core/registries/customComponentRegistry.js'
 import { scrollToFormValidationError } from '@/shared/form-validation-scroll'
-import { applyRuntimeFieldDefaults, buildRuntimeFieldRules, getFieldKey, getFormDataSourceBindings } from '@flow/workflow-core/form-runtime'
+import { applyRuntimeFieldDefaults, auditUserReferenceProps, buildRuntimeFieldRules, getFieldKey, getFormDataSourceBindings } from '@flow/workflow-core/form-runtime'
 import {
   createCustomFormActionSlotContract,
   formActionsForOwner,
   slotFormActions
 } from '@flow/workflow-core/form-actions'
-import { precheckFormFieldUnique } from '@/api/entityForm'
+import { precheckFormField, precheckFormFieldUnique } from '@/api/entityForm'
 import {
   createFormUniquePrecheckController,
   filterFormUniquenessFieldsForNodeScope,
@@ -246,6 +246,10 @@ const props = defineProps({
   mode: {
     type: String,
     default: 'view'
+  },
+  approvalRequiredFieldCodes: {
+    type: Array,
+    default: () => []
   },
   showHeader: {
     type: Boolean,
@@ -329,6 +333,7 @@ function applyFieldPatch(patch) {
 const formRef = ref(null)
 const previewRoot = ref(null)
 let validationFieldCode = ''
+const approvalRequiredError = ref('')
 const customFormRef = ref(null)
 // 已发布表单的整表校验由扩展负责，缺失时不可用普通节点树替代。
 const missingCustomForm = computed(() => Boolean(props.form?.customComponent
@@ -338,6 +343,9 @@ const nodeFormRef = ref(null)
 const fieldRendererRefs = ref({})
 const formData = ref(props.modelValue || {})
 const customValidation = useFormCustomValidation({
+  requestPrecheck: precheckFormField,
+  getDesignPreview: () => props.designPreview,
+  onComparisonBlur: field => crossValidation.blur(field),
   getForm: () => props.form, getRecord: () => formData.value,
   getEntityFields: () => props.entityFields, getMode: () => props.mode,
   getReadonly: () => props.readonly, getContext: () => props.context,
@@ -482,6 +490,7 @@ const processedFields = computed(() => {
       return {
         ...(entityField || {}),
         ...field,
+        ...auditUserReferenceProps(entityField),
         dictType,
         options,
         runtimeOptions: options,
@@ -615,11 +624,49 @@ function isFieldDisabled(field) {
 // 判断字段是否必填（联动状态优先，未配置时回退到字段本身的 isRequired）
 function isFieldRequired(field) {
   const fieldKey = getFieldKey(field)
-  if (linkageState.value.required[fieldKey] !== undefined) {
-    return Boolean(linkageState.value.required[fieldKey])
+  if (fieldLinkageState.value.required[fieldKey] !== undefined) {
+    return Boolean(fieldLinkageState.value.required[fieldKey])
   }
   return Boolean(field.isRequired)
 }
+
+// 只为当前页签内可填写的字段合并审批项规则，保留隐藏容器和子表的作用域边界。
+const approvalFieldScope = computed(() => ({
+  form: props.form,
+  record: formData.value,
+  mode: props.mode,
+  readonly: props.readonly,
+  context: runtimeContext.value,
+  rootParentId: props.nodeRootParentId,
+  excludedNodeIds: props.excludedNodeIds,
+  approvalRequiredFieldCodes: props.approvalRequiredFieldCodes
+}))
+const approvalFieldProjection = computed(() => projectRuntimeFields(
+  { ...props.form, fields: processedFields.value }, [], { rootParentId: props.nodeRootParentId }
+).fields)
+const approvalRequiredFields = computed(() => {
+  if (props.mode !== 'approve' || props.readonly || !props.approvalRequiredFieldCodes.length) return []
+  const scope = approvalFieldScope.value
+  return approvalFieldProjection.value.filter(field => props.approvalRequiredFieldCodes.includes(field.fieldCode)
+    && isApprovalRequiredField(field, scope, runtimeFieldState(field, scope, linkageState.value)))
+})
+const fieldLinkageState = computed(() => {
+  if (!approvalRequiredFields.value.length) return linkageState.value
+  return {
+    ...linkageState.value,
+    required: {
+      ...linkageState.value.required,
+      ...Object.fromEntries(approvalRequiredFields.value.map(field => [field.fieldCode, true]))
+    }
+  }
+})
+watch(() => approvalRequiredFields.value.map(field => field.fieldCode), (codes, previous) => {
+  const removed = previous.filter(code => !codes.includes(code))
+  if (!removed.length) return
+  formRef.value?.clearValidate(removed)
+  nodeFormRef.value?.clearValidate(removed)
+  approvalRequiredError.value = ''
+})
 
 // 获取字段验证规则
 function getFieldRules(field) {
@@ -764,6 +811,7 @@ onMounted(() => {
 /** 校验当前作用域并记录失败字段，宿主切换外层页签后再滚动。 */
 async function validate() {
   validationFieldCode = ''
+  approvalRequiredError.value = ''
   if (missingCustomForm.value) return false
   const crossResult = await crossValidation.validate()
   if (!crossResult.valid) {
@@ -779,6 +827,13 @@ async function validate() {
   if (!uniqueResult.valid) {
     await revealValidationField(firstUniqueErrorFieldCode.value)
     return false
+  }
+  // 自定义表单可能自行维护规则，宿主仍负责应用审批项追加的必填要求。
+  if (props.form?.customComponent && approvalRequiredFields.value.length) {
+    const errors = await validateRuntimeFields(approvalRequiredFields.value, formData.value,
+      approvalFieldScope.value, linkageState.value)
+    approvalRequiredError.value = Object.values(errors)[0] || ''
+    if (approvalRequiredError.value) return false
   }
   if (customFormRef.value?.validate) {
     if ((await customFormRef.value.validate()) === false) return false
@@ -825,7 +880,7 @@ defineExpose({
   applyServerValidationError,
   scrollToValidationError,
   getData: () => formData.value,
-  getValidationError: () => (missingCustomForm.value ? missingCustomFormMessage.value : '') || firstCustomValidationError.value || firstCrossFieldError.value || firstUniqueError.value
+  getValidationError: () => (missingCustomForm.value ? missingCustomFormMessage.value : '') || approvalRequiredError.value || firstCustomValidationError.value || firstCrossFieldError.value || firstUniqueError.value
 })
 </script>
 

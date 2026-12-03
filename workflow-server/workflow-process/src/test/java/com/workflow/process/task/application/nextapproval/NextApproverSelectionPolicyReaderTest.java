@@ -2,6 +2,7 @@ package com.workflow.process.task.application.nextapproval;
 
 import com.workflow.process.task.application.nextapproval.model.NextApprovalTarget;
 import com.workflow.process.task.application.nextapproval.model.NextApproverSelectionPolicy;
+import com.workflow.process.task.application.nextapproval.model.RelativeOrganizationScope;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.flowable.bpmn.model.ExtensionAttribute;
@@ -25,6 +26,25 @@ class NextApproverSelectionPolicyReaderTest {
 
     private final NextApproverSelectionPolicyReader reader =
             new NextApproverSelectionPolicyReader(new ObjectMapper());
+
+    @Test
+    void relativeOrganizationCriteriaAreReadFromDeploymentAndBoundToScopeKey() {
+        String config = """
+                {"nextApproverSelection":{"visible":true,"editable":true,"source":{"type":"SCOPE","rules":[
+                  {"type":"RELATIVE_ORGANIZATION","subject":"PROCESS_INITIATOR","anchor":"DEPARTMENT",
+                   "lookup":"BUSINESS_LEVEL","businessLevelCode":"COMPANY","includeChildren":true}
+                ]}}}
+                """;
+        NextApproverSelectionPolicy policy = reader.read("definition-7", userTask("relative", config)).selectionPolicy();
+        assertEquals(new RelativeOrganizationScope(
+                        RelativeOrganizationScope.Subject.PROCESS_INITIATOR,
+                        RelativeOrganizationScope.Anchor.DEPARTMENT,
+                        RelativeOrganizationScope.Lookup.BUSINESS_LEVEL, "COMPANY"),
+                policy.scopes().get(0).relativeOrganization());
+        assertTrue(policy.scopes().get(0).includeChildren());
+        var changed = reader.read("definition-7", userTask("relative", config.replace("COMPANY", "GROUP")));
+        assertNotEquals(policy.scopeKey(), changed.selectionPolicy().scopeKey());
+    }
 
     @Test
     void readsNestedSourceRulesAndBuildsDefinitionBoundScopeKey() {
@@ -480,10 +500,46 @@ class NextApproverSelectionPolicyReaderTest {
     }
 
     @Test
-    void defaultsMissingVisibilityToHiddenAndPreservesNullableResolverParams() {
+    void defaultsMissingVisibilityToHidden() {
+        NextApproverSelectionPolicy policy = reader.read("definition-1", userTask("resolver-review", """
+                {"nextApproverSelection":{"source":{"type":"RESOLVER"}}}
+                """)).selectionPolicy();
+
+        assertFalse(policy.visible());
+        assertFalse(policy.editable());
+        assertNull(policy.sourceType());
+    }
+
+    @Test
+    void ignoresReadOnlyCandidateSourceAndUsesNodeAssignment() {
+        UserTask task = userTask("readonly-review", """
+                {
+                  "assigneeType": "user",
+                  "assigneeValue": "alice",
+                  "nextApproverSelection": {
+                    "visible": true,
+                    "editable": false,
+                    "source": {"type": "SCOPE", "rules": [{"type": "USER", "values": []}]}
+                  }
+                }
+                """);
+        NextApprovalTarget target = reader.read("definition-1", task);
+
+        assertTrue(target.selectionPolicy().visible());
+        assertFalse(target.selectionPolicy().editable());
+        assertEquals(NextApproverSelectionPolicy.SourceType.NODE_ASSIGNMENT,
+                target.selectionPolicy().sourceType());
+        assertTrue(target.selectionPolicy().scopes().isEmpty());
+        assertEquals("alice", target.assigneeConfig().get("assigneeValue"));
+    }
+
+    @Test
+    void preservesNullableParamsForAnEnabledCandidateResolver() {
         UserTask task = userTask("resolver-review", """
                 {
                   "nextApproverSelection": {
+                    "visible": true,
+                    "editable": true,
                     "source": {
                       "type": "RESOLVER",
                       "resolverCode": "managerResolver",
@@ -496,8 +552,8 @@ class NextApproverSelectionPolicyReaderTest {
         NextApproverSelectionPolicy policy = reader.read(
                 "definition-1", task).selectionPolicy();
 
-        assertFalse(policy.visible());
-        assertFalse(policy.editable());
+        assertTrue(policy.visible());
+        assertTrue(policy.editable());
         assertEquals("managerResolver", policy.resolverCode());
         assertTrue(policy.extraParams().containsKey("region"));
         assertNull(policy.extraParams().get("region"));

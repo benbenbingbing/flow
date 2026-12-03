@@ -141,7 +141,7 @@ import {
   formActionsForOwner
 } from '@flow/workflow-core/form-actions'
 import { entityDataApi } from '@/api/entity.js'
-import { precheckFormFieldUnique } from '@/api/entityForm'
+import { precheckFormField, precheckFormFieldUnique } from '@/api/entityForm'
 import { getItemTreeByDictCode } from '@/api/system/dict'
 import {
   buildRuntimeFieldRules,
@@ -651,6 +651,8 @@ const renderFields = computed(() => {
 
 // 暴露校验方法
 const customValidation = useFormCustomValidation({
+  requestPrecheck: precheckFormField,
+  onComparisonBlur: field => customCrossValidation.blur(field),
   getForm: () => showCustomForm.value || !hasConfiguredForm.value ? { ...props.defaultForm, fields: formFields.value } : {},
   getRecord: () => formData.value.data || {},
   getEntityFields: () => runtimeEntityFields.value,

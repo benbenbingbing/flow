@@ -142,6 +142,7 @@ async function revealValidationField(fieldCode) {
 
 defineExpose({
   validate,
+  clearValidate: fieldCodes => formRef.value?.clearValidate(fieldCodes),
   revealValidationField,
   getValidationField: () => formRef.value?.getField(revealFieldCode.value)?.$el
 })

@@ -58,7 +58,7 @@ public final class EntityFormNodePropertyPolicy {
     private static final Set<String> VALID_FORMATS = Set.of(
             "EMAIL", "PHONE", "URL");
     private static final Set<String> STRUCTURED_VALIDATION_KEYS = Set.of(
-            "minLength", "maxLength", "min", "max", "format", "pattern", "crossField", "customValidators");
+            "minLength", "maxLength", "min", "max", "format", "pattern", "customValidators");
     private static final Map<String, Set<String>>
             BUILT_IN_COMPONENT_FIELD_TYPES = Map.ofEntries(
                     Map.entry("input", Set.of("STRING")),
@@ -315,7 +315,7 @@ public final class EntityFormNodePropertyPolicy {
                 "pattern",
                 PATTERN_VALIDATION_FIELD_TYPES);
         validateValidationValues(validation);
-        FormCrossFieldRulePolicy.parse(validation.get("crossField"), fieldType);
+        FormCrossFieldRulePolicy.parse(FormCustomValidatorRulePolicy.comparison(validation), fieldType);
         if (wrappedValidation) {
             if (validation.isEmpty()) {
                 active.remove("validation");
@@ -1104,8 +1104,7 @@ public final class EntityFormNodePropertyPolicy {
                 result.put(entry.getKey(), copyValue(entry.getValue()));
                 continue;
             }
-            Object value = "crossField".equals(entry.getKey())
-                    ? copyValue(entry.getValue()) : pruneValue(entry.getValue());
+            Object value = pruneValue(entry.getValue());
             if (meaningful(value)) {
                 result.put(entry.getKey(), value);
             }
@@ -1127,10 +1126,7 @@ public final class EntityFormNodePropertyPolicy {
                     result.put(String.valueOf(entry.getKey()), copyValue(entry.getValue()));
                     continue;
                 }
-                // rules=[] 是清空跨字段规则的显式值，不能被通用空值裁剪变成失效协议。
-                // 保留完整配置也让未知键/空规则对象能够被契约校验拒绝，而非静默修正。
-                Object nested = "crossField".equals(entry.getKey())
-                        ? copyValue(entry.getValue()) : pruneValue(entry.getValue());
+                Object nested = pruneValue(entry.getValue());
                 if (meaningful(nested)) {
                     result.put(String.valueOf(entry.getKey()), nested);
                 }

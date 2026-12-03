@@ -14,6 +14,37 @@ import static org.junit.jupiter.api.Assertions.*;
 /** 验证真实 BPMN/JSON 的定点转换、动态规则保留和人员引用图，不执行人员接口。 */
 class ConfigMigrationAssignmentSupportTest {
     @Test
+    void mapsFixedUserAndBusinessLevelInRelativeCandidateScope() {
+        var rule = Map.of("type", "RELATIVE_ORGANIZATION", "subject", "FIXED_USER", "values", List.of("alice"),
+                "anchor", "DEPARTMENT", "lookup", "BUSINESS_LEVEL", "businessLevelCode", "COMPANY");
+        var selection = Map.of("visible", true, "editable", true,
+                "source", Map.of("type", "SCOPE", "rules", List.of(rule)));
+        List<String> refs = new ArrayList<>();
+        String result = ConfigMigrationAssignmentSupport.rewriteNodeConfig(ConfigMigrationAssignmentSupport.write(
+                Map.of("assigneeConfig", Map.of("nextApproverSelection", selection))), Map.of(), (type, key, context) -> {
+                    refs.add(type + ":" + key);
+                    return "target-" + key;
+                });
+        assertEquals(List.of("USER:alice", "ORG_BUSINESS_LEVEL:COMPANY"), refs);
+        assertTrue(result.contains("\"values\":[\"target-alice\"]"));
+        assertTrue(result.contains("\"businessLevelCode\":\"target-COMPANY\""));
+    }
+
+    @Test
+    void relativePositionMapsTheUserFieldCoordinate() {
+        var params = Map.<String, Object>of(
+                "subject", "ENTITY_USER_FIELD", "entityCode", "expense", "fieldCode", "manager",
+                "positionCode", "UNIT_LEADER", "hierarchy", Map.of("mode", "SELF"));
+        var result = ConfigMigrationAssignmentSupport.rewriteNodeConfig(ConfigMigrationAssignmentSupport.write(
+                Map.of("assigneeConfig", resolver("relativeOrgPosition", params))), Map.of(), (type, key, context) -> {
+                    if ("ENTITY_USER_FIELD".equals(type) && "expense/manager".equals(key)) return "claim/reviewer";
+                    return key;
+                });
+        assertTrue(result.contains("\"entityCode\":\"claim\""));
+        assertTrue(result.contains("\"fieldCode\":\"reviewer\""));
+    }
+
+    @Test
     void relationPathMapsEveryCoordinateAndDropsEnvironmentSpecificVersions() {
         Map<String, Object> params = Map.of("schemaVersion", 2, "entityCode", "expense", "path", List.of(
                 Map.of("type", "REFERENCE_FIELD", "code", "project", "sourceEntityCode", "expense", "targetEntityCode", "project"),

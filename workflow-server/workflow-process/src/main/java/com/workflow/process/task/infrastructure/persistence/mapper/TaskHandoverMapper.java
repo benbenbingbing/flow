@@ -21,7 +21,7 @@ public interface TaskHandoverMapper {
             """;
 
     // 与普通待办不同，保留离职人员遗留任务，以及加签暂缓期间尚需交接的责任。
-    // 不能去掉引擎/加签存活性校验，否则已完成或失效的镜像也会被“恢复”为待办。
+    // 全员共享待办在认领之前不属于个人，不纳入个人交接。保留引擎/加签存活性校验。
     String SCOPE = """
             FROM process_task pt
             LEFT JOIN ACT_RU_TASK ft ON ft.ID_ = pt.task_id

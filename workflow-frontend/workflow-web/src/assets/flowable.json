@@ -1156,7 +1156,6 @@
           "bpmn:SequenceFlow",
           "bpmn:ParallelGateway",
           "bpmn:InclusiveGateway",
-          "bpmn:EventBasedGateway",
           "bpmn:StartEvent",
           "bpmn:IntermediateCatchEvent",
           "bpmn:IntermediateThrowEvent",

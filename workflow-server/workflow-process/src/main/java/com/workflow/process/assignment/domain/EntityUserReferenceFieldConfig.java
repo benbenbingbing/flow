@@ -9,6 +9,8 @@ import com.workflow.port.entity.EntityUserPathPort.Version;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import static com.workflow.port.entity.EntityUserPathPort.USER_ID_FIELD;
+
 /**
  * {@code entityUserReferenceField} 人员解析器的不可变配置；V1 为直接字段，V2 为有限关系路径。
  *
@@ -74,7 +76,7 @@ public record EntityUserReferenceFieldConfig(
                 if (!(value instanceof Map<?, ?> step) || !Set.of("type", "code", "targetEntityCode", "sourceEntityCode").containsAll(step.keySet()))
                     throw invalid("路径步骤包含非法参数");
                 String type = required(step.get("type"), "type");
-                if (!Set.of("REFERENCE_FIELD", "SYSTEM_REFERENCE", "RELATION", "REVERSE_REFERENCE", "PARENT_RELATION").contains(type))
+                if (!Set.of("REFERENCE_FIELD", "SYSTEM_REFERENCE", "RELATION", "REVERSE_REFERENCE", "PARENT_RELATION", USER_ID_FIELD).contains(type))
                     throw invalid("路径类型不支持: " + type);
                 String code = required(step.get("code"), "code");
                 if (!FIELD_CODE.matcher(code).matches()) throw invalid("路径编码格式不合法");

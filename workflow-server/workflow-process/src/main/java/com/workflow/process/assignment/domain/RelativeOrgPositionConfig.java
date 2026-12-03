@@ -15,6 +15,10 @@ import java.util.Set;
  * 或层级语义作出不同解释。</p>
  *
  * @param schemaVersion 结构版本，保存在对象中供后续校验、查询或展示
+ * @param subject 相对人员来源，决定组织链读取发起快照还是在节点激活时解析
+ * @param entityCode 实体字段所属实体，用于核对运行时绑定并支持跨环境字段映射
+ * @param fieldCode 实体上的单选用户字段编码，用于读取已保存的人员值
+ * @param sourceNodeId 前序用户任务的 BPMN ID，用于定位本实例实际办理记录
  * @param anchor 锚点，保存在对象中供后续校验、查询或展示
  * @param positionCode 位置编码，后续用于处理相对组织位置配置时定位或关联目标
  * @param hierarchy 层级，保存在对象中供后续校验、查询或展示
@@ -22,6 +26,10 @@ import java.util.Set;
  */
 public record RelativeOrgPositionConfig(
         int schemaVersion,
+        Subject subject,
+        String entityCode,
+        String fieldCode,
+        String sourceNodeId,
         Anchor anchor,
         String positionCode,
         Hierarchy hierarchy,
@@ -33,6 +41,9 @@ public record RelativeOrgPositionConfig(
     private static final Set<String> TOP_LEVEL_FIELDS = Set.of(
             "schemaVersion",
             "subject",
+            "entityCode",
+            "fieldCode",
+            "sourceNodeId",
             "anchor",
             "positionCode",
             "hierarchy",
@@ -54,10 +65,23 @@ public record RelativeOrgPositionConfig(
         if (schemaVersion != SCHEMA_VERSION) {
             throw invalid("不支持的 schemaVersion: " + schemaVersion);
         }
-        String subject = requiredText(
-                source, "subject", "extraParams").toUpperCase(Locale.ROOT);
-        if (!"PROCESS_INITIATOR".equals(subject)) {
-            throw invalid("subject V1 仅支持 PROCESS_INITIATOR");
+        Subject subject = enumValue(Subject.class,
+                requiredText(source, "subject", "extraParams"), "subject");
+        String entityCode = subject == Subject.ENTITY_USER_FIELD
+                ? requiredText(source, "entityCode", "extraParams") : null;
+        String fieldCode = subject == Subject.ENTITY_USER_FIELD
+                ? requiredText(source, "fieldCode", "extraParams") : null;
+        String sourceNodeId = subject == Subject.PREDECESSOR_HANDLER
+                ? requiredText(source, "sourceNodeId", "extraParams") : null;
+        if (fieldCode != null && (!fieldCode.matches("[A-Za-z][A-Za-z0-9_]{0,99}") || entityCode.length() > 128)) {
+            throw invalid("实体字段编码格式不合法");
+        }
+        if (sourceNodeId != null && (sourceNodeId.contains("${") || sourceNodeId.contains("#{"))) {
+            throw invalid("前序节点必须使用 BPMN 节点 ID");
+        }
+        if ((entityCode == null && (source.containsKey("entityCode") || source.containsKey("fieldCode")))
+                || (sourceNodeId == null && source.containsKey("sourceNodeId"))) {
+            throw invalid("相对人员参数与来源不匹配");
         }
         Anchor anchor = enumValue(
                 Anchor.class,
@@ -81,10 +105,18 @@ public record RelativeOrgPositionConfig(
         MultipleMatchPolicy policy = enumValue(MultipleMatchPolicy.class, policyCode, "multipleMatchPolicy");
         return new RelativeOrgPositionConfig(
                 schemaVersion,
+                subject,
+                entityCode,
+                fieldCode,
+                sourceNodeId,
                 anchor,
                 positionCode,
                 hierarchy,
                 policy);
+    }
+
+    public enum Subject {
+        PROCESS_INITIATOR, ENTITY_USER_FIELD, PREDECESSOR_HANDLER
     }
 
     /**

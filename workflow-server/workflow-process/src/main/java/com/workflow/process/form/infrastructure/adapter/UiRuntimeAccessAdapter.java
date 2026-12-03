@@ -103,6 +103,7 @@ public class UiRuntimeAccessAdapter implements UiFormContextPort {
         boolean addSign = !Objects.equals(task.getId(), taskId);
         return UiRuntimeResolutionContext.activeTask(history.getId(), task.getTaskDefinitionKey(), taskId,
                 task.getProcessInstanceId(), entityCode, recordId)
+                .withReadonly(binding != null && Integer.valueOf(1).equals(binding.getIsReadonly()))
                 .withFormValues(ProcessFormContextValues.task(history, binding, task, taskId,
                         addSign ? local.getAssigneeId() : task.getAssignee(),
                         instance == null ? null : instance.getStartUserId()));

@@ -14,6 +14,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import java.util.*;
 
+import static com.workflow.port.entity.EntityUserPathPort.USER_ID_FIELD;
+
 /** 设计器和执行器共用的关系解释器；动态实体只使用发布快照，系统关系只使用显式白名单。 */
 @Service
 @RequiredArgsConstructor
@@ -53,8 +55,12 @@ public class EntityUserPathMetadata {
         List<Hop> hops = new ArrayList<>();
         for (int i = 0; i < path.size(); i++) {
             try {
-                Hop hop = hop(context, current, path.get(i));
                 Step input = path.get(i);
+                // 文本值只在人员终点解释为用户主键，本身不建立可遍历的实体关系。
+                if (input != null && USER_ID_FIELD.equals(input.type()) && i < path.size() - 1) {
+                    throw invalid("按用户 ID 取人的文本字段只能作为最后一级");
+                }
+                Hop hop = hop(context, current, input);
                 if ((StringUtils.hasText(input.sourceEntityCode()) && !current.code().equals(input.sourceEntityCode()))
                         || (StringUtils.hasText(input.targetEntityCode()) && !hop.target().code().equals(input.targetEntityCode())))
                     throw invalid("关系实体坐标与已发布定义不一致");
@@ -70,18 +76,29 @@ public class EntityUserPathMetadata {
     /** 按所选前缀加载下一层，不扫描业务记录或提前递归展开实体图。 */
     public List<Option> options(String root, List<Step> prefix) {
         Plan plan = compile(root, prefix, List.of());
-        if (prefix.size() >= EntityUserPathPort.MAX_DEPTH) return List.of();
+        if (prefix.size() >= EntityUserPathPort.MAX_DEPTH
+                || (!prefix.isEmpty() && USER_ID_FIELD.equals(prefix.get(prefix.size() - 1).type()))) return List.of();
         Entity entity = plan.terminal();
         List<Option> result = new ArrayList<>();
         for (EntityField field : entity.fields()) {
+            if (entity.system() && !systemPolicy.isRuntimeReadable(entity.definition(), field)) continue;
             String target;
             try { target = target(entity, field); }
             catch (IllegalArgumentException failure) {
                 result.add(new Option(new Step("REFERENCE_FIELD", field.getFieldCode(), null, entity.code()),
-                        field.getFieldName(), null, false, false, failure.getMessage()));
+                        field.getFieldName(), null, false, false, false, failure.getMessage()));
                 continue;
             }
-            if (target == null) continue;
+            if (target == null) {
+                // 字段类型只能确定存储形式，是否存用户 ID 由流程配置者选择。
+                if (field.getFieldType() == EntityField.FieldType.STRING) {
+                    String code = field.getFieldCode();
+                    String label = StringUtils.hasText(field.getFieldName()) ? field.getFieldName() : code;
+                    result.add(new Option(new Step(USER_ID_FIELD, code, "sys_user", entity.code()),
+                            label, "sys_user", false, true, false, null));
+                }
+                continue;
+            }
             Step step = new Step(entity.system() ? "SYSTEM_REFERENCE" : "REFERENCE_FIELD", field.getFieldCode(), target, entity.code());
             String label = entity.system() ? switch (field.getFieldCode()) {
                 case "dept_id" -> "所属部门"; case "org_id" -> "所属组织";
@@ -110,15 +127,25 @@ public class EntityUserPathMetadata {
             Plan compiled = compile(root, candidate, List.of());
             Hop last = compiled.hops().get(compiled.hops().size() - 1);
             result.add(new Option(new Step(step.type(), step.code(), last.target().code(), last.source().code()), StringUtils.hasText(label) ? label : step.code(),
-                    last.target().code(), last.multiple(), "sys_user".equals(last.target().code()), null));
+                    last.target().code(), last.multiple(), "sys_user".equals(last.target().code()), true, null));
         } catch (IllegalArgumentException e) {
-            result.add(new Option(step, StringUtils.hasText(label) ? label : step.code(), null, false, false, e.getMessage()));
+            result.add(new Option(step, StringUtils.hasText(label) ? label : step.code(), null, false, false, false, e.getMessage()));
         }
     }
 
     private Hop hop(Context context, Entity source, Step step) {
         if (step == null || step.code() == null || !step.code().matches("[A-Za-z][A-Za-z0-9_]{0,99}"))
             throw invalid("关系编码无效");
+        if (USER_ID_FIELD.equals(step.type())) {
+            EntityField field = field(source, step.code());
+            // V149 已允许审计文本作为末级，升级字段类型后仍执行原来的主键查询。
+            boolean auditReference = field.getFieldType() == EntityField.FieldType.REFERENCE
+                    && isAuditUserField(field.getFieldCode(), Boolean.TRUE.equals(field.getIsSystem()));
+            if (field.getFieldType() != EntityField.FieldType.STRING && !auditReference) {
+                throw invalid("按用户 ID 取人只支持文本字段");
+            }
+            return new Hop(source, context.entity("sys_user"), field, false, false, false);
+        }
         if ("PARENT_RELATION".equals(step.type())) {
             Entity parent = context.entity(step.targetEntityCode());
             EntityRelation relation = parent.relations().stream().filter(r -> !Boolean.FALSE.equals(r.getEnabled())
@@ -153,7 +180,7 @@ public class EntityUserPathMetadata {
         Entity target = context.entity(targetCode);
         boolean legacyUser = !source.system() && "sys_user".equals(targetCode)
                 && !StringUtils.hasText(field.getRefEntityId())
-                && !isSystemSubmitter(field.getFieldCode(), Boolean.TRUE.equals(field.getIsSystem()));
+                && !isDynamicSystemUserField(field.getFieldCode(), Boolean.TRUE.equals(field.getIsSystem()));
         return new Hop(source, target, field, false, field.getFieldType() == EntityField.FieldType.MULTI_REFERENCE, legacyUser);
     }
 
@@ -166,9 +193,8 @@ public class EntityUserPathMetadata {
     /** 系统字段按固定契约解释，业务关系优先使用 refEntityId。 */
     private String target(Entity source, EntityField field) {
         if (source.system()) return SYSTEM_LINKS.get(source.code() + "." + field.getFieldCode());
-        // 旧发布快照将提交人存为文本元数据，但物理列一直保存用户主键。
-        // 在编译关系时解释该系统字段，历史快照原文和已钉定指纹仍然有效。
-        if (isSystemSubmitter(field.getFieldCode(), Boolean.TRUE.equals(field.getIsSystem()))) return "sys_user";
+        // 历史快照将这些列声明为文本。只在编译时补充关系语义，保留快照原文和已钉定指纹。
+        if (isDynamicSystemUserField(field.getFieldCode(), Boolean.TRUE.equals(field.getIsSystem()))) return "sys_user";
         if (field.getFieldType() == null) return null;
         if (!Set.of(EntityField.FieldType.USER, EntityField.FieldType.DEPT, EntityField.FieldType.REFERENCE,
                 EntityField.FieldType.MULTI_REFERENCE).contains(field.getFieldType())) return null;
@@ -185,9 +211,14 @@ public class EntityUserPathMetadata {
         };
     }
 
-    /** 关系编译和配置导入预检共用此识别规则，以系统标记区分同名自定义字段。 */
-    public static boolean isSystemSubmitter(String fieldCode, boolean systemField) {
-        return systemField && "submitterId".equals(fieldCode);
+    /** 关系编译和导入预检共用动态实体系统用户字段的存储契约。 */
+    public static boolean isDynamicSystemUserField(String fieldCode, boolean systemField) {
+        return systemField && ("submitterId".equals(fieldCode) || isAuditUserField(fieldCode, true));
+    }
+
+    /** 用系统标记区分平台维护的审计列和同名自定义字段。 */
+    public static boolean isAuditUserField(String fieldCode, boolean systemField) {
+        return systemField && ("create_by".equals(fieldCode) || "update_by".equals(fieldCode));
     }
 
     private final class Context {

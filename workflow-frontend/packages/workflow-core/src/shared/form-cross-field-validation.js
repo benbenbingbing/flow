@@ -1,3 +1,4 @@
+import { COMPARE_FIELDS_VALIDATOR } from './form-custom-validation.js'
 import { collectFlowConditionProperties, evaluateFlowConditionGroup, isFlowConditionGroupComplete, parseFlowConditionConfig } from '../utils/flowConditionGroups.js'
 
 const NUMBER_TYPES = new Set(['INTEGER', 'LONG', 'DECIMAL', 'DOUBLE'])
@@ -35,10 +36,20 @@ export function areCrossFieldTypesCompatible(left, right) {
 }
 
 /** 只读取所属表单的 validationRules；不从实体 validateRules 继承跨字段规则。 */
-export function getCrossFieldConfig(field) {
+export function getCrossFieldBinding(field) {
   const source = field?.validationRules
-  const validation = typeof source === 'string' ? JSON.parse(source || '{}') : source
-  return validation?.crossField
+  try {
+    const validation = typeof source === 'string' ? JSON.parse(source || '{}') : source
+    return validation?.customValidators?.rules?.find?.(rule => rule?.name === COMPARE_FIELDS_VALIDATOR && rule.version === 1)
+  } catch {
+    // 统一自定义校验入口负责报告无效 JSON，比较提示层不因此中断表单渲染。
+    return undefined
+  }
+}
+
+export function getCrossFieldConfig(field) {
+  const binding = getCrossFieldBinding(field)
+  return binding && { version: 1, rules: binding.params?.rules }
 }
 
 /**

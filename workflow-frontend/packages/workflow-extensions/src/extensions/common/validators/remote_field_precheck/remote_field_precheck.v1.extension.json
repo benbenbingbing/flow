@@ -1,0 +1,64 @@
+{
+  "$schema": "../../../../../schemas/extension.schema.json",
+  "schemaVersion": 1,
+  "type": "VALIDATOR",
+  "name": "remote_field_precheck",
+  "label": "字段远程预检",
+  "description": "填写时调用后端注册的预检接口，可同时传递选中的关联字段当前值。",
+  "version": 1,
+  "enabled": true,
+  "implementation": {
+    "path": "./shared/remoteFieldPrecheckValidator.js",
+    "export": "RemoteFieldPrecheckValidator",
+    "kind": "CLASS"
+  },
+  "metadata": {
+    "supportedEntityCodes": [
+      "*"
+    ],
+    "supportedFieldTypes": [],
+    "configSchema": [
+      {
+        "key": "providerCode",
+        "label": "预检接口",
+        "type": "text",
+        "required": true
+      },
+      {
+        "key": "providerVersion",
+        "label": "接口版本",
+        "type": "number",
+        "min": 1,
+        "required": true
+      },
+      {
+        "key": "fieldCodes",
+        "label": "关联字段",
+        "type": "json",
+        "jsonShape": "array",
+        "defaultValue": []
+      },
+      {
+        "key": "configuration",
+        "label": "接口参数",
+        "type": "json",
+        "jsonShape": "object",
+        "defaultValue": {}
+      }
+    ]
+  },
+  "platforms": {
+    "mobile": {
+      "implementation": {
+        "path": "./shared/remoteFieldPrecheckValidator.js",
+        "export": "RemoteFieldPrecheckValidator",
+        "kind": "CLASS"
+      },
+      "capabilities": {
+        "readonly": true,
+        "editable": true,
+        "validate": true
+      }
+    }
+  }
+}

@@ -32,6 +32,7 @@ import com.workflow.entity.definition.infrastructure.persistence.mapper.EntityDe
 import com.workflow.entity.definition.infrastructure.persistence.mapper.EntityFieldMapper;
 import com.workflow.entity.definition.application.SystemEntityFieldPolicy;
 import com.workflow.entity.form.infrastructure.persistence.mapper.EntityFormMapper;
+import com.workflow.process.definition.application.ProcessBpmnGatewayPolicy;
 import com.workflow.process.definition.infrastructure.persistence.mapper.ProcessDefinitionConfigMapper;
 import com.workflow.admin.dictionary.infrastructure.persistence.mapper.SysDictMapper;
 import com.workflow.admin.identity.group.infrastructure.persistence.mapper.SysGroupMapper;
@@ -412,8 +413,14 @@ public class ConfigMigrationPackageService {
             }
             if ("PROCESS".equals(item.getAssetType())) {
                 try {
-                    ConfigMigrationAssignmentSupport.validateBpmn(
-                            ConfigMigrationAssignmentSupport.text(documents.readMap(item.getSnapshotJson()).get("bpmnXml")));
+                    String bpmnXml = ConfigMigrationAssignmentSupport.text(
+                            documents.readMap(item.getSnapshotJson()).get("bpmnXml"));
+                    ProcessBpmnGatewayPolicy.validate(bpmnXml);
+                    ConfigMigrationAssignmentSupport.validateBpmn(bpmnXml);
+                } catch (ProcessBpmnGatewayPolicy.RemovedGatewayException exception) {
+                    risks.add(Map.of("level", "BLOCKING", "code", ProcessBpmnGatewayPolicy.RemovedGatewayException.CODE,
+                            "message", exception.getMessage(), "path", "bpmnXml",
+                            "suggestion", "请在源流程设计器替换该网关后重新导出"));
                 } catch (IllegalArgumentException exception) {
                     risks.add(Map.of("level", "BLOCKING", "code", "ASSIGNMENT_CONFIG_INVALID",
                             "message", exception.getMessage(), "path", "bpmnXml",
@@ -1033,8 +1040,9 @@ public class ConfigMigrationPackageService {
                 throw new IllegalStateException("迁移引用校验失败: " + exception.getMessage(), exception);
             }
             if ("PROCESS".equals(item.getAssetType())) {
-                ConfigMigrationAssignmentSupport.validateBpmn(
-                        ConfigMigrationAssignmentSupport.text(documents.readMap(item.getSnapshotJson()).get("bpmnXml")));
+                String bpmnXml = ConfigMigrationAssignmentSupport.text(snapshot.get("bpmnXml"));
+                ProcessBpmnGatewayPolicy.validate(bpmnXml);
+                ConfigMigrationAssignmentSupport.validateBpmn(bpmnXml);
             }
             DependencyResolution resolution = resolveDependencies(
                     documents.readMapList(item.getDependenciesJson()), assets);
@@ -1229,7 +1237,12 @@ public class ConfigMigrationPackageService {
             EntityField field = fieldMapper.findByEntityIdAndFieldCode(definition.getId(), parts[1]);
             if (field == null || !systemEntityFieldPolicy.isRuntimeReadable(definition, field)) return Map.of();
             String target = com.workflow.entity.definition.application.EntityUserPathMetadata.systemTarget(parts[0], parts[1]);
-            return target == null ? Map.of() : Map.of("fieldType", "REFERENCE", "refEntityCode", target);
+            // 已知系统关系保留关系目标，文本末级同时需要校验系统目录里的实际字段类型。
+            if (target == null && field.getFieldType() != EntityField.FieldType.STRING) return Map.of();
+            Map<String, Object> metadata = new LinkedHashMap<>();
+            if (field.getFieldType() != null) metadata.put("fieldType", field.getFieldType().name());
+            if (target != null) metadata.put("refEntityCode", target);
+            return metadata;
         }
         var snapshot = userPathSnapshots.getLatestByEntityId(definition.getId());
         if (relation) {

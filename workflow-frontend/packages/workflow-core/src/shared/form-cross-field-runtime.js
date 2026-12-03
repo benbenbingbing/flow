@@ -1,7 +1,7 @@
 import { isFormNodeVisible } from './form-runtime/nodeProjection.js'
 import { getFieldModeAccess, isFieldReadonlyForMode, resolveRuntimeNodeFieldRules, safeParseConfig } from './config-runtime/index.js'
 import LinkageEngine, { formRuleContext, withFormContext } from '../utils/linkageEngine.js'
-import { buildCrossFieldDependencyIndex, evaluateCrossField, getCrossFieldConfig } from './form-cross-field-validation.js'
+import { buildCrossFieldDependencyIndex, evaluateCrossField, getCrossFieldBinding, getCrossFieldConfig } from './form-cross-field-validation.js'
 import { resolveFormNodeBinding } from './form-node-property-schema.js'
 
 const flag = value => value === true || value === 1 || value === '1'
@@ -100,6 +100,7 @@ export function resolveCrossFieldRuntimeState(field, {
  */
 export function createCrossFieldController({ getFields, getRecord, getState, onErrorsChange = () => {} }) {
   let touched = new Set()
+  let checkedOnBlurOrSubmit = new Map()
   let submitted = false
   let serverErrors = {}
   let serverSnapshot = ''
@@ -111,7 +112,7 @@ export function createCrossFieldController({ getFields, getRecord, getState, onE
       onErrorsChange(errors)
     }
   }
-  const refresh = () => {
+  const refresh = (reason, ownerCode) => {
     const next = {}
     deferred = false
     const fields = getFields()
@@ -120,12 +121,28 @@ export function createCrossFieldController({ getFields, getRecord, getState, onE
     if (snapshot !== serverSnapshot) serverErrors = {}
     for (const field of fields) {
       const code = field.fieldCode
-      if (!submitted && !touched.has(code)) continue
+      const binding = getCrossFieldBinding(field)
+      if (!binding) { checkedOnBlurOrSubmit.delete(code); continue }
       const state = getState(field)
-      if (!state.visible || !state.editable) { delete serverErrors[code]; continue }
-      const result = evaluateCrossField(field, getRecord(), fields, state)
-      deferred ||= result.deferred
-      if (result.error) next[code] = result.error
+      if (!state.visible || !state.editable) {
+        delete serverErrors[code]
+        checkedOnBlurOrSubmit.delete(code)
+        continue
+      }
+      const checkNow = reason === 'SUBMIT' || (reason === 'BLUR' && ownerCode === code)
+      const checkChange = binding.triggers?.includes('CHANGE') && (submitted || touched.has(code))
+      let result
+      if (checkNow || checkChange) {
+        result = evaluateCrossField(field, getRecord(), fields, state)
+        if (checkNow && !checkChange) {
+          checkedOnBlurOrSubmit.set(code, { binding: JSON.stringify(binding), result })
+        }
+      } else {
+        const checked = checkedOnBlurOrSubmit.get(code)
+        if (checked?.binding === JSON.stringify(binding)) result = checked.result
+      }
+      deferred ||= Boolean(result?.deferred)
+      if (result?.error) next[code] = result.error
       else if (serverErrors[code]) next[code] = serverErrors[code]
     }
     publish(next)
@@ -133,14 +150,24 @@ export function createCrossFieldController({ getFields, getRecord, getState, onE
   }
   return {
     refresh,
+    blur(field) {
+      const code = typeof field === 'string' ? field : field?.fieldCode
+      const owner = getFields().find(item => item.fieldCode === code)
+      if (getCrossFieldBinding(owner)?.triggers?.includes('BLUR')) return refresh('BLUR', code)
+    },
     touch(codes) {
-      const index = buildCrossFieldDependencyIndex(getFields())
+      const fields = getFields()
+      const index = buildCrossFieldDependencyIndex(fields)
       for (const code of Array.isArray(codes) ? codes : [codes]) {
-        for (const owner of index.get(code) || []) { touched.add(owner); delete serverErrors[owner] }
+        for (const owner of index.get(code) || []) {
+          const field = fields.find(item => item.fieldCode === owner)
+          if (getCrossFieldBinding(field)?.triggers?.includes('CHANGE')) touched.add(owner)
+          delete serverErrors[owner]
+        }
       }
     },
-    validate() { submitted = true; return refresh() },
-    reset() { touched = new Set(); submitted = false; serverErrors = {}; publish({}) },
+    validate() { submitted = true; return refresh('SUBMIT') },
+    reset() { touched = new Set(); checkedOnBlurOrSubmit = new Map(); submitted = false; serverErrors = {}; publish({}) },
     /** 服务端终检错误只映射到当前仍可编辑且配置了该规则的字段，不接受失效响应。 */
     applyServerErrors(items) {
       serverErrors = {}

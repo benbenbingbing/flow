@@ -1,6 +1,9 @@
 package com.workflow.process.assignment.extension;
 
 import com.workflow.port.system.SysPositionPort;
+import com.workflow.port.entity.EntityCodeCatalogPort;
+import com.workflow.port.entity.EntityUserFieldPort;
+import com.workflow.process.assignment.application.RelativePositionPredecessor;
 
 import com.workflow.process.assignment.application.InitiatorOrganizationSnapshotService;
 import com.workflow.process.assignment.application.model.RelativeOrgPositionPreview;
@@ -41,6 +44,8 @@ class RelativeOrgPositionPersonResolverTest {
     private SysPositionPort positions;
     private InitiatorOrganizationSnapshotService snapshotService;
     private RelativeOrgPositionPersonResolver resolver;
+    private EntityUserFieldPort entityFields;
+    private EntityCodeCatalogPort entityCatalog;
 
     @BeforeEach
     void setUp() {
@@ -48,11 +53,41 @@ class RelativeOrgPositionPersonResolverTest {
         positions = mock(SysPositionPort.class);
         snapshotService = new InitiatorOrganizationSnapshotService(
                 directory);
+        entityFields = mock(EntityUserFieldPort.class);
+        entityCatalog = mock(EntityCodeCatalogPort.class);
         resolver = new RelativeOrgPositionPersonResolver(
-                directory, positions, snapshotService);
+                directory, positions, snapshotService, entityFields, entityCatalog, mock(RelativePositionPredecessor.class));
         when(positions.requireEnabledPosition("UNIT_LEADER"))
                 .thenReturn(new PositionDefinitionView(
                         "UNIT_LEADER", "负责人", 1));
+    }
+
+    @Test
+    void entityFieldUsesPersistedSingleUserAndCurrentOrganizationWithoutInitiatorSnapshot() {
+        var params = new LinkedHashMap<>(config("UNIT_LEADER", Map.of("mode", "SELF"), "ALL"));
+        params.putAll(Map.of("subject", "ENTITY_USER_FIELD", "entityCode", "expense", "fieldCode", "manager"));
+        when(entityFields.requireUserReferenceField("expense", "manager"))
+                .thenReturn(new EntityUserFieldPort.UserReferenceField("expense", "manager", false));
+        when(entityFields.readUserKeys("expense", "record-1", "manager")).thenReturn(List.of("field-user"));
+        when(directory.captureInitiatorSnapshot("field-user")).thenReturn(snapshot());
+        when(directory.requireActiveOrganizationUnit("dept-team"))
+                .thenReturn(new OrganizationUnitStateView("dept-team", "dept", "revision"));
+        when(positions.findCurrentHolders("UNIT_LEADER", "dept-team")).thenReturn(resolved("dept-team", holder("leader")));
+        var request = new PersonResolveRequest(1, null, "request-1", PersonResolveUsage.ASSIGNEE,
+                "process-config-1", "definition-1", "instance-1", null, "approve", null, null,
+                "expense", "record-1", "initiator-without-org", null, Map.of("manager", "other-user"), Map.of(), params);
+
+        assertEquals("leader", resolver.resolve(request).principals().get(0).key());
+        when(entityFields.readUserKeys("expense", "record-1", "manager")).thenReturn(List.of());
+        assertEquals("RELATIVE_POSITION_FIELD_USER_UNAVAILABLE",
+                assertThrows(PersonResolutionException.class, () -> resolver.resolve(request)).reasonCode());
+
+        when(entityCatalog.findEntityCodeByProcessDefinitionId("process-config-1")).thenReturn("expense");
+        when(entityFields.requireUserReferenceField("expense", "manager"))
+                .thenReturn(new EntityUserFieldPort.UserReferenceField("expense", "manager", true));
+        var validation = new com.workflow.contracts.process.assignment.model.PersonResolverConfigurationValidationRequest(
+                PersonResolveUsage.ASSIGNEE, "CANDIDATE", false, "process-config-1", params);
+        assertThrows(IllegalArgumentException.class, () -> resolver.validate(validation));
     }
 
     @Test

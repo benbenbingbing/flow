@@ -53,6 +53,7 @@
               v-model:entityData="entityData"
               :approvalNormalForm="approvalNormalForm"
               :formReadonly="approvalFormReadonly"
+              :approval-required-field-codes="approvalRequiredFieldCodes"
               :mode="approvalRuntimeMode"
               :entityCode="effectiveEntityCode"
               :entityDefinition="entityDefinition"
@@ -78,6 +79,7 @@
               v-model:entityData="entityData"
               :approvalNormalForm="approvalNormalForm"
               :formReadonly="approvalFormReadonly"
+              :approval-required-field-codes="approvalRequiredFieldCodes"
               :mode="approvalRuntimeMode"
               :entityCode="effectiveEntityCode"
               :entityDefinition="entityDefinition"
@@ -132,6 +134,7 @@
           :approval-config="effectiveApprovalConfig"
           :preview="nextApproverPreview"
           :loading="nextApproverPreviewLoading"
+          :submitting="approveSubmitLoading"
           :task-id="currentTask?.taskId || ''"
           :action-label="selectedApprovalOption?.label || ''"
           :form-data="entityData || {}"
@@ -561,6 +564,8 @@ const selectedApprovalOption = computed(() =>
     (option: any) => option.value === approveForm.action
   )
 )
+const approvalRequiredFieldCodes = computed<string[]>(() => effectiveApprovalConfig.value.enabled === false
+  ? [] : selectedApprovalOption.value?.requiredFieldCodes || [])
 const {
   preview: nextApproverPreview,
   loading: nextApproverPreviewLoading,

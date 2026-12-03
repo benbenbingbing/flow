@@ -2,6 +2,7 @@ package com.workflow.process.task.application.nextapproval;
 
 import com.workflow.process.task.application.nextapproval.model.NextApprovalTarget;
 import com.workflow.process.task.application.nextapproval.model.NextApproverSelectionPolicy;
+import com.workflow.process.task.application.nextapproval.model.RelativeOrganizationScope;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -125,30 +126,31 @@ public class NextApproverSelectionPolicyReader {
             throw invalid(userTask, "顺序办理的人员和顺序由节点的办理人来源确定");
         }
 
-        NextApproverSelectionPolicy.SourceType sourceType = sourceType(
-                normalized.sourceType(),
-                userTask);
-        List<NextApproverSelectionPolicy.Scope> scopes = readScopes(
-                normalized.rawScopes(), userTask);
-        String resolverCode = normalized.resolverCode();
-        Map<String, Object> extraParams = readExtraParams(
-                normalized.extraParams(),
-                userTask);
-
-        if (editable && sourceType == null) {
-            throw invalid(
-                    userTask,
-                    "可修改时必须配置 SCOPE、RESOLVER 或 NODE_ASSIGNMENT 数据源");
-        }
-        if ((visible || editable)
-                && sourceType == NextApproverSelectionPolicy.SourceType.SCOPE
-                && scopes.isEmpty()) {
-            throw invalid(userTask, "SCOPE 数据源必须至少配置一个人员范围");
-        }
-        if ((visible || editable)
-                && sourceType == NextApproverSelectionPolicy.SourceType.RESOLVER
-                && !StringUtils.hasText(resolverCode)) {
-            throw invalid(userTask, "RESOLVER 数据源必须配置 resolverCode");
+        // 已部署的旧版本可能保留改选候选配置。只读时仅解析基础办理人，
+        // 避免未填完或已失效的候选来源阻断前序审批。
+        NextApproverSelectionPolicy.SourceType sourceType = null;
+        List<NextApproverSelectionPolicy.Scope> scopes = List.of();
+        String resolverCode = null;
+        Map<String, Object> extraParams = Map.of();
+        if (editable) {
+            sourceType = sourceType(normalized.sourceType(), userTask);
+            scopes = readScopes(normalized.rawScopes(), userTask);
+            resolverCode = normalized.resolverCode();
+            extraParams = readExtraParams(normalized.extraParams(), userTask);
+            if (sourceType == null) {
+                throw invalid(userTask,
+                        "可修改时必须配置 SCOPE、RESOLVER 或 NODE_ASSIGNMENT 数据源");
+            }
+            if (sourceType == NextApproverSelectionPolicy.SourceType.SCOPE
+                    && scopes.isEmpty()) {
+                throw invalid(userTask, "SCOPE 数据源必须至少配置一个人员范围");
+            }
+            if (sourceType == NextApproverSelectionPolicy.SourceType.RESOLVER
+                    && !StringUtils.hasText(resolverCode)) {
+                throw invalid(userTask, "RESOLVER 数据源必须配置 resolverCode");
+            }
+        } else if (visible) {
+            sourceType = NextApproverSelectionPolicy.SourceType.NODE_ASSIGNMENT;
         }
 
         Map<String, Object> canonical = new LinkedHashMap<>();
@@ -165,6 +167,9 @@ public class NextApproverSelectionPolicyReader {
             value.put("type", scope.type().name());
             value.put("values", scope.values());
             value.put("includeChildren", scope.includeChildren());
+            if (scope.relativeOrganization() != null) {
+                value.put("relativeOrganization", objectMapper.valueToTree(scope.relativeOrganization()));
+            }
             return value;
         }).toList());
         canonical.put("resolverCode", resolverCode);
@@ -377,6 +382,17 @@ public class NextApproverSelectionPolicyReader {
             throw invalid(userTask, "不支持的人员范围类型: " + rawType);
         }
         List<String> values = stringList(scope.get("values"));
+        if (type == NextApproverSelectionPolicy.ScopeType.RELATIVE_ORGANIZATION) {
+            RelativeOrganizationScope relative;
+            try {
+                relative = RelativeOrganizationScope.read(scope);
+            } catch (IllegalArgumentException exception) {
+                throw invalid(userTask, exception.getMessage());
+            }
+            return new NextApproverSelectionPolicy.Scope(type,
+                    relative.subject() == RelativeOrganizationScope.Subject.FIXED_USER ? values : List.of(),
+                    booleanValue(scope.get("includeChildren"), false), relative);
+        }
         if (type != NextApproverSelectionPolicy.ScopeType.ALL_USERS
                 && values.isEmpty()) {
             throw invalid(userTask, type.name() + " 人员范围不能为空");

@@ -116,7 +116,7 @@
           <div class="search-bar">
             <el-input
               v-model="searchKeyword"
-              placeholder="搜索名称或标识"
+              placeholder="搜索名称或编码"
               clearable
               @keyup.enter="handleSearch"
             >
@@ -145,14 +145,15 @@
           >
             <el-table-column v-if="multiple" type="selection" width="55" />
             <el-table-column prop="name" label="名称" min-width="150" />
-            <el-table-column prop="code" label="标识" width="120" />
-            <el-table-column label="类型" width="100">
-              <template #default="{ row }">
-                <el-tag size="small" :type="getEntityTypeTag(row.entityType)">
-                  {{ getEntityTypeLabel(row.entityType) }}
-                </el-tag>
-              </template>
-            </el-table-column>
+            <el-table-column prop="code" label="编码" width="120" />
+            <template v-if="entityType === 'USER' && !dataSource">
+              <el-table-column prop="orgName" label="所属组织" min-width="140" show-overflow-tooltip>
+                <template #default="{ row }">{{ row.orgName || '—' }}</template>
+              </el-table-column>
+              <el-table-column prop="deptName" label="所属部门" min-width="140" show-overflow-tooltip>
+                <template #default="{ row }">{{ row.deptName || '—' }}</template>
+              </el-table-column>
+            </template>
             <el-table-column prop="status" label="状态" width="80">
               <template #default="{ row }">
                 <el-tag v-if="isDeletedRow(row)" size="small" type="info">已删除</el-tag>

@@ -759,6 +759,52 @@ assert.equal(
   '隐藏配置中的未知数据源也不得静默进入 BPMN'
 )
 
+for (const source of [
+  { type: 'SCOPE', rules: [] },
+  { type: 'SCOPE', rules: [{ type: 'USER', values: [] }] },
+  { type: 'RESOLVER', resolverCode: '' }
+]) {
+  const originalSource = structuredClone(source)
+  const readonlyConfig = { visible: true, editable: false, source }
+  assert.equal(validateNextApproverSelectionConfig(readonlyConfig).valid, true)
+  assert.equal(validateNextApproverSelectionConfig({ ...readonlyConfig, editable: true }).valid, false)
+  assert.deepEqual(
+    buildAssigneeConfig({ assigneeType: 'user', nextApproverSelection: readonlyConfig }).nextApproverSelection,
+    { version: 1, visible: true, editable: false, source: { type: 'NODE_ASSIGNMENT' } }
+  )
+  assert.deepEqual(readonlyConfig.source, originalSource)
+}
+
+const relativeScope = {
+  type: 'RELATIVE_ORGANIZATION',
+  subject: 'PROCESS_INITIATOR',
+  anchor: 'DEPARTMENT',
+  lookup: 'BUSINESS_LEVEL',
+  businessLevelCode: 'COMPANY',
+  includeChildren: true,
+  values: []
+}
+const relativeConfig = rule => ({
+  visible: true,
+  editable: true,
+  source: { type: 'SCOPE', rules: [rule] }
+})
+assert.deepEqual(
+  buildAssigneeConfig({ assigneeType: 'user', nextApproverSelection: relativeConfig(relativeScope) })
+    .nextApproverSelection.source.rules,
+  [relativeScope]
+)
+assert.equal(validateNextApproverSelectionConfig(relativeConfig(relativeScope)).valid, true)
+for (const incomplete of [
+  { subject: 'FIXED_USER', values: [] },
+  { subject: 'FIXED_USER', values: ['alice', 'bob'] },
+  { anchor: '' },
+  { lookup: 'UNKNOWN' },
+  { businessLevelCode: '' }
+]) {
+  assert.equal(validateNextApproverSelectionConfig(relativeConfig({ ...relativeScope, ...incomplete })).valid, false)
+}
+
 const assignmentSourcePreview = normalizeNextApproverPreview({
   status: 'READY',
   scopeKey: 'assignment-source',

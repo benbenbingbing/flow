@@ -1,5 +1,7 @@
 package com.workflow.process.task.infrastructure.persistence.provider;
 
+import static com.workflow.process.assignment.domain.AllEnabledUserAssignment.SQL_CANDIDATE_GROUP;
+
 import com.workflow.integration.database.api.query.DatabaseQuerySql;
 import com.workflow.process.task.application.model.TaskInboxQuery;
 import org.apache.ibatis.builder.annotation.ProviderContext;
@@ -23,7 +25,9 @@ public class TaskInboxSqlProvider {
             (EXISTS (SELECT 1 FROM process_task_candidate_user cu
                       WHERE cu.process_task_id=pt.id AND cu.user_id IN (u.id,u.username))
              OR EXISTS (SELECT 1 FROM process_task_candidate_group cg WHERE cg.process_task_id=pt.id AND (
-                 EXISTS (SELECT 1 FROM sys_user_group ug JOIN sys_group g ON g.id=ug.group_id
+                 cg.group_code =
+            """ + SQL_CANDIDATE_GROUP + """
+                 OR EXISTS (SELECT 1 FROM sys_user_group ug JOIN sys_group g ON g.id=ug.group_id
                          WHERE ug.user_id=u.id AND g.deleted=0 AND g.status='0'
                            AND SUBSTR(cg.group_code,1,5) != 'ROLE_' AND cg.group_code IN (g.id,g.group_code))
                  OR EXISTS (SELECT 1 FROM sys_user_role ur JOIN sys_role r ON r.id=ur.role_id
@@ -32,7 +36,8 @@ public class TaskInboxSqlProvider {
             """;
     private static final String ENGINE_CANDIDATES = """
             EXISTS (SELECT 1 FROM ACT_RU_IDENTITYLINK c WHERE c.TASK_ID_=ft.ID_ AND c.TYPE_='candidate' AND (
-                c.USER_ID_ IN (u.id,u.username)
+                c.USER_ID_ IN (u.id,u.username) OR c.GROUP_ID_ =
+            """ + SQL_CANDIDATE_GROUP + """
                 OR EXISTS (SELECT 1 FROM sys_user_group ug JOIN sys_group g ON g.id=ug.group_id
                         WHERE ug.user_id=u.id AND g.deleted=0 AND g.status='0' AND SUBSTR(c.GROUP_ID_,1,5) != 'ROLE_'
                           AND c.GROUP_ID_ IN (g.id,g.group_code))

@@ -7,6 +7,7 @@
         :model-value="entityData"
         @update:model-value="(val) => emit('update:entityData', val)"
         :readonly="formReadonly"
+        :approval-required-field-codes="approvalRequiredFieldCodes"
         :mode="mode"
         :show-header="false"
         :node-root-parent-id="nodeRootParentId"
@@ -102,6 +103,7 @@ const props = defineProps<{
   entityData: any
   approvalNormalForm: any
   formReadonly: boolean
+  approvalRequiredFieldCodes?: string[]
   mode: string
   entityCode?: string
   entityDefinition?: any

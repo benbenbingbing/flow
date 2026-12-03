@@ -1,7 +1,12 @@
 package com.workflow.process.definition.application;
 
+import com.workflow.process.assignment.domain.AllEnabledUserAssignment;
+import com.workflow.process.assignment.application.RelativePositionPredecessor;
+
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.workflow.port.system.SysOrganizationPort;
 import com.workflow.process.sla.calendar.application.model.WorkCalendarResolutionSnapshot;
 import com.workflow.process.sla.calendar.application.WorkCalendarService;
 import com.workflow.process.sla.calendar.application.model.WorkCalendarSnapshot;
@@ -17,6 +22,7 @@ import com.workflow.process.assignment.application.NodeAssignmentReferenceResolv
 import com.workflow.process.instance.application.WorkflowReservedVariables;
 import com.workflow.process.task.application.nextapproval.NextApproverSelectionNormalizer;
 import com.workflow.process.task.application.nextapproval.NextApproverSelectionNormalizer.NormalizedSelection;
+import com.workflow.process.task.application.nextapproval.model.RelativeOrganizationScope;
 import com.workflow.process.task.infrastructure.MultiInstanceVariableNames;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -70,6 +76,9 @@ public class ProcessBpmnPublishSanitizer {
 
     @Autowired
     private PersonResolverRuntimeService personResolverRuntimeService;
+
+    @Autowired
+    private SysOrganizationPort organizationDirectory;
 
     @Autowired
     private EntityUserPathBpmnCompiler entityUserPathBpmnCompiler;
@@ -178,6 +187,7 @@ public class ProcessBpmnPublishSanitizer {
             }
         }
         result = validateNextApproverSelections(result, processConfigId);
+        RelativePositionPredecessor.validateBpmn(result, objectMapper);
         // 接口条件只允许调用固定入口，配置和实现必须在部署前校验完成。
         if (result.contains("sequenceFlowCondition")) {
             if (sequenceFlowConditionBpmnCompiler == null) {
@@ -665,12 +675,27 @@ public class ProcessBpmnPublishSanitizer {
                 ? value : null;
     }
 
+    /** 发布时核对字典编码，避免流程在运行时才发现所配置的业务层级不可用。 */
+    private void validateRelativeOrganizationScope(String nodeId, Map<String, Object> rule) {
+        RelativeOrganizationScope relative;
+        try {
+            relative = RelativeOrganizationScope.read(rule);
+        } catch (IllegalArgumentException exception) {
+            throw nextApproverConfigError(nodeId, exception.getMessage());
+        }
+        if (relative.lookup() == RelativeOrganizationScope.Lookup.BUSINESS_LEVEL
+                && (organizationDirectory == null
+                || !organizationDirectory.isOrganizationBusinessLevelEnabled(relative.businessLevelCode()))) {
+            throw nextApproverConfigError(nodeId, "相对组织人员的业务层级未启用: " + relative.businessLevelCode());
+        }
+    }
+
     /**
      * 发布时校验下一节点审批人展示/修改配置，防止无效策略进入不可变部署。
      *
-     * @param bpmnXml BPMNXML，作为 {@code rewriteConfiguredElements} 的输入影响后续处理
-     * @param processConfigId 流程配置ID，后续用于校验下一步审批人{@code selections}时定位或关联目标
-     * @return 校验后的下一步审批人{@code selections}文本，供调用方比较或展示
+     * @param bpmnXml 待发布的流程定义
+     * @param processConfigId 用于校验扩展人员来源的流程配置 ID
+     * @return 校验后的 BPMN 文本
      */
     private String validateNextApproverSelections(
             String bpmnXml,
@@ -703,6 +728,11 @@ public class ProcessBpmnPublishSanitizer {
                     }
                     var selection = assigneeConfig.path(
                             "nextApproverSelection");
+                    boolean allEnabledUsers = AllEnabledUserAssignment.SOURCE.equalsIgnoreCase(
+                            assigneeConfig.path("assigneeType").asText("").trim());
+                    if (allEnabledUsers && (multiInstance || !"CLAIM".equals(assigneeConfig.path("handlingMode").asText("")))) {
+                        throw nextApproverConfigError(element.id(), "全部启用用户只用于本节点的共享抢占任务");
+                    }
                     if (selection.isMissingNode() || selection.isNull()) {
                         // 隐藏的 v2 多实例没有前序人工覆盖入口，基础配置必须
                         // 能直接生成参与人，防止空 collection 跳过审批。
@@ -738,6 +768,9 @@ public class ProcessBpmnPublishSanitizer {
                     }
                     boolean visible = normalized.visible();
                     boolean editable = normalized.editable();
+                    if (allEnabledUsers && (visible || editable)) {
+                        throw nextApproverConfigError(element.id(), "全员共享待办由本节点直接分配，无需前序选择审批人");
+                    }
                     if (editable && !visible) {
                         throw nextApproverConfigError(
                                 element.id(),
@@ -753,28 +786,21 @@ public class ProcessBpmnPublishSanitizer {
                             : normalized.sourceType()
                             .trim()
                             .toUpperCase(Locale.ROOT);
-                    if (type.isBlank()) {
-                        if (visible || editable) {
-                            throw nextApproverConfigError(
-                                    element.id(),
-                                    "展示或修改下一审批人时必须配置 source");
-                        }
-                        if (multiInstance) {
-                            validateEnumerableNodeAssignment(
-                                    element, assigneeConfig,
-                                    processConfigId);
-                        }
-                        return element;
+                    if (editable && type.isBlank()) {
+                        throw nextApproverConfigError(
+                                element.id(),
+                                "改选下一审批人时必须配置 source");
                     }
                     // 可编辑节点若有独立的受控范围/解析器，可以没有默认
                     // 人员，等待前序人工覆盖；NODE_ASSIGNMENT、只读或隐藏
                     // 节点仍必须能从基础配置直接得到参与人。
-                    boolean independentEditableSource = visible
-                            && editable
+                    boolean independentEditableSource = editable
                             && ("SCOPE".equals(type)
                             || "RESOLVER".equals(type));
-                    if (multiInstance
-                            && !independentEditableSource) {
+                    boolean previewsNodeAssignment = visible
+                            && (!editable || "NODE_ASSIGNMENT".equals(type));
+                    if (previewsNodeAssignment
+                            || (multiInstance && !independentEditableSource)) {
                         validateEnumerableNodeAssignment(
                                 element, assigneeConfig,
                                 processConfigId);
@@ -791,7 +817,7 @@ public class ProcessBpmnPublishSanitizer {
                                     element.id(),
                                     "SCOPE source.rules 必须是数组");
                         }
-                        if ((visible || editable) && rules.isEmpty()) {
+                        if (editable && rules.isEmpty()) {
                             throw nextApproverConfigError(
                                     element.id(),
                                     "SCOPE source.rules 不能为空");
@@ -801,7 +827,8 @@ public class ProcessBpmnPublishSanitizer {
                                 "USER",
                                 "ROLE",
                                 "GROUP",
-                                "ORGANIZATION");
+                                "ORGANIZATION",
+                                "RELATIVE_ORGANIZATION");
                         for (var rule : rules) {
                             if (!rule.isObject()) {
                                 throw nextApproverConfigError(
@@ -818,7 +845,11 @@ public class ProcessBpmnPublishSanitizer {
                                         "不支持的 SCOPE rule.type: "
                                                 + ruleType);
                             }
-                            if (!"ALL_USERS".equals(ruleType)
+                            // 关闭改选后，仅在再次启用时要求补齐旧规则的人员范围。
+                            if (editable && "RELATIVE_ORGANIZATION".equals(ruleType)) {
+                                validateRelativeOrganizationScope(element.id(),
+                                        objectMapper.convertValue(rule, new TypeReference<Map<String, Object>>() {}));
+                            } else if (editable && !"ALL_USERS".equals(ruleType)
                                     && (!rule.path("values").isArray()
                                     || rule.path("values").isEmpty())) {
                                 throw nextApproverConfigError(
@@ -834,6 +865,10 @@ public class ProcessBpmnPublishSanitizer {
                             }
                         }
                     } else if ("RESOLVER".equals(type)) {
+                        // 只读展示由基础办理人配置解析，无需校验旧候选接口的可用性。
+                        if (!editable) {
+                            return element;
+                        }
                         String resolverCode = normalized.resolverCode() == null
                                 ? "" : normalized.resolverCode().trim();
                         if (resolverCode.isBlank()) {
@@ -871,16 +906,7 @@ public class ProcessBpmnPublishSanitizer {
                                 false,
                                 processConfigId,
                                 normalized.extraParams());
-                    } else if ("NODE_ASSIGNMENT".equals(type)) {
-                        // 隐藏配置是设计器默认占位，不得反向要求旧节点已经配置
-                        // 可枚举办理人；真正启用展示/改选时才执行安全校验。
-                        if ((visible || editable)
-                                && !multiInstance) {
-                            validateEnumerableNodeAssignment(
-                                    element, assigneeConfig,
-                                    processConfigId);
-                        }
-                    } else {
+                    } else if (!type.isBlank() && !"NODE_ASSIGNMENT".equals(type)) {
                         throw nextApproverConfigError(
                                 element.id(),
                                 "source.type 仅支持 SCOPE 或 RESOLVER，或使用 NODE_ASSIGNMENT");

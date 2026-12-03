@@ -58,6 +58,19 @@ class RelativeOrgPositionProcessInspectorTest {
     }
 
     @Test
+    void nodeEntrySubjectsDoNotRequireTheInitiatorsOrganization() {
+        RepositoryService repository = mock(RepositoryService.class);
+        var inspector = new RelativeOrgPositionProcessInspector(repository, new ObjectMapper());
+        for (String subject : java.util.List.of("ENTITY_USER_FIELD", "PREDECESSOR_HANDLER")) {
+            when(repository.getBpmnModel(subject)).thenReturn(model(task("review", """
+                    {"assignmentConfigVersion":2,"assigneeType":"interface","resolverCode":"relativeOrgPosition",
+                     "extraParams":{"subject":"%s"}}
+                    """.formatted(subject))));
+            assertFalse(inspector.requiresInitiatorOrganizationSnapshot(subject));
+        }
+    }
+
+    @Test
     void legacyStaticAssignmentIgnoresStaleBaseRelativeResolver() {
         RepositoryService repository = mock(RepositoryService.class);
         RelativeOrgPositionProcessInspector inspector =

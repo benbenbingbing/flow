@@ -51,6 +51,7 @@ class EntityUserPathAdapterTest {
     @Test void userCanBeEndpointAndStillExpandIntoDepartment() {
         var options = adapter.options("expense", List.of());
         assertTrue(options.get(0).terminal());
+        assertTrue(options.get(0).expandable());
         assertEquals("sys_user", options.get(0).step().targetEntityCode());
         var next = adapter.options("expense", List.of(path.get(0)));
         assertEquals("所属部门", next.get(0).label());
@@ -87,8 +88,72 @@ class EntityUserPathAdapterTest {
         verify(mapper, never()).select(argThat(sql -> sql.sql().contains("username IN")));
 
         submitter.setIsSystem(false);
-        assertTrue(adapter.options("expense", List.of()).isEmpty());
+        assertEquals("USER_ID_FIELD", adapter.options("expense", List.of()).get(0).step().type());
         assertThrows(EntityUserReferenceException.class, () -> adapter.describe("expense", submitterPath, List.of()));
+    }
+
+    @Test void auditFieldsRemainUsableBeforeAndAfterMetadataUpgrade() {
+        EntityField creator = field("create_by", EntityField.FieldType.STRING, null);
+        EntityField updater = field("update_by", EntityField.FieldType.REFERENCE, "sys_user");
+        creator.setIsSystem(true);
+        updater.setIsSystem(true);
+        root.setFields(List.of(creator, updater));
+
+        var options = adapter.options("expense", List.of());
+        assertEquals(List.of("create_by", "update_by"), options.stream().map(option -> option.step().code()).toList());
+        for (var option : options) {
+            assertEquals("REFERENCE_FIELD", option.step().type());
+            assertEquals("sys_user", option.step().targetEntityCode());
+            assertTrue(option.expandable());
+            assertFalse(option.multiple());
+        }
+
+        var oldStep = List.of(new Step("USER_ID_FIELD", "update_by", "sys_user"));
+        var description = adapter.describe("expense", oldStep, List.of());
+        when(mapper.select(any())).thenReturn(List.of(Map.of("id", "r1", "link_value", "u1")),
+                List.of(Map.of("id", "u1", "username", "alice")));
+        assertEquals(List.of("alice"), adapter.readUserKeys("expense", "r1", oldStep, description.versions()));
+        verify(mapper, never()).select(argThat(sql -> sql.sql().contains("username IN")));
+        assertEquals(EntityField.FieldType.STRING, creator.getFieldType());
+
+        when(mapper.select(any())).thenReturn(List.of(Map.of("id", "r1", "link_value", "system")));
+        assertTrue(adapter.readUserKeys("expense", "r1", List.of(options.get(0).step()), List.of()).isEmpty());
+        assertTrue(adapter.readUserKeys("expense", "r1", oldStep, List.of()).isEmpty());
+
+        when(mapper.select(any())).thenReturn(List.of(Map.of("id", "r1", "link_value", "[legacy]")), List.of());
+        assertTrue(adapter.readUserKeys("expense", "r1", List.of(options.get(0).step()), List.of()).isEmpty());
+    }
+
+    @Test void textFieldsAreSelectableOnlyAsEndpointsAndUseExactUserIds() {
+        EntityField owner = field("ownerId", EntityField.FieldType.STRING, null);
+        owner.setDbColumnName("external_owner_id");
+        root.setFields(List.of(owner, field("name", EntityField.FieldType.STRING, null),
+                field("notes", EntityField.FieldType.TEXT, null), field("amount", EntityField.FieldType.INTEGER, null)));
+        var options = adapter.options("expense", List.of());
+        assertEquals(List.of("ownerId", "name"), options.stream().map(option -> option.step().code()).toList());
+        var option = options.get(0);
+        assertTrue(option.terminal());
+        assertFalse(option.expandable());
+        var selection = List.of(option.step());
+        assertTrue(adapter.options("expense", selection).isEmpty());
+        assertThrows(EntityUserReferenceException.class,
+                () -> adapter.describe("expense", List.of(option.step(), path.get(1), path.get(2)), List.of()));
+        assertThrows(EntityUserReferenceException.class,
+                () -> adapter.describe("expense", List.of(new Step("USER_ID_FIELD", "notes", null)), List.of()));
+
+        var description = adapter.describe("expense", selection, List.of());
+        assertFalse(description.multiple());
+        when(mapper.select(any())).thenReturn(List.of(Map.of("id", "r1", "link_value", "u1")),
+                List.of(Map.of("id", "u1", "username", "alice")));
+        assertEquals(List.of("alice"), adapter.readUserKeys("expense", "r1", selection, description.versions()));
+        verify(mapper).select(argThat(sql -> sql.sql().contains("`external_owner_id` AS link_value")));
+        when(mapper.select(any())).thenReturn(List.of(Map.of("id", "r1", "link_value", "U1")),
+                List.of(Map.of("id", "u1", "username", "alice")));
+        assertTrue(adapter.readUserKeys("expense", "r1", selection, description.versions()).isEmpty());
+        when(mapper.select(any())).thenReturn(List.of(Map.of("id", "r1", "link_value", "u1,u2")), List.of());
+        assertTrue(adapter.readUserKeys("expense", "r1", selection, description.versions()).isEmpty());
+        verify(mapper).select(argThat(sql -> sql.sql().contains("deleted = 0 AND status = ? AND id IN (?)")
+                && sql.parameters().stream().map(ParameterizedSql.Parameter::value).toList().equals(List.of("0", "u1,u2"))));
     }
 
     @Test void userDepartmentCreatorMayReturnToTheSameUser() {
@@ -171,7 +236,7 @@ class EntityUserPathAdapterTest {
     @Test void explicitRelationCanBeTraversedInBothDirections() {
         definition("line", false);
         EntityField parent = field("expense_id", EntityField.FieldType.STRING, null);
-        var line = snapshot("line", List.of(parent, field("owner", EntityField.FieldType.REFERENCE, "sys_user")));
+        var line = snapshot("line", List.of(parent, field("owner", EntityField.FieldType.STRING, null)));
         var relation = new com.workflow.entity.data.infrastructure.persistence.record.EntityRelation();
         relation.setRelationCode("lines"); relation.setRelationName("明细"); relation.setParentEntityId("expense");
         relation.setParentEntityCode("expense"); relation.setChildEntityId("line"); relation.setChildEntityCode("line");
@@ -179,7 +244,7 @@ class EntityUserPathAdapterTest {
         relation.setRelationType(com.workflow.entity.data.infrastructure.persistence.record.EntityRelation.RelationType.ONE_TO_MANY);
         root.setRelations(List.of(relation));
         when(relations.selectAllByChildEntityId("line")).thenReturn(List.of(relation));
-        var forward = List.of(new Step("RELATION", "lines", "line"), new Step("REFERENCE_FIELD", "owner", "sys_user"));
+        var forward = List.of(new Step("RELATION", "lines", "line"), new Step("USER_ID_FIELD", "owner", "sys_user"));
         assertTrue(adapter.describe("expense", forward, List.of()).multiple());
         var back = List.of(new Step("PARENT_RELATION", "lines", "expense"), path.get(0));
         assertFalse(adapter.describe("line", back, List.of()).multiple());
@@ -188,7 +253,7 @@ class EntityUserPathAdapterTest {
                 List.of(Map.of("id", "line1", "link_value", "r1"), Map.of("id", "line2", "link_value", "r1")),
                 List.of(Map.of("id", "line1"), Map.of("id", "line2")),
                 List.of(Map.of("id", "line1", "link_value", "u1"), Map.of("id", "line2", "link_value", "u1")),
-                List.of(Map.of("id", "u1", "deleted", 0)), List.of(Map.of("id", "u1", "username", "alice")));
+                List.of(Map.of("id", "u1", "username", "alice")));
         assertEquals(List.of("alice"), adapter.readUserKeys("expense", "r1", forward, List.of()));
     }
 

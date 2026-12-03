@@ -392,7 +392,8 @@ class ProcessProgressRuntimeServiceTest {
                           <flowable:property name="approvalConfig"
                             value="{&quot;enabled&quot;:true,&quot;commentLabel&quot;:&quot;旧版审批意见&quot;,&quot;options&quot;:[
                               {&quot;value&quot;:&quot;legacyApprove&quot;,&quot;label&quot;:&quot;旧版通过&quot;},
-                              {&quot;value&quot;:&quot;reject&quot;,&quot;remarkRequired&quot;:true}
+                              {&quot;value&quot;:&quot;reject&quot;,&quot;remarkRequired&quot;:true,
+                               &quot;requiredFieldCodes&quot;:[&quot;correction&quot;,&quot;reviewAttachment&quot;]}
                             ]}" />
                         </flowable:properties>
                       </bpmn:extensionElements>
@@ -414,6 +415,9 @@ class ProcessProgressRuntimeServiceTest {
                 progress.getApprovalConfig().getOptions().get(0).getValue());
         assertEquals(Boolean.FALSE, progress.getApprovalConfig().getOptions().get(0).getRemarkRequired());
         assertTrue(progress.getApprovalConfig().getOptions().get(1).getRemarkRequired());
+        assertEquals(List.of(), progress.getApprovalConfig().getOptions().get(0).getRequiredFieldCodes());
+        assertEquals(List.of("correction", "reviewAttachment"),
+                progress.getApprovalConfig().getOptions().get(1).getRequiredFieldCodes());
         verify(fixture.snapshotService).getVersionByProcessDefinitionId("pd-1");
     }
 

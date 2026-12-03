@@ -317,7 +317,7 @@ try {
   console.log('form node drag browser acceptance passed: click selection, mouse/touch hold-to-drag, grid resize, save/reload, publish and nested reordering')
 } catch (error) {
   if (ws?.readyState === WebSocket.OPEN) {
-    console.error(await evaluate(`JSON.stringify({orders:window.dragTest?.state.orders,parentLabels:[...document.querySelectorAll('.el-form-item')].filter(e=>e.querySelector('.el-form-item__label')?.textContent.includes('父容器')).map(e=>e.querySelector('.el-select__placeholder')?.textContent),nodes:[...document.querySelectorAll('.form-node-design-item[data-node-id="moving"]')].map(e=>({parent:e.closest('.form-node-drop-zone').dataset.formNodeParentId}))})`))
+    console.error(await evaluate(`JSON.stringify({orders:window.dragTest?.state.orders,parentLabels:[...document.querySelectorAll('.el-form-item')].filter(e=>e.querySelector('.el-form-item__label')?.textContent.includes('父容器')).map(e=>e.querySelector('.el-select__placeholder')?.textContent),nodes:[...document.querySelectorAll('.form-node-design-item[data-node-id="moving"]')].map(e=>({parent:e.closest('.form-node-drop-zone')?.dataset.formNodeParentId}))})`))
     const screenshot = await send('Page.captureScreenshot', { format: 'png' })
     writeFileSync('/tmp/flow-form-node-drag-failure.png', Buffer.from(screenshot.data, 'base64'))
   }

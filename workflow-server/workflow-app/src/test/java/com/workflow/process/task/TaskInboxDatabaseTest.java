@@ -4,6 +4,7 @@ import com.workflow.port.system.SysGroupPort;
 import com.workflow.port.system.SysUserGroupPort;
 
 import com.workflow.process.task.application.model.TaskInboxQuery;
+import com.workflow.process.assignment.domain.AllEnabledUserAssignment;
 
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.DbType;
@@ -173,6 +174,34 @@ class TaskInboxDatabaseTest {
         assertEquals(0, visible("carol"));
         jdbc.update("UPDATE sys_user SET status='1' WHERE username='alice'");
         assertEquals(0, visible("alice"));
+    }
+
+    @Test void sharedCandidatePersistsOneScopeAndFiltersByLiveAccountAndClaim() {
+        String task = start();
+        var engineTasks = engine.getTaskService();
+        transaction(() -> {
+            engineTasks.deleteCandidateUser(task, "alice");
+            engineTasks.deleteCandidateGroup(task, "reviewers");
+            engineTasks.deleteCandidateGroup(task, "ROLE_auditors");
+            engineTasks.addCandidateGroup(task, AllEnabledUserAssignment.CANDIDATE_GROUP);
+        });
+        assertEquals(1, count("process_task"));
+        assertEquals(0, count("process_task_candidate_user"));
+        assertEquals(1, count("process_task_candidate_group"));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM ACT_RU_IDENTITYLINK WHERE TASK_ID_=? AND TYPE_='candidate'", Integer.class, task));
+        assertEquals(AllEnabledUserAssignment.LABEL, tasks.selectByTaskId(task).getAssigneeName());
+        assertEquals(1, visible("outsider"));
+        assertEquals(1, tasks.selectTodoByUser("outsider").size());
+        jdbc.update("INSERT INTO sys_user VALUES ('new-id','new-user','新用户',0,'0')");
+        assertEquals(1, visible("new-user"));
+        jdbc.update("UPDATE process_task SET inbox_identity_ready=0");
+        assertEquals(1, visible("outsider"));
+        jdbc.update("UPDATE sys_user SET status='1' WHERE username='outsider'");
+        assertEquals(0, visible("outsider"));
+        engineTasks.claim(task, "alice");
+        assertEquals(0, visible("bob"));
+        assertEquals(1, visible("alice"));
     }
 
     @Test void claimUnclaimCandidateReplacementAndCompletionStayConsistent() {
@@ -418,7 +447,7 @@ class TaskInboxDatabaseTest {
         }
         jdbc.execute("CREATE TABLE process_task (" + String.join(",", columns) + ",UNIQUE(task_id))");
         jdbc.execute("CREATE TABLE process_task_candidate_user(id VARCHAR(64) PRIMARY KEY,process_task_id BIGINT,user_id VARCHAR(64),sort_order INT,create_time TIMESTAMP,UNIQUE(process_task_id,user_id))");
-        jdbc.execute("CREATE TABLE process_task_candidate_group(id VARCHAR(64) PRIMARY KEY,process_task_id BIGINT,group_code VARCHAR(64),sort_order INT,create_time TIMESTAMP,UNIQUE(process_task_id,group_code))");
+        jdbc.execute("CREATE TABLE process_task_candidate_group(id VARCHAR(64) PRIMARY KEY,process_task_id BIGINT,group_code VARCHAR(100),sort_order INT,create_time TIMESTAMP,UNIQUE(process_task_id,group_code))");
                 } else {
             // 在 MySQL 上使用原始建表和本次真实迁移，覆盖长度、默认值、唯一约束与索引。
             String baseline;

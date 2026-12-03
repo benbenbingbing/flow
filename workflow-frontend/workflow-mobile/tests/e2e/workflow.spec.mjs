@@ -23,7 +23,7 @@ async function fixture(page, { actions, eventResult, theme = () => DEFAULT_MOBIL
     else if (['/process-task/todo', '/process-task/done', '/process-instance/my-started', '/process-cc/my-cc'].includes(endpoint)) data = { records: [row], total: 1 }
     else if (endpoint === '/process-task/detail/task-test') data = { processTask: { taskId: 'task-test', status: 'todo', entityCode: 'test' } }
     else if (endpoint === '/process-instance/instance-test/progress') data = { status: 'RUNNING', activeNodes: ['review'], ...progress }
-    else if (endpoint === '/process-instance/instance-test/form-runtime') data = { status: 'RUNNING', processName: '测试流程', entityData: record, formConfig: form, ...progress, approvalConfig: { enabled: true, options: [{ value: 'approve', label: '通过' }, { value: 'reject', label: '驳回' }] } }
+    else if (endpoint === '/process-instance/instance-test/form-runtime') data = { status: 'RUNNING', processName: '测试流程', entityData: record, formConfig: form, approvalConfig: { enabled: true, options: [{ value: 'approve', label: '通过' }, { value: 'reject', label: '驳回' }] }, ...progress }
     else if (endpoint === '/entity/code/test') data = { id: 'entity-test', entityCode: 'test', fields: [] }
     else if (endpoint.startsWith('/ui-runtime/events/')) {
       if (endpoint.includes('/FORM_BUTTON_CLICK/')) { writes.push({ endpoint, body }); data = typeof eventResult === 'function' ? await eventResult(body) : eventResult || { effects: [] } }
@@ -464,6 +464,61 @@ test('通用日期范围和至少填一项校验拦截审批，修正后允许�
   expect(state.errors).toEqual([])
 })
 
+test('填写阶段远程预检携带关联草稿，审批提交只执行本地比较', async ({ page }) => {
+  const withRules = (node, rules) => ({ ...node, rules: { validation: { customValidators: { version: 1, rules } } } })
+  const form = { ...simpleForm(), nodes: [
+    field('customer', '', '客户'),
+    field('start', '', '开始数量', { fieldType: 'INTEGER', componentType: 'number' }),
+    withRules(field('end', '', '结束数量', { fieldType: 'INTEGER', componentType: 'number' }), [{
+      name: 'compare_fields', version: 1, triggers: ['CHANGE'],
+      params: { rules: [{ id: 'range', operator: 'GE', targetFieldCode: 'start', message: '结束数量不得小于开始数量' }] }
+    }]),
+    withRules(field('account', '', '账号'), [{
+      name: 'remote_field_precheck', version: 1, triggers: ['CHANGE'],
+      params: { providerCode: 'fixture', providerVersion: 1, fieldCodes: ['customer'] }
+    }])
+  ] }
+  const record = { id: 'record-test', name: '测试流程', entityCode: 'test', customer: '原客户', start: 10, end: 5, account: 'A' }
+  let attempts = 0
+  const state = await fixture(page, { form, record, complete: route => {
+    if (++attempts === 1) return route.fulfill({ status: 409, json: {
+      code: 409, errorCode: 'FORM_CROSS_FIELD_VALIDATION_FAILED', message: '服务器最终值未通过比较',
+      data: { fieldErrors: [{ fieldCode: 'end', ruleId: 'range', targetFieldCode: 'start', message: '服务器最终值未通过比较' }] }
+    } })
+    return route.fulfill({ json: { code: 200, data: {} } })
+  } })
+  const prechecks = []
+  await page.route('**/api/entity-form/form-test/field-precheck', async route => {
+    prechecks.push(route.request().postDataJSON())
+    await route.fulfill({ json: { code: 200, data: { valid: false, message: '请核对当前账号' } } })
+  })
+  await detail(page)
+  await page.getByPlaceholder('请输入客户').fill('未保存客户')
+  await expect(page.getByText('请核对当前账号')).toBeVisible()
+  expect(prechecks.at(-1)).toMatchObject({
+    fieldCode: 'account', value: 'A', trigger: 'CHANGE', formData: { customer: '未保存客户' },
+    configHash: 'graph-test', runtimeContext: { taskId: 'task-test', recordId: 'record-test' }
+  })
+
+  await submit(page)
+  const endField = page.locator('[data-field-code="end"]')
+  await expect(endField.getByText('结束数量不得小于开始数量')).toBeVisible()
+  expect(state.writes).toHaveLength(0)
+  await endField.locator('input').fill('11')
+  await expect(endField.getByText('结束数量不得小于开始数量')).toHaveCount(0)
+  const beforeSubmit = prechecks.length
+  await submit(page)
+  await expect(endField.getByText('服务器最终值未通过比较')).toBeVisible()
+  await page.locator('[data-field-code="start"] input').fill('9')
+  await expect(endField.getByText('服务器最终值未通过比较')).toHaveCount(0)
+  await submit(page)
+  await expect(page).toHaveURL(/inbox\/todo/)
+  expect(state.writes).toHaveLength(2)
+  expect(prechecks).toHaveLength(beforeSubmit)
+  expect(state.unexpected).toEqual([])
+  expect(state.errors).toEqual([])
+})
+
 test('第一层 Tab 与流程页签并列，嵌套 Tab 保留折叠；跨页签校验保留填写内容和发布坐标', async ({ page }) => {
   const form = { ...simpleForm(), nodes: [{ id: 'tabs', nodeType: 'TAB_SET' }, { id: 'first', parentId: 'tabs', nodeType: 'TAB', props: { label: '主要信息' } }, { id: 'second', parentId: 'tabs', nodeType: 'TAB', props: { label: '补充信息' } }, { id: 'nested', parentId: 'second', nodeType: 'TAB_SET' }, { id: 'notes', parentId: 'nested', nodeType: 'TAB', props: { label: '备注分组' } }, { id: 'checks', parentId: 'nested', nodeType: 'TAB', props: { label: '校验分组' } }, field('name', 'first', '事项名称'), field('note', 'notes', '备注'), field('required', 'checks', '补充说明', { required: true })] }
   const state = await fixture(page, { form })
@@ -731,6 +786,42 @@ test('驳回使用发布的动作选项；转办保持办理人协议', async ({
   await page.getByRole('button', { name: '确认', exact: true }).click()
   await expect(page).toHaveURL(/inbox\/todo/)
   expect(state.writes[1].body).toMatchObject({ action: 'transfer', transferTo: 'reviewer', taskId: 'task-test' })
+  expect(state.unexpected).toEqual([]); expect(state.errors).toEqual([])
+})
+
+test('审批项分别配置表单字段和审批意见，跳过缺失与只读字段', async ({ page }) => {
+  const form = { ...simpleForm(), nodes: [
+    field('name', '', '事项名称', { required: true }),
+    field('reviewNote', '', '核定说明'),
+    field('correction', '', '整改要求'),
+    field('readonlyNote', '', '只读说明', { readonly: true })
+  ] }
+  const state = await fixture(page, { form, progress: { approvalConfig: { enabled: true, commentLabel: '处理意见', options: [
+    { value: 'approve', label: '通过', requiredFieldCodes: ['reviewNote'] },
+    { value: 'reject', label: '驳回', remarkRequired: true, requiredFieldCodes: ['correction', 'readonlyNote', 'absentField'] }
+  ] } } })
+  await detail(page)
+  await submit(page)
+  const reviewError = page.locator('[data-field-code="reviewNote"] [role="alert"]')
+  const correctionError = page.locator('[data-field-code="correction"] [role="alert"]')
+  await expect(reviewError).toHaveText('请输入核定说明')
+  expect(state.writes).toHaveLength(0)
+
+  await page.getByRole('button', { name: '提交审批', exact: true }).click()
+  await page.getByRole('radio', { name: /驳回/ }).click()
+  await page.getByRole('button', { name: '确认提交', exact: true }).click()
+  await expect(correctionError).toHaveText('请输入整改要求')
+  await expect(reviewError).toHaveCount(0)
+  expect(state.writes).toHaveLength(0)
+  await page.getByPlaceholder('请输入整改要求').fill('请补交附件')
+  await submit(page)
+  await expect(page.getByText('请填写处理意见', { exact: true })).toBeVisible()
+  expect(state.writes).toHaveLength(0)
+  await page.getByPlaceholder('请输入处理意见').fill('请按整改要求补充')
+  await page.getByRole('button', { name: '确认提交', exact: true }).click()
+  await expect(page).toHaveURL(/inbox\/todo/)
+  expect(state.writes).toHaveLength(1)
+  expect(state.writes[0].body).toMatchObject({ action: 'reject', comment: '请按整改要求补充', formData: { correction: '请补交附件' } })
   expect(state.unexpected).toEqual([]); expect(state.errors).toEqual([])
 })
 

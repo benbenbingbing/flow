@@ -17,6 +17,27 @@ assert.equal(resolveRuntimeNodeField({ ...summary.node, props: { fieldCode: 'sum
 assert.deepEqual(applyRuntimeFieldDefaults({}, { nodes: [{ nodeType: 'FIELD', bindingType: 'NONE', props: { fieldCode: 'summary', defaultValue: 'fake' } }] }), {})
 assert.deepEqual(await validateRuntimeFields([summary], {}, { mode: 'edit' }), {})
 
+// 历史发布节点保留 NONE，实体字段标识在属性文档中。审批模式权限和显示组件仍需独立处理。
+const legacyApprovalNode = {
+  id: 'legacy-review-node', nodeType: 'FIELD', nodeKey: 'reviewNote', bindingType: 'NONE', bindingRef: null,
+  propsDocument: JSON.stringify({ fieldId: 'entity-review-field', fieldCode: 'reviewNote', label: '核定说明', componentType: 'input' })
+}
+const legacyApprovalForm = { nodes: [legacyApprovalNode, summary.node] }
+const [legacyApprovalField, displayField] = projectRuntimeFields(legacyApprovalForm).fields
+assert.equal(legacyApprovalField.bindingType, 'ENTITY_FIELD')
+assert.equal(legacyApprovalField.isDisplayOnly, false)
+assert.equal(legacyApprovalNode.bindingType, 'NONE')
+assert.equal(displayField.isDisplayOnly, true)
+const approvalOptions = { form: legacyApprovalForm, mode: 'approve', approvalRequiredFieldCodes: ['reviewNote'] }
+assert.ok((await validateRuntimeFields([legacyApprovalField], {}, approvalOptions)).reviewNote)
+assert.deepEqual(await validateRuntimeFields([legacyApprovalField], { reviewNote: '已核定' }, approvalOptions), {})
+const [legacyReadonlyField] = projectRuntimeFields({ nodes: [{
+  ...legacyApprovalNode,
+  rulesDocument: JSON.stringify({ extension: { modes: { approve: { editable: false } } } })
+}] }).fields
+assert.equal(runtimeFieldState(legacyReadonlyField, approvalOptions).editable, false)
+assert.deepEqual(await validateRuntimeFields([legacyReadonlyField], {}, approvalOptions), {})
+
 // 嵌套行可回填本行声明的只读字段。输入控件、隐藏字段和作用域继续各自检查。
 const form = { nodes: [
   { id: 'parent', nodeType: 'FIELD', bindingType: 'ENTITY_FIELD', props: { fieldCode: 'parentValue' } },

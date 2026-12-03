@@ -7,11 +7,12 @@
   </div>
 </template>
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import DOMPurify from 'dompurify'
 import FormFieldLabel from '@flow/workflow-core/vue/FormFieldLabel.vue'
 import { Icon as VanIcon } from 'vant'
 import { formatReadonlyValue } from '@flow/workflow-core/workflow/approval-display'
+import { auditUserReferenceFallback } from '@flow/workflow-core/form-runtime'
 import { isEntityStatusField, isProcessStatusField, resolveEntityStatusLabel, resolveProcessStatusLabel } from '@flow/workflow-core/entity-status-runtime'
 import { mobileFieldType } from './registry.js'
 import { resolveMobileLabelPosition } from './mobileFieldLayout.js'
@@ -22,9 +23,26 @@ const type = computed(() => mobileFieldType(props.field))
 const richText = computed(() => type.value === 'rich_text')
 const isFile = computed(() => ['file', 'image'].includes(type.value))
 const safeHtml = computed(() => DOMPurify.sanitize(String(props.modelValue || '—')))
+const auditFallback = computed(() => auditUserReferenceFallback(props.field, props.modelValue))
+const auditUserName = ref('')
+watch([auditFallback, () => props.modelValue, () => props.services.resolveEntitySelection], async ([label, value, resolve], _, onCleanup) => {
+  auditUserName.value = ''
+  if (label === undefined || value === 'system' || !resolve) return
+  // 字段值或服务切换后，旧请求不能覆盖下一条记录的审计身份。
+  let current = true
+  onCleanup(() => { current = false })
+  try {
+    const records = await props.services.resolveEntitySelection(props.field, [value])
+    const user = records?.find(record => String(record.id) === String(value))
+    if (current) auditUserName.value = user?.name || user?.nickname || user?.code || ''
+  } catch {
+    // 用户失效或目录暂不可用时继续显示保留的身份值。
+  }
+}, { immediate: true })
 const display = computed(() => {
   const value = props.modelValue
   if (value == null || value === '' || (Array.isArray(value) && !value.length)) return '—'
+  if (auditFallback.value !== undefined) return auditUserName.value || auditFallback.value
   // 只读详情也遵循密码组件的遮蔽语义，掩码仅用于展示，不能写回字段值。
   if (type.value === 'password') return '••••••••'
   if (isProcessStatusField(props.field)) return resolveProcessStatusLabel(value)

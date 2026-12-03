@@ -12,20 +12,22 @@ import { createPinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import 'element-plus/dist/index.css'
 import Preview from '/src/components/FormPreviewLinkage.vue'
-import Editor from '/src/components/form-designer/FormCrossFieldRuleEditor.vue'
-const rule = { version:1, rules:[{id:'range',operator:'GE',targetFieldCode:'start',message:'结束不得早于开始'}] }
-const fields = [{id:'s',fieldCode:'start',fieldLabel:'开始',fieldType:'INTEGER',componentType:'number'}, {id:'e',fieldCode:'end',fieldLabel:'结束',fieldType:'INTEGER',componentType:'number',validationRules:{min:0,crossField:rule}}]
+import Editor from '/src/components/FormCustomValidatorEditor.vue'
+import { registerApplicationExtensions } from '/src/extensions/register.js'
+registerApplicationExtensions()
+const rule = { version:1, rules:[{name:'compare_fields',version:1,triggers:['CHANGE'],params:{rules:[{id:'range',operator:'GE',targetFieldCode:'start',message:'结束不得早于开始'}]}}] }
+const fields = [{id:'s',fieldCode:'start',fieldLabel:'开始',fieldType:'INTEGER',componentType:'number'}, {id:'e',fieldCode:'end',fieldLabel:'结束',fieldType:'INTEGER',componentType:'number',validationRules:{min:0,customValidators:rule}}]
 // 测试表单不提供业务 ID，真实输入变化不会触发后端 FIELD_CHANGE 事件请求。
 const state = reactive({record:{start:10,end:5}, readonly:false, nodeTree:true, form:{formName:'跨字段校验验收',layoutType:'vertical', fields, nodes:[
  {id:'tabs',nodeType:'TAB_SET',propsDocument:{label:'时间范围'}},
  {id:'tab-a',parentId:'tabs',nodeType:'TAB_PANE',propsDocument:{label:'开始'}},
  {id:'tab-b',parentId:'tabs',nodeType:'TAB_PANE',propsDocument:{label:'结束'}},
  {id:'s',parentId:'tab-a',nodeType:'FIELD',bindingType:'ENTITY_FIELD',bindingRef:'start',propsDocument:{fieldType:'INTEGER',componentType:'number',label:'开始'}},
- {id:'e',parentId:'tab-b',nodeType:'FIELD',bindingType:'ENTITY_FIELD',bindingRef:'end',propsDocument:{fieldType:'INTEGER',componentType:'number',label:'结束'},rulesDocument:{validation:{min:0,crossField:rule}}}
+ {id:'e',parentId:'tab-b',nodeType:'FIELD',bindingType:'ENTITY_FIELD',bindingRef:'end',propsDocument:{fieldType:'INTEGER',componentType:'number',label:'结束'},rulesDocument:{validation:{min:0,customValidators:rule}}}
 ]}})
 const preview = ref()
 const app = createApp({ setup() {return () => h('main',{style:'padding:32px;max-width:900px'},[
- h('h2','跨字段比较'), h('section',{id:'editor'},[h(Editor,{field:state.form.fields[1],fields:state.form.fields,modelValue:state.form.fields[1].validationRules.crossField,'onUpdate:modelValue':value=>{state.form.fields[1].validationRules.crossField=value;state.form.nodes[4].rulesDocument.validation.crossField=value}})]),
+ h('h2','跨字段比较'), h('section',{id:'editor'},[h(Editor,{field:state.form.fields[1],fields:state.form.fields,allowComparison:true,modelValue:state.form.fields[1].validationRules.customValidators,'onUpdate:modelValue':value=>{state.form.fields[1].validationRules.customValidators=value;state.form.nodes[4].rulesDocument.validation.customValidators=value}})]),
  h('section',{id:'runtime',style:'margin-top:32px'},[h(Preview,{ref:preview,form:{...state.form,nodes:state.nodeTree?state.form.nodes:[]},modelValue:state.record,mode:'edit',readonly:state.readonly,'onUpdate:modelValue':value=>state.record=value})])
 ])}})
 app.use(createPinia()).use(ElementPlus).mount('#app')
@@ -56,7 +58,7 @@ async function evaluate(expression) {
   return result.result.value
 }
 try {
-  server = await createServer({cacheDir:path.join(fixture,'cache'),optimizeDeps:{entries:[path.join(fixture,'index.html')]},server:{host:'127.0.0.1',port:3398,strictPort:true}})
+  server = await createServer({cacheDir:path.join(fixture,'cache'),optimizeDeps:{entries:[path.join(fixture,'index.html')],include:['async-validator','axios']},server:{host:'127.0.0.1',port:3398,strictPort:true}})
   await server.listen()
   browser = spawn(chromePath,['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--remote-debugging-port=9398',`--user-data-dir=${profile}`,'about:blank'],{stdio:'ignore'})
   let targets
@@ -112,17 +114,65 @@ try {
   assert.equal(await evaluate(`document.querySelectorAll('#runtime .el-form-item__error').length`),0,'平铺表单修正为相等后清除提示')
   assert.equal(await evaluate('crossFieldTest.validate()'),true)
   await evaluate('crossFieldTest.state.nodeTree=true;crossFieldTest.settle()')
-  // 编辑器不包含填写关系、启用开关或模式选择；删除保存为显式空规则。
+  // 条件按钮位于对应规则的设置行末尾，弹窗确认后才写回规则。
   const editorText=await evaluate(`document.querySelector('#editor').textContent`)
   assert.ok(!editorText.includes('至少填写一项')&&!editorText.includes('适用模式'))
+  assert.match(editorText, /规则设置/)
+  assert.equal(await evaluate(`document.querySelector('#editor .cross-field-rule-title > strong + .cross-field-preview')?.textContent`), '结束 ≥ 开始', '预览紧跟规则标题')
+  assert.equal(await evaluate(`(() => {
+    const controls = [...document.querySelector('#editor .cross-field-rule-settings').children]
+    const centers = controls.map(control => {
+      const { top, height } = control.getBoundingClientRect()
+      return top + height / 2
+    })
+    return controls.length === 4 && Math.max(...centers) - Math.min(...centers) <= 1
+  })()`), true, '当前字段、运算符、目标字段和触发条件处于同一行')
+  assert.equal(await evaluate(`(() => {
+    const [field, operator] = document.querySelector('#editor .cross-field-rule-settings').children
+    const text = document.createRange()
+    text.selectNodeContents(field)
+    return operator.getBoundingClientRect().left - text.getBoundingClientRect().right <= 9
+  })()`), true, '短字段名与运算符之间只保留控件间距')
+  assert.equal(await evaluate(`document.querySelector('#editor [aria-label="启用触发条件"]') !== null`), false)
+  const openCondition = `document.querySelector('#editor .cross-field-rule-settings > button:last-child[aria-label="规则 1 的触发条件"]')`
+  assert.match(await evaluate(`${openCondition}.textContent`), /始终校验/)
+  const conditionToggle = `document.querySelector('[role="dialog"] [aria-label="启用触发条件"]')`
+  const conditionConfig = 'crossFieldTest.state.form.fields[1].validationRules.customValidators.rules[0].params.rules[0].condition'
+  const clickDialogButton = label =>
+    evaluate(`[...document.querySelectorAll('[role="dialog"] .el-dialog__footer button')].find(button=>button.textContent.trim()===${JSON.stringify(label)}).click();crossFieldTest.settle()`)
+  await evaluate(`${openCondition}.click();crossFieldTest.settle()`)
+  assert.equal(await evaluate(`${conditionToggle}.getAttribute('aria-checked')`), 'false')
+  await evaluate(`${conditionToggle}.click();crossFieldTest.settle()`)
+  await clickDialogButton('确定')
+  assert.match(await evaluate(`document.querySelector('[role="dialog"] [role="alert"]')?.textContent`), /请填写完整/)
+  await evaluate(`document.querySelector('[role="dialog"] .condition-property input').click();crossFieldTest.settle()`)
+  await evaluate(`[...document.querySelectorAll('.el-select-dropdown__item')].find(item=>item.checkVisibility()&&item.textContent.trim()==='开始').click();crossFieldTest.settle()`)
+  await evaluate(`document.querySelector('[role="dialog"] input[placeholder="输入值"]').focus()`)
+  await send('Input.insertText', { text: '10' })
+  assert.equal(await evaluate(conditionConfig), undefined, '编辑时保留规则原值')
+  await clickDialogButton('确定')
+  assert.deepEqual(await evaluate(`JSON.parse(JSON.stringify(${conditionConfig}.root.children[0]))`), {
+    type: 'CONDITION', property: 'start', operator: '==', value: '10'
+  })
+  assert.match(await evaluate(`${openCondition}.textContent`), /满足时校验/)
+  await evaluate(`${openCondition}.click();crossFieldTest.settle()`)
+  assert.equal(await evaluate(`document.querySelector('[role="dialog"] input[placeholder="输入值"]').value`), '10')
+  await evaluate(`${conditionToggle}.click();crossFieldTest.settle()`)
+  await clickDialogButton('取消')
+  assert.equal(await evaluate(conditionConfig + '.root.children[0].value'), '10', '取消后保留原条件')
+  await evaluate(`${openCondition}.click();crossFieldTest.settle()`)
+  await evaluate(`${conditionToggle}.click();crossFieldTest.settle()`)
+  await clickDialogButton('确定')
+  assert.equal(await evaluate(conditionConfig), undefined, '确认后移除已关闭的条件')
+  assert.match(await evaluate(`${openCondition}.textContent`), /始终校验/)
   await evaluate(`document.querySelector('#editor [aria-label="删除跨字段规则 1"]').click();crossFieldTest.settle()`)
-  assert.deepEqual(await evaluate('JSON.parse(JSON.stringify(crossFieldTest.state.form.fields[1].validationRules.crossField))'),{version:1,rules:[]})
+  assert.deepEqual(await evaluate('JSON.parse(JSON.stringify(crossFieldTest.state.form.fields[1].validationRules.customValidators.rules[0].params.rules))'),[])
   await evaluate(`([...document.querySelectorAll('#editor button')].find(button=>button.textContent.includes('添加规则'))).click();crossFieldTest.settle()`)
-  assert.equal(await evaluate('crossFieldTest.state.form.fields[1].validationRules.crossField.rules.length'),1)
-  assert.match(await evaluate('crossFieldTest.state.form.fields[1].validationRules.crossField.rules[0].id'),/^cf_[A-Za-z0-9_-]+$/)
-  assert.equal(await evaluate('crossFieldTest.state.form.fields[1].validationRules.crossField.rules[0].operator'),'GE')
+  assert.equal(await evaluate('crossFieldTest.state.form.fields[1].validationRules.customValidators.rules[0].params.rules.length'),1)
+  assert.match(await evaluate('crossFieldTest.state.form.fields[1].validationRules.customValidators.rules[0].params.rules[0].id'),/^cf_[A-Za-z0-9_-]+$/)
+  assert.equal(await evaluate('crossFieldTest.state.form.fields[1].validationRules.customValidators.rules[0].params.rules[0].operator'),'GE')
   assert.deepEqual(browserErrors,[])
-  console.log('cross-field browser acceptance passed: editor, native input, repeated blur/submit, flat form, hidden tab reveal, reference update, readonly, hidden, empty values, server errors, rule removal')
+  console.log('cross-field browser acceptance passed: editor, condition dialog, native input, repeated blur/submit, flat form, hidden tab reveal, reference update, readonly, hidden, empty values, server errors, rule removal')
 } finally {
   ws?.close();browser?.kill();await server?.close()
   await sleep(200)

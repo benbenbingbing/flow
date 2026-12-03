@@ -170,3 +170,18 @@ export const precheckFormFieldUnique = (
   formId: string,
   data: FormFieldUniquePrecheckRequest
 ): Promise<FormFieldUniquePrecheckResponse> => runtimeApi.precheckFormFieldUnique(formId, data)
+
+
+export interface FormFieldPrecheckProviderOption {
+  code: string
+  version: number
+  label: string
+  configurationSchema: Record<string, unknown>
+}
+
+export const getFormFieldPrecheckProviders = (): Promise<FormFieldPrecheckProviderOption[]> =>
+  runtimeApi.getFormFieldPrecheckProviders()
+
+export const precheckFormField = (
+  formId: string, data: Record<string, unknown>, signal?: AbortSignal
+): Promise<{ valid: boolean; message?: string }> => runtimeApi.precheckFormField(formId, data, signal)

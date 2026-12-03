@@ -1,40 +1,40 @@
 <template>
   <SettingsSection
-    title="下一节点审批人"
-    description="当前节点流转到本节点时，是否展示本节点审批人并允许发起选择"
+    title="审批人预览与改选"
+    description="流程即将进入本节点时，前序审批人可查看本节点的默认审批人。开启「允许改选」后，可在指定范围内改选。"
   >
     <template #summary>
       <el-tag :type="localConfig.visible ? 'success' : 'info'" size="small">
-        {{ localConfig.visible ? (localConfig.editable ? '展示并可修改' : '仅展示') : '不展示' }}
+        {{ localConfig.visible ? (localConfig.editable ? '展示并可改选' : '仅展示') : '不展示' }}
       </el-tag>
     </template>
 
-    <el-form-item label="审批时展示" for="">
+    <el-form-item label="前序审批时展示" label-width="120px" for="">
       <template #label>
-        <ConfigHelpLabel label="审批时展示" content="标签使用本节点名称，审批人由流程条件命中的目标节点动态解析" />
+        <ConfigHelpLabel label="前序审批时展示" content="当审批条件命中本节点时，前序审批页面以本节点名称为标签，显示系统解析的默认审批人。" />
       </template>
       <el-switch
         v-model="localConfig.visible"
-        aria-label="审批时展示"
+        aria-label="前序审批时展示"
         @change="onVisibleChange"
       />
     </el-form-item>
 
     <template v-if="localConfig.visible">
-      <el-form-item v-if="allowEditing" label="允许修改" for="">
+      <el-form-item v-if="allowEditing" label="允许改选" for="">
         <template #label>
-          <ConfigHelpLabel label="允许修改" content="关闭后仅展示系统解析的审批人，不允许当前审批人调整" />
+          <ConfigHelpLabel label="允许改选" content="前序审批人提交的人选用于本次流转到本节点时的任务分配。" />
         </template>
-        <el-switch v-model="localConfig.editable" aria-label="允许修改" />
+        <el-switch v-model="localConfig.editable" aria-label="允许改选" />
       </el-form-item>
 
-      <el-form-item v-if="allowEditing" label="人员来源" for="" required>
+      <el-form-item v-if="showCandidateSource" label="改选候选人来源" label-width="120px" for="" required>
         <template #label>
-          <ConfigHelpLabel label="人员来源" :content="sourceTypeHelp" />
+          <ConfigHelpLabel label="改选候选人来源" :content="sourceTypeHelp" />
         </template>
         <el-radio-group
           :model-value="localConfig.source.type"
-          aria-label="人员来源"
+          aria-label="改选候选人来源"
           @update:model-value="changeSourceType"
         >
           <el-radio-button value="NODE_ASSIGNMENT">使用本节点审批人</el-radio-button>
@@ -43,11 +43,14 @@
         </el-radio-group>
       </el-form-item>
 
-      <template v-if="allowEditing && localConfig.source.type === 'SCOPE'">
-        <PersonScopeRuleEditor v-model="localConfig.source.rules" />
+      <template v-if="showCandidateSource && localConfig.source.type === 'SCOPE'">
+        <PersonScopeRuleEditor
+          v-model="localConfig.source.rules"
+          :organization-business-levels="organizationBusinessLevels"
+        />
       </template>
 
-      <template v-else-if="allowEditing && localConfig.source.type === 'RESOLVER'">
+      <template v-else-if="showCandidateSource && localConfig.source.type === 'RESOLVER'">
         <el-form-item label="人员接口" for="" required>
           <template #label>
             <ConfigHelpLabel
@@ -111,6 +114,7 @@ const props = defineProps({
   processId: { type: String, default: '' },
   entityCode: { type: String, default: '' },
   allowEditing: { type: Boolean, default: true },
+  organizationBusinessLevels: { type: Array, default: () => [] },
   modelValue: {
     type: Object,
     default: () => ({})
@@ -119,6 +123,10 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue'])
 const localConfig = ref(createNextApproverSelectionConfig(props.modelValue))
+// 关闭改选只隐藏候选配置，留在当前面板内重新开启时可继续编辑。
+const showCandidateSource = computed(() =>
+  props.allowEditing && localConfig.value.visible && localConfig.value.editable
+)
 const extraParamsText = ref(JSON.stringify(
   localConfig.value.source.type === 'RESOLVER'
     ? localConfig.value.source.extraParams || {}
@@ -220,18 +228,16 @@ function parseExtraParams() {
   }
 }
 
+/** 应用节点配置前校验已启用的候选接口，包括尚未写入表单对象的输入状态。 */
 function validate() {
-  if (localConfig.value.visible && localConfig.value.source.type === 'RESOLVER'
-      && localConfig.value.source.resolverCode === 'entityUserReferenceField'
-      && (!userPathState.value.valid || userPathState.value.loading)) {
-    return { valid: false, message: '下一审批人：请选择有效且以用户结束的关系路径，并等待校验完成' }
-  }
-  if (
-    localConfig.value.visible
-    && localConfig.value.source.type === 'RESOLVER'
-    && extraParamsError.value
-  ) {
-    return { valid: false, message: `下一审批人人员接口：${extraParamsError.value}` }
+  if (showCandidateSource.value && localConfig.value.source.type === 'RESOLVER') {
+    if (localConfig.value.source.resolverCode === 'entityUserReferenceField'
+        && (!userPathState.value.valid || userPathState.value.loading)) {
+      return { valid: false, message: '下一审批人：请选择有效且以用户结束的关系路径，并等待校验完成' }
+    }
+    if (extraParamsError.value) {
+      return { valid: false, message: `下一审批人人员接口：${extraParamsError.value}` }
+    }
   }
   return validateNextApproverSelectionConfig(localConfig.value)
 }

@@ -1,5 +1,7 @@
 package com.workflow.process.assignment.infrastructure.flowable;
 
+import com.workflow.process.assignment.domain.AllEnabledUserAssignment;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workflow.contracts.process.assignment.model.PersonPrincipal;
 import com.workflow.contracts.process.assignment.model.PersonPrincipalType;
@@ -250,6 +252,20 @@ public class PersonResolverTaskAssignmentListener
         }
         String type = normalizeAssignmentType(
                 effectiveConfig.get("assigneeType"));
+
+        if (AllEnabledUserAssignment.SOURCE.equals(type)) {
+            if (!claim || resolvedAssignment.referenced() || visible || editable) {
+                throw new RequiredAssignmentException("全部启用用户只用于本节点的共享抢占任务", null);
+            }
+            // 每条任务只挂一条候选范围，用户启停与新增由访问时的目录状态决定。
+            try {
+                clearDefaultAssignments(task.getId());
+                taskService.addCandidateGroup(task.getId(), AllEnabledUserAssignment.CANDIDATE_GROUP);
+            } catch (RuntimeException exception) {
+                throw new RequiredAssignmentException("无法写入抢占任务的全员候选范围", exception);
+            }
+            return;
+        }
 
         if (resolvedAssignment.referenced()) {
             try {

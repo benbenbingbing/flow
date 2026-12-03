@@ -1,5 +1,7 @@
 package com.workflow.process.task.infrastructure.persistence.mapper;
 
+import static com.workflow.process.assignment.domain.AllEnabledUserAssignment.SQL_CANDIDATE_GROUP;
+
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.workflow.core.database.mybatis.OffsetPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -62,6 +64,8 @@ public interface ProcessTaskMapper extends BaseMapper<ProcessTask> {
                               AND candidate.TYPE_ = 'candidate'
                               AND (
                                 candidate.USER_ID_ IN (u.id, u.username)
+                                OR candidate.GROUP_ID_ =
+            """ + SQL_CANDIDATE_GROUP + """
                                 OR EXISTS (
                                   SELECT 1 FROM sys_user_group ug
                                   INNER JOIN sys_group g ON g.id = ug.group_id

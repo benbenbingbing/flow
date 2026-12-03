@@ -6,6 +6,7 @@ import com.workflow.port.entity.EntityUserFieldPort.EntityUserReferenceException
 import com.workflow.entity.data.application.DynamicTableService;
 import com.workflow.entity.data.application.EntityPhysicalTableResolver;
 import com.workflow.entity.data.infrastructure.persistence.mapper.EntityDataDynamicMapper;
+import com.workflow.entity.definition.application.EntityUserPathMetadata;
 import com.workflow.entity.definition.infrastructure.persistence.mapper.EntityDefinitionMapper;
 import com.workflow.entity.definition.infrastructure.persistence.mapper.EntityFieldMapper;
 import com.workflow.entity.definition.infrastructure.persistence.record.EntityDefinition;
@@ -137,7 +138,15 @@ public class EntityUserReferenceAdapter
         if (raw == null) {
             raw = record.get(field.getFieldCode());
         }
-        List<String> values = requireWithinLimit(normalizeValues(raw));
+        // 审计列始终保存一个身份值，历史文本不能按旧多选资料格式拆解。
+        boolean auditField = EntityUserPathMetadata.isAuditUserField(field.getFieldCode(), Boolean.TRUE.equals(field.getIsSystem()));
+        List<String> values;
+        if (auditField) {
+            String auditValue = raw == null ? "" : raw.toString().trim();
+            values = auditValue.isEmpty() || "system".equals(auditValue) ? List.of() : List.of(auditValue);
+        } else {
+            values = requireWithinLimit(normalizeValues(raw));
+        }
         if (!metadata.multiple() && values.size() > 1) {
             throw failure(
                     "ENTITY_USER_REFERENCE_CARDINALITY_INVALID",
@@ -170,6 +179,7 @@ public class EntityUserReferenceAdapter
         LinkedHashSet<String> inputsMatchingUserIds =
                 new LinkedHashSet<>();
         Map<String, String> usernamesByInput = new LinkedHashMap<>();
+        boolean auditField = EntityUserPathMetadata.isAuditUserField(field.getFieldCode(), Boolean.TRUE.equals(field.getIsSystem()));
         for (Map<String, Object> row : rows) {
             Object id = row.get("id");
             Object username = row.get("username");
@@ -178,7 +188,8 @@ public class EntityUserReferenceAdapter
             }
             String canonicalId = String.valueOf(id);
             for (String value : values) {
-                if (!canonicalId.equalsIgnoreCase(value)) {
+                boolean sameUserId = auditField ? canonicalId.equals(value) : canonicalId.equalsIgnoreCase(value);
+                if (!sameUserId) {
                     continue;
                 }
                 // 即使用户已软删除，保存过的 ID 仍具有身份语义，不能再被
@@ -195,7 +206,7 @@ public class EntityUserReferenceAdapter
         }
         Map<String, String> legacyUsernamesByInput =
                 new LinkedHashMap<>();
-        if (!StringUtils.hasText(field.getRefEntityId())) {
+        if (!StringUtils.hasText(field.getRefEntityId()) && !auditField) {
             // USER 与历史 refEntityType=USER 字段可能曾直接保存 username。
             // 仅对“从未作为用户 ID 存在”的剩余值做 username 校验，从而
             // 在 ID/username 同值冲突及用户软删除后始终保持 ID 语义优先。

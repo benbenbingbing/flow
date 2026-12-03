@@ -10,6 +10,7 @@ const SCOPE_TYPES = new Set([
   'ALL_USERS',
   'USER',
   'ORGANIZATION',
+  'RELATIVE_ORGANIZATION',
   'ROLE',
   'GROUP'
 ])
@@ -179,13 +180,26 @@ export function normalizeNextApproverScope(scope = {}) {
   const source = objectValue(scope)
   const rawType = text(source.type ?? source.scopeType).toUpperCase()
   const type = rawType === 'DEPARTMENT' ? 'ORGANIZATION' : rawType
+  const values = normalizeUserKeys(source.values ?? source.targetIds ?? source.ids)
+  if (type === 'RELATIVE_ORGANIZATION') {
+    const subject = text(source.subject).toUpperCase()
+    const lookup = text(source.lookup).toUpperCase()
+    // 只保存查找方式实际使用的参数，避免切换规则后残留旧账号或层级依赖。
+    return {
+      type,
+      values: subject === 'FIXED_USER' ? values : [],
+      includeChildren: bool(source.includeChildren),
+      subject,
+      anchor: text(source.anchor).toUpperCase(),
+      lookup,
+      businessLevelCode: lookup === 'BUSINESS_LEVEL' ? text(source.businessLevelCode) : ''
+    }
+  }
   return {
     // 缺失或未知类型原样保留并交由校验拒绝；只有显式 ALL_USERS
     // 才能扩大为全员范围。
     type,
-    values: type === 'ALL_USERS'
-      ? []
-      : normalizeUserKeys(source.values ?? source.targetIds ?? source.ids),
+    values: type === 'ALL_USERS' ? [] : values,
     includeChildren: type === 'ORGANIZATION'
       && bool(source.includeChildren, false)
   }
@@ -260,6 +274,7 @@ export function createNextApproverSelectionConfig(value = {}) {
   }
 }
 
+/** 校验候选来源的结构，开启改选后再要求填写可用的候选规则。 */
 export function validateNextApproverSelectionConfig(value) {
   const config = createNextApproverSelectionConfig(value)
   if (!SOURCE_TYPES.has(config.source.type)) {
@@ -275,7 +290,7 @@ export function validateNextApproverSelectionConfig(value) {
       }
     }
   }
-  if (!config.visible) return { valid: true, message: '' }
+  if (!config.editable) return { valid: true, message: '' }
   if (config.source.type === 'NODE_ASSIGNMENT') {
     return { valid: true, message: '' }
   }
@@ -288,7 +303,10 @@ export function validateNextApproverSelectionConfig(value) {
     return { valid: false, message: '请至少添加一个下一审批人可选范围' }
   }
   for (const [index, rule] of config.source.rules.entries()) {
-    if (rule.type !== 'ALL_USERS' && rule.values.length === 0) {
+    if (rule.type === 'RELATIVE_ORGANIZATION') {
+      const error = relativeOrganizationScopeError(rule)
+      if (error) return { valid: false, message: `第 ${index + 1} 条人员范围${error}` }
+    } else if (rule.type !== 'ALL_USERS' && rule.values.length === 0) {
       return {
         valid: false,
         message: `第 ${index + 1} 条人员范围请选择具体数据`
@@ -296,6 +314,16 @@ export function validateNextApproverSelectionConfig(value) {
     }
   }
   return { valid: true, message: '' }
+}
+
+/** 在保存流程前提示相对规则缺失的定位条件。 */
+function relativeOrganizationScopeError(rule) {
+  if (!['FIXED_USER', 'PROCESS_INITIATOR', 'APPROVAL_OPERATOR'].includes(rule.subject)) return '请选择参照人员'
+  if (rule.subject === 'FIXED_USER' && rule.values.length !== 1) return '请选择一名指定用户'
+  if (!['DEPARTMENT', 'ORGANIZATION'].includes(rule.anchor)) return '请选择查找起点'
+  if (!['SELF', 'PARENT', 'BUSINESS_LEVEL'].includes(rule.lookup)) return '请选择查找方式'
+  if (rule.lookup === 'BUSINESS_LEVEL' && !rule.businessLevelCode) return '请选择业务层级'
+  return ''
 }
 
 /**

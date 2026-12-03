@@ -378,9 +378,9 @@ public class EntityDefinitionService {
         fieldMapper.insert(createSystemField(entityId, "update_time", "更新时间",
                 EntityField.FieldType.DATETIME, "datetime", null, false, ++sortOrder));
         fieldMapper.insert(createSystemField(entityId, "create_by", "创建人",
-                EntityField.FieldType.STRING, "varchar(64)", 64, false, ++sortOrder));
+                EntityField.FieldType.REFERENCE, "varchar(64)", 64, false, ++sortOrder));
         fieldMapper.insert(createSystemField(entityId, "update_by", "更新人",
-                EntityField.FieldType.STRING, "varchar(64)", 64, false, ++sortOrder));
+                EntityField.FieldType.REFERENCE, "varchar(64)", 64, false, ++sortOrder));
         fieldMapper.insert(createSystemField(entityId, "deleted", "删除标记",
                 EntityField.FieldType.BOOLEAN, "tinyint", null, false, ++sortOrder));
 
@@ -416,7 +416,8 @@ public class EntityDefinitionService {
         field.setIsSystem(true); // 标记为系统字段
         field.setEditable(editable); // 是否可编辑
         field.setSortOrder(sortOrder);
-        if ("submitterId".equals(fieldCode)) {
+        // 提交人与审计列由系统写入用户主键，登记引用供回显和人员路径使用。
+        if ("submitterId".equals(fieldCode) || EntityUserPathMetadata.isAuditUserField(fieldCode, true)) {
             field.setRefEntityType(EntityField.RefEntityType.USER);
             entityMapper.findByEntityCode(USER_ENTITY_CODE)
                     .filter(entity -> entity.getStorageMode() == EntityDefinition.StorageMode.SYSTEM)

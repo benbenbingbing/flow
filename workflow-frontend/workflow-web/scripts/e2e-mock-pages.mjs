@@ -37,7 +37,6 @@ const bpmnXml = `<?xml version="1.0" encoding="UTF-8"?>
     <bpmn:exclusiveGateway id="ExclusiveGateway_1" name="排他网关"/>
     <bpmn:parallelGateway id="ParallelGateway_1" name="并行网关"/>
     <bpmn:inclusiveGateway id="InclusiveGateway_1" name="包容网关"/>
-    <bpmn:eventBasedGateway id="EventBasedGateway_1" name="事件网关"/>
   </bpmn:process>
   <bpmndi:BPMNDiagram id="BPMNDiagram_1">
     <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="Process_1">
@@ -87,9 +86,6 @@ const bpmnXml = `<?xml version="1.0" encoding="UTF-8"?>
       <bpmndi:BPMNShape id="InclusiveGateway_1_di" bpmnElement="InclusiveGateway_1">
         <dc:Bounds x="560" y="410" width="50" height="50"/>
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="EventBasedGateway_1_di" bpmnElement="EventBasedGateway_1">
-        <dc:Bounds x="760" y="410" width="50" height="50"/>
-      </bpmndi:BPMNShape>
     </bpmndi:BPMNPlane>
   </bpmndi:BPMNDiagram>
 </bpmn:definitions>`
@@ -112,7 +108,7 @@ const processNodePanelPlans = [
   {
     id: 'UserTask_1',
     type: '用户任务',
-    commonGroups: ['办理人配置', '基本配置', '操作权限', '审批设置', '下一节点审批人'],
+    commonGroups: ['办理人配置', '基本配置', '操作权限', '审批设置', '审批人预览与改选'],
     tabs: [commonTab, userTaskAdvancedTab, actionTab]
   },
   {
@@ -175,11 +171,6 @@ const processNodePanelPlans = [
   {
     id: 'InclusiveGateway_1',
     type: '包容网关',
-    tabs: [commonTab, actionTab]
-  },
-  {
-    id: 'EventBasedGateway_1',
-    type: '事件网关',
     tabs: [commonTab, actionTab]
   },
   {
@@ -408,6 +399,7 @@ function apiData(pathname) {
   if (pathname === '/ui-extensions') return []
 
   if (pathname === '/process' || pathname === '/process/published' || pathname === '/process/unbound' || pathname === '/process/bindable') return [process]
+  if (pathname === '/process-design/organization-business-levels') return [{ code: 'COMPANY', name: '公司' }]
   if (pathname === '/process/e2e-process' || pathname === '/process/mock-process') return process
   if (pathname.includes('/process/') && pathname.endsWith('/nodes')) return [{ id: 'StartEvent_1', nodeId: 'StartEvent_1', nodeName: '开始' }]
   if (pathname.includes('/process/') && pathname.endsWith('/versions')) return [{ id: 'v1', version: 1, bpmnXml }]
@@ -780,6 +772,28 @@ async function runProcessNodePanelChecks(client, routePath) {
 
     if (!selectionPassed) continue
 
+    if (plan.id === 'ExclusiveGateway_1') {
+      await client.send('Runtime.evaluate', {
+        expression: `document.querySelector('.djs-context-pad.open [data-action="replace"]')?.click()`
+      })
+      await delay(100)
+      const menu = await client.send('Runtime.evaluate', {
+        expression: `[...document.querySelectorAll('[data-popup="bpmn-replace"] [data-id]')]
+          .map(entry => entry.getAttribute('data-id')).filter(id => id.endsWith('-gateway')).sort()`,
+        returnByValue: true
+      })
+      const entries = menu.result.value || []
+      checks.push({
+        name: '排他网关仅可切换到包容或并行网关',
+        passed: JSON.stringify(entries) === JSON.stringify([
+          'replace-with-inclusive-gateway', 'replace-with-parallel-gateway'
+        ]),
+        detail: JSON.stringify(entries)
+      })
+      await client.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+      await client.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    }
+
     const commonLayoutExpression = `(() => {
       const content = document.querySelector('aside.node-config-panel .config-tab-content');
       const headings = [...(content?.querySelectorAll(':scope > .config-section') || [])]
@@ -920,7 +934,7 @@ async function runProcessNodePanelChecks(client, routePath) {
               maxScroll,
               scrollTop: content.scrollTop,
               overflowY: getComputedStyle(content).overflowY,
-              lowerConfigRendered: normalize(lastSection?.textContent).includes('下一节点审批人')
+              lowerConfigRendered: normalize(lastSection?.textContent).includes('审批人预览与改选')
             };
             content.style.flex = previousStyles.flex;
             content.style.height = previousStyles.height;
@@ -938,6 +952,78 @@ async function runProcessNodePanelChecks(client, routePath) {
             && ['auto', 'scroll'].includes(scrollState.overflowY)
             && scrollState.lowerConfigRendered,
           detail: JSON.stringify(scrollState)
+        })
+
+        const approverResult = await client.send('Runtime.evaluate', {
+          expression: `(async () => {
+            const headers = document.querySelectorAll('aside.node-config-panel .settings-section__header');
+            const header = [...headers].find(el => el.querySelector('strong')?.textContent === '审批人预览与改选');
+            if (!header) return {};
+            header.click();
+            const group = header.parentElement;
+            const find = selector => group.querySelector(selector);
+            const show = () => find('[aria-label="前序审批时展示"]');
+            const edit = () => find('[aria-label="允许改选"]');
+            const source = () => find('[aria-label="改选候选人来源"]');
+            // 模拟独立的用户操作，等待开关的 nextTick 回调结束后再触发下一次点击。
+            const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+            const initial = !edit() && !source();
+            show()?.click();
+            await settle();
+            const readonly = Boolean(edit()) && !source();
+            edit()?.click();
+            await settle();
+            const configurable = Boolean(source());
+            source()?.querySelector('input[value="SCOPE"]')?.click();
+            await settle();
+            find('.person-scope-rule-editor__add')?.click();
+            await settle();
+            const rule = '.person-scope-rule-editor__rule';
+            const added = Boolean(find(rule));
+            const field = label => find('[aria-label="' + label + '"]');
+            const choose = async (label, option) => {
+              const input = field(label);
+              input?.closest('.el-select')?.querySelector('.el-select__wrapper')?.click();
+              await settle();
+              const list = document.getElementById(input?.getAttribute('aria-controls'));
+              [...(list?.querySelectorAll('.el-select-dropdown__item') || [])]
+                .find(el => el.textContent.trim() === option)?.click();
+              await settle();
+            };
+            await choose('范围类型', '相对组织人员');
+            const relativeFields = Boolean(field('参照人员') && field('查找起点') && field('查找方式'))
+              && field('包含下级')?.getAttribute('aria-checked') === 'false';
+            await choose('参照人员', '指定用户');
+            const fixedUser = Boolean(find(rule + ' .user-selector'));
+            await choose('查找方式', '最近的指定业务层级');
+            await choose('业务层级', '公司');
+            const level = field('业务层级')?.closest('.el-select')?.textContent.includes('公司');
+            edit()?.click();
+            await settle();
+            const hidden = !source() && !find(rule);
+            edit()?.click();
+            await settle();
+            const restored = Boolean(source() && find(rule));
+            show()?.click();
+            await settle();
+            const reset = !edit() && !source();
+            header.click();
+            return { initial, readonly, configurable, added, hidden, restored, reset, relativeFields, fixedUser, level };
+          })()`,
+          awaitPromise: true,
+          returnByValue: true
+        })
+        const approverState = approverResult.result.value || {}
+        checks.push({
+          name: '用户任务·候选来源随允许改选显示，重新开启恢复范围',
+          passed: ['initial', 'readonly', 'configurable', 'added', 'hidden', 'restored', 'reset']
+            .every(key => approverState[key]),
+          detail: JSON.stringify(approverState)
+        })
+        checks.push({
+          name: '用户任务·相对组织人员可配置指定用户和组织业务层级',
+          passed: ['relativeFields', 'fixedUser', 'level'].every(key => approverState[key]),
+          detail: JSON.stringify(approverState)
         })
       }
 

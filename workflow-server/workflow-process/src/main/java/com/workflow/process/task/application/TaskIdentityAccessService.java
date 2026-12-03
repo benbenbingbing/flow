@@ -5,6 +5,7 @@ import com.workflow.admin.identity.group.infrastructure.persistence.mapper.SysGr
 import com.workflow.admin.security.context.UserContext;
 import com.workflow.port.system.model.identity.IdentityUser;
 import com.workflow.port.system.SysUserLookupPort;
+import com.workflow.process.assignment.domain.AllEnabledUserAssignment;
 import com.workflow.core.error.ForbiddenException;
 import lombok.RequiredArgsConstructor;
 import org.flowable.engine.TaskService;
@@ -50,7 +51,7 @@ public class TaskIdentityAccessService {
             return;
         }
 
-        if (!isCandidate(task, userId, username)) {
+        if (!isCandidate(task, userId, username, true)) {
             throw new ForbiddenException("当前用户不是该任务的候选办理人");
         }
     }
@@ -70,7 +71,7 @@ public class TaskIdentityAccessService {
         }
         return StringUtils.hasText(task.getAssignee())
                 ? matchesUser(task.getAssignee(), userId, username)
-                : isCandidate(task, userId, username);
+                : isCandidate(task, userId, username, true);
     }
 
     /** 校验引擎任务是否仍分配给指定业务身份，用于识别发起人的退回重提待办。 */
@@ -79,8 +80,9 @@ public class TaskIdentityAccessService {
         var user = identityDirectoryPort.findUser(identity);
         String id = user.map(IdentityUser::id).orElse(identity);
         String username = user.map(IdentityUser::username).orElse(identity);
+        // 共享候选资格不能证明这是专门回到发起人名下的重提任务。
         return StringUtils.hasText(task.getAssignee())
-                ? matchesUser(task.getAssignee(), id, username) : isCandidate(task, id, username);
+                ? matchesUser(task.getAssignee(), id, username) : isCandidate(task, id, username, false);
     }
 
     /**
@@ -89,9 +91,10 @@ public class TaskIdentityAccessService {
      * @param task 任务，供本方法判断是否候选人时使用
      * @param userId 用户身份 ID，后续用于权限判断、目标分配或操作记录
      * @param username 用户名称，后续用于身份匹配或操作展示
+     * @param allowSharedCandidate 是否校验全员候选范围；仅用于当前会话的任务访问
      * @return 候选人条件成立时为 true，否则为 false
      */
-    private boolean isCandidate(Task task, String userId, String username) {
+    private boolean isCandidate(Task task, String userId, String username, boolean allowSharedCandidate) {
         Set<String> candidateGroups = new HashSet<>();
         for (var link : taskService.getIdentityLinksForTask(task.getId())) {
             // owner、participant 等关系不代表办理授权。
@@ -101,7 +104,10 @@ public class TaskIdentityAccessService {
             if (matchesUser(link.getUserId(), userId, username)) {
                 return true;
             }
-            if (StringUtils.hasText(link.getGroupId())) {
+            if (AllEnabledUserAssignment.CANDIDATE_GROUP.equals(link.getGroupId())) {
+                // 全员候选只验证当前账号，不读取或展开用户目录。
+                if (allowSharedCandidate && identityDirectoryPort.isEnabledUser(userId, username)) return true;
+            } else if (StringUtils.hasText(link.getGroupId())) {
                 candidateGroups.add(link.getGroupId());
             }
         }

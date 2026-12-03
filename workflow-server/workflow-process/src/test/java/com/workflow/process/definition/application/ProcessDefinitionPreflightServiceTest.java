@@ -23,6 +23,8 @@ import org.flowable.validation.ProcessValidatorFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.aop.framework.ProxyFactory;
@@ -82,7 +84,7 @@ class ProcessDefinitionPreflightServiceTest {
         process.setBasePublishedVersion(2);
 
         when(versionMapper.findByProcessConfigId("process-1")).thenReturn(List.of());
-        when(nodeConfigMapper.findByProcessConfigId("process-1")).thenReturn(List.of());
+        lenient().when(nodeConfigMapper.findByProcessConfigId("process-1")).thenReturn(List.of());
         when(runtimeService.createProcessInstanceQuery()).thenReturn(processInstanceQuery);
         when(processInstanceQuery.processDefinitionKey("expense_flow")).thenReturn(processInstanceQuery);
         when(processInstanceQuery.active()).thenReturn(processInstanceQuery);
@@ -575,6 +577,22 @@ class ProcessDefinitionPreflightServiceTest {
 
         assertFalse(waitingPreview.issues().stream().anyMatch(issue ->
                 issue.code().equals("ALWAYS_SKIP_CYCLE")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"eventBasedGateway", "complexGateway"})
+    void removedGatewayIsReportedOnTheNodeInsteadOfItsConnections(String type) {
+        process.setBpmnXml(threeWayGatewayXml().replace("exclusiveGateway", type));
+
+        ProcessPublishPreviewDTO preview = service.preview(process);
+
+        assertFalse(preview.publishable());
+        var issue = preview.issues().stream()
+                .filter(item -> item.code().equals("BPMN_GATEWAY_UNSUPPORTED"))
+                .findFirst().orElseThrow();
+        assertEquals("Decision", issue.elementId());
+        assertEquals(type, issue.elementType());
+        assertFalse(preview.issues().stream().anyMatch(item -> item.code().startsWith("SEQUENCE_")));
     }
 
     private String validXml() {

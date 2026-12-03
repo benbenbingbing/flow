@@ -51,6 +51,14 @@ public class IdentityDirectoryAdapter implements SysUserLookupPort, SysUserHando
         return Optional.ofNullable(user).map(this::toIdentityUser);
     }
 
+    @Override
+    public boolean isEnabledUser(String id, String username) {
+        if (!StringUtils.hasText(id) && !StringUtils.hasText(username)) return false;
+        SysUser user = StringUtils.hasText(id) ? userMapper.selectById(id) : userMapper.selectByUsername(username);
+        return user != null && Integer.valueOf(0).equals(user.getDeleted())
+                && SysUser.Status.ENABLED.getValue().equals(user.getStatus());
+    }
+
     /** 交接来源包含历史账号，不能复用普通目录的逻辑删除过滤或用户名回退。 */
     @Override
     public Optional<IdentityHandoverUser> findHandoverUser(String id) {

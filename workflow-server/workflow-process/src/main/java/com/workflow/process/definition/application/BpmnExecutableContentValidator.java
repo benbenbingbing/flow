@@ -1,5 +1,7 @@
 package com.workflow.process.definition.application;
 
+import com.workflow.process.assignment.domain.AllEnabledUserAssignment;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -30,7 +32,7 @@ public final class BpmnExecutableContentValidator {
     private static final Set<String> TASK_ASSIGNMENT_ATTRIBUTES = Set.of("assignee", "candidateUsers", "candidateGroups");
     private static final Set<String> ASSIGNMENT_SOURCE_TYPES = Set.of(
             "", "user", "candidate", "group", "role", "dept", "leader",
-            "resolver", "interface", "node_reference", "nodereference");
+            "resolver", "interface", "node_reference", "nodereference", AllEnabledUserAssignment.SOURCE);
 
     private static final Set<String> ALLOWED_DELEGATE_EXPRESSIONS = Set.of(
             "${ccNotificationDelegate}",
@@ -118,11 +120,25 @@ public final class BpmnExecutableContentValidator {
             Node attribute = task.getAttributes().item(index);
             String name = attribute.getLocalName() == null ? attribute.getNodeName() : attribute.getLocalName();
             String value = attribute.getNodeValue();
+            if (TASK_ASSIGNMENT_ATTRIBUTES.contains(name) && containsReservedCandidate(value)) {
+                throw rejected(task, "全员候选标记只能由运行时生成");
+            }
             if (TASK_ASSIGNMENT_ATTRIBUTES.contains(name) && containsExpression(value)
                     && !("assignee".equals(name) && isLoopElementAssignee(task, value))) {
                 throw rejected(task, "办理人表达式 " + name);
             }
         }
+        // 外部 BPMN 也可以通过 potentialOwner 的子元素声明候选组。
+        var owners = task.getElementsByTagNameNS("*", "potentialOwner");
+        for (int index = 0; index < owners.getLength(); index++) {
+            if (containsReservedCandidate(owners.item(index).getTextContent())) {
+                throw rejected(task, "全员候选标记只能由运行时生成");
+            }
+        }
+    }
+
+    private static boolean containsReservedCandidate(String value) {
+        return value != null && value.toLowerCase(Locale.ROOT).contains(AllEnabledUserAssignment.CANDIDATE_GROUP);
     }
 
     /**
@@ -139,7 +155,7 @@ public final class BpmnExecutableContentValidator {
                     + type + ", element=" + nodeId);
         }
         for (String field : List.of("assigneeValue", "candidateUsers", "candidateGroups")) {
-            if (containsExpression(config.path(field))) {
+            if (containsExpression(config.path(field)) || containsReservedCandidate(config.path(field).toString())) {
                 throw new IllegalArgumentException("ASSIGNEE_SOURCE_INVALID: 办理人配置应使用字面量标识 "
                         + field + ", element=" + nodeId);
             }

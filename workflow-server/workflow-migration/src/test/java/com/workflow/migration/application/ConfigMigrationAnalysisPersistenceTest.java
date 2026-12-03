@@ -15,6 +15,7 @@ import com.workflow.migration.infrastructure.persistence.mapper.ConfigImportPack
 import com.workflow.migration.infrastructure.persistence.mapper.ConfigMigrationAssetMapper;
 import com.workflow.migration.infrastructure.persistence.record.ConfigImportItem;
 import com.workflow.migration.infrastructure.persistence.record.ConfigImportPackage;
+import com.workflow.process.definition.application.ProcessBpmnGatewayPolicy;
 import com.workflow.process.definition.infrastructure.persistence.mapper.ProcessDefinitionConfigMapper;
 import com.workflow.admin.dictionary.infrastructure.persistence.mapper.SysDictMapper;
 import com.workflow.admin.identity.group.infrastructure.persistence.mapper.SysGroupMapper;
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -38,6 +40,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -161,6 +164,35 @@ class ConfigMigrationAnalysisPersistenceTest {
         assertTrue(result.contains("suggestion"));
         assertTrue(result.contains("重新导出"));
         org.mockito.Mockito.verify(entityMapper, org.mockito.Mockito.never()).insert(any(EntityDefinition.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"eventBasedGateway", "complexGateway"})
+    void removedGatewayBlocksProcessPackageAnalysisAndApply(String type) {
+        var pack = new ConfigImportPackage();
+        pack.setId("process-gateway-check");
+        var item = new ConfigImportItem();
+        item.setId("process-item");
+        item.setImportPackageId(pack.getId());
+        item.setAssetType("PROCESS");
+        item.setBusinessKey("expense");
+        item.setSourceVersion(1);
+        item.setDependenciesJson("[]");
+        item.setSnapshotJson(documents.writeJson(Map.of("bpmnXml", """
+                <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL">
+                  <process id="expense"><%s id="retired-gateway"/></process>
+                </definitions>
+                """.formatted(type))));
+        when(importPackageMapper.selectForUpdate(pack.getId())).thenReturn(pack);
+        when(importItemMapper.selectList(any())).thenReturn(List.of(item));
+
+        var report = service.analyze(pack.getId());
+
+        assertEquals(true, report.get("blocked"));
+        assertTrue(documents.writeJson(report).contains("BPMN_GATEWAY_UNSUPPORTED"));
+        assertTrue(documents.writeJson(report).contains("retired-gateway"));
+        assertThrows(ProcessBpmnGatewayPolicy.RemovedGatewayException.class,
+                () -> service.requireResolvedDependencies(List.of(item)));
     }
 
     @Test

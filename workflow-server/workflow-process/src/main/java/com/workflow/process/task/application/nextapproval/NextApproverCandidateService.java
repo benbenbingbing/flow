@@ -3,6 +3,7 @@ package com.workflow.process.task.application.nextapproval;
 import com.workflow.process.task.application.nextapproval.model.NextApprovalResolution;
 import com.workflow.process.task.application.nextapproval.model.NextApprovalTarget;
 import com.workflow.process.task.application.nextapproval.model.NextApproverSelectionPolicy;
+import com.workflow.process.task.application.nextapproval.model.RelativeOrganizationScope;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.workflow.admin.authorization.role.infrastructure.persistence.mapper.SysRoleMapper;
@@ -19,6 +20,8 @@ import com.workflow.admin.security.context.UserContext;
 import com.workflow.contracts.process.assignment.model.PersonResolveRequest;
 import com.workflow.contracts.process.assignment.model.PersonResolveUsage;
 import com.workflow.core.result.PageResult;
+import com.workflow.port.process.error.assignment.PersonResolutionException;
+import com.workflow.port.system.SysOrganizationPort;
 import com.workflow.process.assignment.application.LegacyMultiInstanceAssignmentParser;
 import com.workflow.process.assignment.application.LegacyMultiInstanceAssignmentParser.LegacyAssignment;
 import com.workflow.process.assignment.application.PersonResolverRuntimeService;
@@ -33,6 +36,7 @@ import lombok.RequiredArgsConstructor;
 import org.flowable.bpmn.model.UserTask;
 import org.flowable.task.api.Task;
 import org.flowable.engine.RepositoryService;
+import org.flowable.engine.RuntimeService;
 import org.flowable.engine.repository.ProcessDefinition;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -55,6 +59,8 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class NextApproverCandidateService {
 
+    private static final int MAX_ORGANIZATION_DEPTH = 32;
+
     private final NextApprovalRouteService routeService;
     private final PersonResolverRuntimeService resolverRuntimeService;
     private final SysUserMapper userMapper;
@@ -70,6 +76,12 @@ public class NextApproverCandidateService {
 
     @Autowired(required = false)
     private ProcessVersionHistoryMapper processVersionMapper;
+
+    @Autowired
+    private RuntimeService runtimeService;
+
+    @Autowired
+    private SysOrganizationPort organizationDirectory;
 
     /**
      * 处理选项，并将结果传给后续步骤。
@@ -146,11 +158,13 @@ public class NextApproverCandidateService {
     public List<NextApproverCandidateDTO> defaultAssignees(
             NextApprovalResolution resolution,
             NextApprovalTarget target) {
-        List<NextApproverCandidateDTO> defaults =
-                resolveNodeAssignmentUsers(
-                        resolution, target, true).stream()
-                .map(this::toDto)
-                .toList();
+        List<NextApproverCandidateDTO> defaults;
+        try {
+            defaults = resolveNodeAssignmentUsers(resolution, target, true).stream().map(this::toDto).toList();
+        } catch (PersonResolutionException failure) {
+            if (canDeferRelativePositionDefaults(target)) return List.of();
+            throw failure;
+        }
         if ("DIRECT".equals(
                 target.selectionPolicy().assignmentMode())
                 && defaults.size() > 1) {
@@ -161,14 +175,22 @@ public class NextApproverCandidateService {
         return filterAllowedDefaults(resolution, target, defaults);
     }
 
+    /** 只读预览缺少节点期相对人员时，将空结果交给节点激活时的空办理人策略。 */
+    static boolean canDeferRelativePositionDefaults(NextApprovalTarget target) {
+        if (target.selectionPolicy().editable()) return false;
+        var resolver = LegacyMultiInstanceAssignmentParser.effectiveResolver(
+                target.assigneeConfig(), target.assignmentSourceTask().hasMultiInstanceLoopCharacteristics());
+        if (!RelativeOrgPositionConfig.RESOLVER_CODE.equals(resolver.resolverCode())) return false;
+        String subject = String.valueOf(resolver.extraParams().get("subject")).trim();
+        return RelativeOrgPositionConfig.Subject.ENTITY_USER_FIELD.name().equalsIgnoreCase(subject)
+                || RelativeOrgPositionConfig.Subject.PREDECESSOR_HANDLER.name().equalsIgnoreCase(subject);
+    }
+
     /**
      * 使用当前允许范围过滤默认人员，仅移除已不在范围内的项；保留原顺序。
      *
-     * <p>仅对 NODE_ASSIGNMENT 来源生效。SCOPE/RESOLVER 的默认值由外部
-     * 范围或解析器自身决定，不应再用允许范围二次过滤。</p>
-     *
-     * <p>对 RESOLVER 来源使用与 options/重验一致的用途，避免解析器用途
-     * 漂移导致默认显示与提交校验范围不一致。</p>
+     * <p>仅在复用本节点规则时过滤默认快照。独立的 SCOPE/RESOLVER 只限定
+     * 改选范围，默认人员仍由目标节点的办理人配置提供。</p>
      *
      * @param resolution 解析，作为 {@code resolveAllowed} 的输入影响后续处理
      * @param target 目标，作为 {@code equals} 的输入影响后续处理
@@ -549,6 +571,25 @@ public class NextApproverCandidateService {
             NextApprovalResolution resolution,
             NextApprovalTarget target,
             PersonResolveUsage usage) {
+        return resolveAllowed(resolution, target, usage, null);
+    }
+
+    /**
+     * 按实时组织归属重算候选范围。命令入口可传入已授权的实际办理人，
+     * 候选查询则使用当前认证身份，避免以任务原办理人或表单内容代替操作人。
+     *
+     * @param resolution 当前任务的路由解析结果，相对规则用它定位流程实例
+     * @param target 已命中的目标节点，限定可使用的改选策略
+     * @param usage 人员接口解析用途
+     * @param operatorKey 已授权的操作人账号，查询时可省略并使用认证上下文
+     * @return 合并去重后的有效候选，用于展示和提交重验
+     * @throws IllegalArgumentException 来源无效，或相对组织无法定位且没有其他候选时抛出
+     */
+    public List<SysUser> resolveAllowed(
+            NextApprovalResolution resolution,
+            NextApprovalTarget target,
+            PersonResolveUsage usage,
+            String operatorKey) {
         NextApproverSelectionPolicy policy = target.selectionPolicy();
         if (policy.sourceType()
                 == NextApproverSelectionPolicy.SourceType.NODE_ASSIGNMENT) {
@@ -577,6 +618,7 @@ public class NextApproverCandidateService {
                     "目标节点未配置可选择的人员数据源");
         }
         List<SysUser> result = new ArrayList<>();
+        RelativeOrganizationUnavailable unavailable = null;
         for (NextApproverSelectionPolicy.Scope scope : policy.scopes()) {
             switch (scope.type()) {
                 case ALL_USERS -> result.addAll(allEnabledUsers());
@@ -585,9 +627,99 @@ public class NextApproverCandidateService {
                 case GROUP -> result.addAll(resolveGroups(scope.values()));
                 case ORGANIZATION -> result.addAll(resolveOrganizations(
                         scope.values(), scope.includeChildren()));
+                case RELATIVE_ORGANIZATION -> {
+                    try {
+                        SysOrganization organization = resolveRelativeOrganization(resolution, scope, operatorKey);
+                        Set<String> ids = new LinkedHashSet<>();
+                        collectOrganizationIds(organization, scope.includeChildren(), ids);
+                        result.addAll(resolveOrganizationMembers(ids));
+                    } catch (RelativeOrganizationUnavailable exception) {
+                        // 单条相对规则没有命中时仍保留其他规则的候选。整个并集为空才显示原因。
+                        if (unavailable == null) unavailable = exception;
+                    }
+                }
             }
         }
+        if (result.isEmpty() && unavailable != null) throw unavailable;
         return dedupeEnabled(result);
+    }
+
+    /**
+     * 定位相对规则的目标单位。沿实际父链向上取第一个匹配项，不能跨过缺失、
+     * 待关联或停用的节点，也不能从缺失的部门起点回退到组织。
+     *
+     * @param resolution 用于获取流程实例及发起人身份
+     * @param scope 已通过策略校验的一条相对组织规则
+     * @param operatorKey 本次办理的认证账号，可由当前请求上下文补齐
+     * @return 候选成员及可选下级的组织查找起点
+     * @throws RelativeOrganizationUnavailable 参照人员或目标单位无法确定时抛出
+     */
+    private SysOrganization resolveRelativeOrganization(
+            NextApprovalResolution resolution, NextApproverSelectionPolicy.Scope scope, String operatorKey) {
+        RelativeOrganizationScope rule = scope.relativeOrganization();
+        String userKey = switch (rule.subject()) {
+            case FIXED_USER -> scope.values().get(0);
+            case PROCESS_INITIATOR -> initiatorKey(resolution.task().getProcessInstanceId());
+            case APPROVAL_OPERATOR -> firstText(operatorKey, UserContext.getUsername(), UserContext.getUserId());
+        };
+        List<SysUser> subjects = StringUtils.hasText(userKey) ? resolveUsers(List.of(userKey)) : List.of();
+        if (subjects.isEmpty()) {
+            String subjectLabel = switch (rule.subject()) {
+                case FIXED_USER -> "指定用户";
+                case PROCESS_INITIATOR -> "流程发起人";
+                case APPROVAL_OPERATOR -> "本次审批操作人";
+            };
+            throw new RelativeOrganizationUnavailable(subjectLabel + "不存在或已停用");
+        }
+        SysUser subject = subjects.get(0);
+        boolean department = rule.anchor() == RelativeOrganizationScope.Anchor.DEPARTMENT;
+        String anchorLabel = department ? "所属部门" : "所属组织";
+        SysOrganization current = activeOrganization(department ? subject.getDeptId() : subject.getOrgId());
+        if (current == null || !(department ? SysOrganization.Type.DEPT : SysOrganization.Type.ORG)
+                .getValue().equals(current.getType())) {
+            throw new RelativeOrganizationUnavailable("参照人员的" + anchorLabel + "未设置或不可用");
+        }
+        if (rule.lookup() == RelativeOrganizationScope.Lookup.SELF) return current;
+        if (rule.lookup() == RelativeOrganizationScope.Lookup.PARENT) {
+            SysOrganization parent = activeOrganization(current.getParentId());
+            if (parent == null || current.getId().equals(parent.getId())) {
+                throw new RelativeOrganizationUnavailable(anchorLabel + "没有可用的直接上级");
+            }
+            return parent;
+        }
+        if (!organizationDirectory.isOrganizationBusinessLevelEnabled(rule.businessLevelCode())) {
+            throw new RelativeOrganizationUnavailable("业务层级未启用: " + rule.businessLevelCode());
+        }
+        Set<String> visited = new LinkedHashSet<>();
+        for (int depth = 0; current != null && depth < MAX_ORGANIZATION_DEPTH; depth++) {
+            if (!visited.add(current.getId())) break;
+            if (rule.businessLevelCode().equals(current.getBusinessLevelCode())) return current;
+            current = activeOrganization(current.getParentId());
+        }
+        throw new RelativeOrganizationUnavailable(anchorLabel + "及可用上级中未找到业务层级 " + rule.businessLevelCode());
+    }
+
+    /** 使用引擎中的发起人身份，避免预览表单的变量投影改变选人边界。 */
+    private String initiatorKey(String processInstanceId) {
+        var instance = runtimeService.createProcessInstanceQuery().processInstanceId(processInstanceId).singleResult();
+        if (instance != null && StringUtils.hasText(instance.getStartUserId())) return instance.getStartUserId();
+        // 存量实例可从启动时写入的系统变量读取发起人。
+        return firstText(runtimeService.getVariable(processInstanceId, "startUserId"),
+                runtimeService.getVariable(processInstanceId, "initiator"));
+    }
+
+    private SysOrganization activeOrganization(String id) {
+        if (!StringUtils.hasText(id) || "0".equals(id)) return null;
+        SysOrganization organization = organizationMapper.selectById(id);
+        return organization != null && organization.isHierarchyReady() && StringUtils.hasText(organization.getPath())
+                && SysOrganization.Status.ENABLED.getValue().equals(organization.getStatus()) ? organization : null;
+    }
+
+    /** 表示单条规则在当前组织数据下没有命中，允许其余人员范围继续计算。 */
+    private static final class RelativeOrganizationUnavailable extends IllegalArgumentException {
+        private RelativeOrganizationUnavailable(String message) {
+            super(message);
+        }
     }
 
     /**
@@ -789,16 +921,24 @@ public class NextApproverCandidateService {
                     || !"0".equals(organization.getStatus())) {
                 continue;
             }
-            organizationIds.add(organization.getId());
-            if (includeChildren && StringUtils.hasText(organization.getPath())) {
-                organizationMapper.selectAllChildrenByPath(
-                                organization.getPath())
-                        .stream()
-                        .filter(item -> "0".equals(item.getStatus()))
-                        .map(SysOrganization::getId)
-                        .forEach(organizationIds::add);
-            }
+            collectOrganizationIds(organization, includeChildren, organizationIds);
         }
+        return resolveOrganizationMembers(organizationIds);
+    }
+
+    private void collectOrganizationIds(SysOrganization organization, boolean includeChildren, Set<String> ids) {
+        ids.add(organization.getId());
+        if (includeChildren && StringUtils.hasText(organization.getPath())) {
+            organizationMapper.selectAllChildrenByPath(organization.getPath()).stream()
+                    .filter(SysOrganization::isHierarchyReady)
+                    .filter(item -> SysOrganization.Status.ENABLED.getValue().equals(item.getStatus()))
+                    .map(SysOrganization::getId)
+                    .forEach(ids::add);
+        }
+    }
+
+    /** 固定与相对组织范围使用同一成员口径，匹配用户的所属组织或所属部门。 */
+    private List<SysUser> resolveOrganizationMembers(Set<String> organizationIds) {
         if (organizationIds.isEmpty()) {
             return List.of();
         }

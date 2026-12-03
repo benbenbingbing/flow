@@ -250,7 +250,7 @@ class ProcessDefinitionNodeSyncServiceTest {
         service.parseAndSaveNodeConfigs("process-1", bpmnWithEverySupportedNodeType());
 
         ArgumentCaptor<NodeConfig> captor = ArgumentCaptor.forClass(NodeConfig.class);
-        verify(nodeMapper, times(15)).insert(captor.capture());
+        verify(nodeMapper, times(14)).insert(captor.capture());
         List<NodeConfig.NodeType> nodeTypes = captor.getAllValues().stream()
                 .map(NodeConfig::getNodeType)
                 .toList();
@@ -267,7 +267,6 @@ class ProcessDefinitionNodeSyncServiceTest {
                 NodeConfig.NodeType.EXCLUSIVE_GATEWAY,
                 NodeConfig.NodeType.PARALLEL_GATEWAY,
                 NodeConfig.NodeType.INCLUSIVE_GATEWAY,
-                NodeConfig.NodeType.EVENT_BASED_GATEWAY,
                 NodeConfig.NodeType.CALL_ACTIVITY,
                 NodeConfig.NodeType.SUB_PROCESS
         ), nodeTypes);
@@ -874,7 +873,6 @@ class ProcessDefinitionNodeSyncServiceTest {
                 + "<bpmn:exclusiveGateway id=\"exclusive\" />"
                 + "<bpmn:parallelGateway id=\"parallel\" />"
                 + "<bpmn:inclusiveGateway id=\"inclusive\" />"
-                + "<bpmn:eventBasedGateway id=\"event\" />"
                 + "<bpmn:callActivity id=\"call\" />"
                 + "<bpmn:subProcess id=\"sub\" />"
                 + "</bpmn:process>"

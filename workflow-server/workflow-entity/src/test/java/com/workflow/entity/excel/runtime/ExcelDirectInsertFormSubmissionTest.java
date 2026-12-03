@@ -83,8 +83,8 @@ class ExcelDirectInsertFormSubmissionTest {
     void directColumnDoesNotSkipCrossFieldRulesInsideWriteForm(boolean preview) {
         EntityFormField lower = field("lower", "INTEGER", false);
         lower.setValidationRules("""
-                {"crossField":{"version":1,"rules":[{"id":"range","operator":"LE",
-                "targetFieldCode":"upper","message":"下限不能大于上限"}]}}
+                {"customValidators":{"version":1,"rules":[{"name":"compare_fields","version":1,"triggers":["CHANGE"],"params":{"rules":[{"id":"range","operator":"LE",
+                "targetFieldCode":"upper","message":"下限不能大于上限"}]}}]}}
                 """);
         form.setFields(List.of(lower, field("upper", "INTEGER", false)));
         assertThatThrownBy(() -> apply(Map.of("lower", 5, "upper", 3, "serial", "EXCEL-001"), preview))

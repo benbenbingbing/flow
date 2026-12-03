@@ -136,6 +136,12 @@ public final class NextApproverSelectionNormalizer {
             canonical.put(
                     "includeChildren",
                     booleanValue(scope.get("includeChildren")));
+            if ("RELATIVE_ORGANIZATION".equalsIgnoreCase(type)) {
+                // 保留相对定位条件供发布校验和运行时解析，避免退化为静态组织范围。
+                for (String key : List.of("subject", "anchor", "lookup", "businessLevelCode")) {
+                    canonical.put(key, scope.get(key));
+                }
+            }
             result.add(canonical);
         }
         return List.copyOf(result);

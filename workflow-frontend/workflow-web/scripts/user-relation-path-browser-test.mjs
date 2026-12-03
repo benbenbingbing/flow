@@ -14,7 +14,8 @@ import 'element-plus/dist/index.css'
 import Selector from '/src/components/EntityUserRelationPathSelector.vue'
 const state=reactive({value:{schemaVersion:2,entityCode:'expense',path:[]},status:{},broken:false,failPrefix:null,delayPrefix:null,requests:[]})
 const option=(code,label,source,target,multiple=false)=>({step:{type:source==='expense'?'REFERENCE_FIELD':'SYSTEM_REFERENCE',code,sourceEntityCode:source,targetEntityCode:target},label,targetEntityCode:target,multiple,terminal:target==='sys_user'})
-const catalog=prefix=>!prefix.length?[option('applicant','申请用户','expense','sys_user'),option('applicants','申请用户（多选）','expense','sys_user',true),option('department','业务部门','expense','sys_organization'),{...option('retired','已停用关系','expense','sys_user'),disabledReason:'关系已停用'}]:prefix.at(-1).targetEntityCode==='sys_user'?[option('dept_id','所属部门','sys_user','sys_organization')]:[option('create_by','创建人','sys_organization','sys_user')]
+const textOption={step:{type:'USER_ID_FIELD',code:'ownerId',sourceEntityCode:'expense',targetEntityCode:'sys_user'},label:'负责人 ID',multiple:false,terminal:true,expandable:false}
+const catalog=prefix=>!prefix.length?[option('applicant','申请用户','expense','sys_user'),option('applicants','申请用户（多选）','expense','sys_user',true),option('department','业务部门','expense','sys_organization'),textOption,{...option('retired','已停用关系','expense','sys_user'),disabledReason:'关系已停用'}]:prefix.at(-1).targetEntityCode==='sys_user'?[option('dept_id','所属部门','sys_user','sys_organization')]:[option('create_by','创建人','sys_organization','sys_user')]
 window.pathTest={state,settle:async()=>{await nextTick();await new Promise(r=>setTimeout(r,140));await nextTick()},request:async(url,{params}={})=>{
  const prefix=JSON.parse(params.prefix||params.path||'[]')
  if(url.endsWith('/options')){
@@ -178,6 +179,14 @@ try{
  assert.equal(await evaluate('pathTest.state.status.valid'),true)
  assert.equal(await evaluate("document.querySelector('.path-value').textContent"),'申请用户')
  assert.equal(await evaluate("[...document.querySelectorAll('.relation-label')].filter(e=>e.textContent==='所属部门').length"),0)
+ // 文本字段可直接选为最后一级，界面展示取人方式且不发起子节点请求。
+ assert.match(await evaluate("[...document.querySelectorAll('.relation-label')].find(e=>e.textContent==='负责人 ID').parentElement.textContent"),/按用户 ID 取人/)
+ assert.equal(await evaluate("[...document.querySelectorAll('.relation-label')].find(e=>e.textContent==='负责人 ID').closest('[role=treeitem]').querySelector('.el-tree-node__expand-icon').classList.contains('is-leaf')"),true)
+ await nodeAction('负责人 ID')
+ assert.equal(await evaluate('pathTest.state.value.path[0].type'),'USER_ID_FIELD')
+ assert.equal(await evaluate('pathTest.state.status.valid && !pathTest.state.status.multiple'),true)
+ assert.equal(await evaluate("pathTest.state.requests.includes('ownerId')"),false)
+ assert.equal(await evaluate("document.querySelector('.path-value').textContent"),'负责人 ID')
  assert.deepEqual(errors,[])
  console.log('user relation path browser tests passed: tree dialog, lazy loading, selection/cancel, path display, cardinality, V1 restore, retry, depth limit, clear, invalid path retention, stale response isolation')
 }finally{ws?.close();browser?.kill();await server?.close();await sleep(200);rmSync(fixture,{recursive:true,force:true});rmSync(profile,{recursive:true,force:true,maxRetries:3,retryDelay:200})}

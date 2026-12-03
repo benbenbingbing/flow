@@ -1,10 +1,13 @@
 package com.workflow.process.definition;
 
 import com.workflow.process.definition.application.ProcessBpmnPublishSanitizer;
+import com.workflow.process.definition.application.ProcessBpmnGatewayPolicy;
+import com.workflow.process.engine.infrastructure.flowable.ProcessGatewayStartListener;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workflow.devtools.demo.flowable.DemoExpressionService;
 import org.flowable.common.engine.impl.el.DefaultExpressionManager;
+import org.flowable.common.engine.api.delegate.event.FlowableEngineEventType;
 import org.flowable.engine.ProcessEngine;
 import org.flowable.engine.ProcessEngineConfiguration;
 import org.flowable.engine.RuntimeService;
@@ -12,7 +15,6 @@ import org.flowable.engine.TaskService;
 import org.flowable.engine.delegate.DelegateExecution;
 import org.flowable.engine.delegate.JavaDelegate;
 import org.flowable.engine.impl.cfg.ProcessEngineConfigurationImpl;
-import org.flowable.engine.runtime.Execution;
 import org.flowable.engine.runtime.ProcessInstance;
 import org.flowable.task.api.Task;
 import org.junit.jupiter.api.Test;
@@ -24,6 +26,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class CoreBpmnNodeRuntimeTest {
 
@@ -112,33 +115,26 @@ class CoreBpmnNodeRuntimeTest {
     }
 
     @Test
-    void eventBasedGatewaySelectsTriggeredReceiveBranchAndCancelsTimerBranch() {
+    void previouslyDeployedRemovedGatewaysCannotStartNewInstances() {
         ProcessEngine engine = buildEngine(Map.of());
         try {
+            // 绕过平台部署校验，模拟下线前由 Flowable 部署的流程。
             deploy(engine, "event-based.bpmn20.xml", eventBasedGatewayBpmn());
-            RuntimeService runtimeService = engine.getRuntimeService();
-            ProcessInstance instance = runtimeService
-                    .startProcessInstanceByKey("event_based_gateway");
-            Execution waiting = runtimeService.createExecutionQuery()
-                    .processInstanceId(instance.getId())
-                    .activityId("callback-received")
-                    .singleResult();
-            assertNotNull(waiting);
-            assertEquals(
-                    1,
-                    engine.getManagementService().createTimerJobQuery()
-                            .processInstanceId(instance.getId())
-                            .count());
+            deploy(engine, "complex.bpmn20.xml", exclusiveGatewayBpmn()
+                    .replace("exclusiveGateway", "complexGateway")
+                    .replace(" default=\"to-normal\"", "")
+                    .replace("targetRef=\"normal-review\" />", """
+                            targetRef="normal-review">
+                              <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${amount &lt; 100}</bpmn:conditionExpression>
+                            </bpmn:sequenceFlow>
+                            """));
+            RuntimeService runtime = engine.getRuntimeService();
 
-            runtimeService.messageEventReceived("callback-message", waiting.getId());
-
-            assertNotNull(task(engine, instance.getId(), "callback-path"));
-            assertNull(task(engine, instance.getId(), "timeout-path"));
-            assertEquals(
-                    0,
-                    engine.getManagementService().createTimerJobQuery()
-                            .processInstanceId(instance.getId())
-                            .count());
+            assertThrows(ProcessBpmnGatewayPolicy.RemovedGatewayException.class,
+                    () -> runtime.startProcessInstanceByKey("event_based_gateway"));
+            assertThrows(ProcessBpmnGatewayPolicy.RemovedGatewayException.class,
+                    () -> runtime.startProcessInstanceByKey("exclusive_gateway", Map.of("amount", 150)));
+            assertEquals(0, runtime.createProcessInstanceQuery().count());
         } finally {
             engine.close();
         }
@@ -218,7 +214,10 @@ class CoreBpmnNodeRuntimeTest {
                 "jdbc:h2:mem:core_nodes_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1");
         configuration.setDatabaseSchemaUpdate(ProcessEngineConfiguration.DB_SCHEMA_UPDATE_TRUE);
         configuration.setAsyncExecutorActivate(false);
-        return configuration.buildProcessEngine();
+        ProcessEngine engine = configuration.buildProcessEngine();
+        engine.getRuntimeService().addEventListener(new ProcessGatewayStartListener(engine.getRepositoryService()),
+                FlowableEngineEventType.PROCESS_STARTED);
+        return engine;
     }
 
     private void deploy(ProcessEngine engine, String resourceName, String bpmnXml) {

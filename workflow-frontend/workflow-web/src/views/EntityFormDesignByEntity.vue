@@ -705,28 +705,11 @@
                 <FormCustomValidatorEditor
                   :field="selectedField"
                   :entity-code="customValidationEntityCode(selectedField)"
+                  :fields="crossFieldCandidateFields"
+                  :allow-comparison="canConfigureSelectedNodeCrossField"
+                  :allow-remote="crossFieldCandidateFields.some(field => field.id === selectedField?.id)"
                   :model-value="selectedValidationConfig.customValidators"
                   @update:model-value="updateValidationConfig('customValidators', $event)"
-                />
-              </SettingsSection>
-
-              <SettingsSection
-                :disabled="!canConfigureSelectedNodeCrossField"
-                disabled-reason="仅当前实体内的数值、日期和日期时间字段支持跨字段校验"
-                v-show="activeNodeSettingsTab === 'rules'"
-                title="跨字段校验"
-                description="比较当前字段与同一实体中的其他字段"
-              >
-                <template #summary>
-                  <el-tag size="small" :type="selectedCrossFieldRuleCount ? 'success' : 'info'">
-                    {{ selectedCrossFieldRuleCount ? `${selectedCrossFieldRuleCount} 项规则` : '未配置' }}
-                  </el-tag>
-                </template>
-                <FormCrossFieldRuleEditor
-                  :field="selectedField"
-                  :fields="crossFieldCandidateFields"
-                  :model-value="selectedValidationConfig.crossField"
-                  @update:model-value="updateValidationConfig('crossField', $event)"
                 />
               </SettingsSection>
 
@@ -1147,12 +1130,11 @@ import FormCustomRendererWorkspace from '@/components/form-designer/FormCustomRe
 import FormNodeDataSettings from '@/components/form-designer/FormNodeDataSettings.vue'
 import FormNodeReferenceSettings from '@/components/form-designer/FormNodeReferenceSettings.vue'
 import DataPickerSettings from '@/components/form-designer/DataPickerSettings.vue'
-import FormCrossFieldRuleEditor from '@/components/form-designer/FormCrossFieldRuleEditor.vue'
 import FormCustomValidatorEditor from '@/components/FormCustomValidatorEditor.vue'
 import { validateCustomValidationConfig } from '@flow/workflow-core/form-custom-validation'
 import FormNodeStateConditions from '@/components/form-designer/FormNodeStateConditions.vue'
 import { getFieldStateConditionError } from '@/shared/form-field-state-conditions'
-import { supportsCrossFieldValidation, validateCrossFieldConfiguration } from '@flow/workflow-core/form-cross-field-validation'
+import { getCrossFieldConfig, supportsCrossFieldValidation, validateCrossFieldConfiguration } from '@flow/workflow-core/form-cross-field-validation'
 import RuntimeCodeViewerDialog from '@/components/RuntimeCodeViewerDialog.vue'
 import RelatedContentPanel from '@/components/related-content/RelatedContentPanel.vue'
 import { uiCompositionApi } from '@/api/uiComposition'
@@ -2041,10 +2023,8 @@ const crossFieldCandidateFields = computed(() => formFields.value.filter(field =
   return true
 }).map(field => ({ ...field, fieldType: entityFieldForFormField(field).fieldType })))
 const canConfigureSelectedNodeCrossField = computed(() => isFieldNode.value
-  && (crossFieldCandidateFields.value.some(field => field.id === selectedField.value?.id)
-    && supportsCrossFieldValidation(selectedField.value?.fieldType)
-    || selectedValidationConfig.value.crossField != null))
-const selectedCrossFieldRuleCount = computed(() => selectedValidationConfig.value.crossField?.rules?.length || 0)
+  && crossFieldCandidateFields.value.some(field => field.id === selectedField.value?.id)
+  && supportsCrossFieldValidation(selectedField.value?.fieldType))
 const canConfigureSelectedNodeModeAccess = computed(() =>
   selectedNodePropertySchema.value.editable.includes('modeAccess')
 )
@@ -3716,7 +3696,6 @@ function updateValidationConfig(key, value) {
     min: 'range', max: 'range', format: 'format', pattern: 'pattern'
   }[key]
   if (key === 'customValidators' ? !canConfigureCustomValidation(selectedField.value)
-    : key === 'crossField' ? !canConfigureSelectedNodeCrossField.value
     : !canConfigureSelectedNodeValidation.value || !selectedValidationCapabilities.value[capability]) return
   selectedField.value.validationRules = stringifyConfig(
     normalizeFormFieldValidation(
@@ -3821,14 +3800,20 @@ function validateNodeValidationRules(field) {
   if (patternError) throw new Error(`“${label}”${patternError}`)
   const customErrors = validateCustomValidationConfig(config.customValidators, field, customValidationEntityCode(field))
   if (config.customValidators?.rules?.length && !canConfigureCustomValidation(field)) customErrors.unshift('自定义校验需要绑定实体字段')
+  const comparison = getCrossFieldConfig({ validationRules: config })
+  if (comparison) customErrors.push(...validateCrossFieldConfiguration(comparison, field, crossFieldCandidateFields.value))
+  const remote = config.customValidators?.rules?.find?.(rule => rule?.name === 'remote_field_precheck')
+  if (remote && (!crossFieldCandidateFields.value.some(item => item.id === field.id)
+      || remote.params?.fieldCodes?.some?.(code => code === field.fieldCode
+        || !crossFieldCandidateFields.value.some(item => item.fieldCode === code)))) {
+    customErrors.push('字段预检的关联字段必须属于当前表单')
+  }
   if (customErrors.length) {
     selectedField.value = field
     activeNodeSettingsTab.value = 'rules'
     propertyDrawerVisible.value = true
     throw new Error(`“${label}”${customErrors[0]}`)
   }
-  const crossFieldErrors = validateCrossFieldConfiguration(config.crossField, field, crossFieldCandidateFields.value)
-  if (crossFieldErrors.length) throw new Error(`“${label}”${crossFieldErrors[0]}`)
   if (!config.uniqueness) return
   const uniquenessValidation = validateFormFieldUniqueness(
     config.uniqueness,

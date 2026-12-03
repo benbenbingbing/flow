@@ -1,0 +1,51 @@
+{
+  "$schema": "../../../../../schemas/extension.schema.json",
+  "schemaVersion": 1,
+  "type": "VALIDATOR",
+  "name": "compare_fields",
+  "label": "与其他字段比较",
+  "description": "比较当前字段与同一表单的字段。可以配置多条比较规则，每条规则可指定条件和错误提示。",
+  "version": 1,
+  "enabled": true,
+  "implementation": {
+    "path": "./shared/compareFieldsValidator.js",
+    "export": "CompareFieldsValidator",
+    "kind": "CLASS"
+  },
+  "metadata": {
+    "supportedEntityCodes": [
+      "*"
+    ],
+    "supportedFieldTypes": [
+      "INTEGER",
+      "LONG",
+      "DECIMAL",
+      "DOUBLE",
+      "DATE",
+      "DATETIME"
+    ],
+    "configSchema": [
+      {
+        "key": "rules",
+        "label": "比较规则",
+        "type": "json",
+        "jsonShape": "array",
+        "defaultValue": []
+      }
+    ]
+  },
+  "platforms": {
+    "mobile": {
+      "implementation": {
+        "path": "./shared/compareFieldsValidator.js",
+        "export": "CompareFieldsValidator",
+        "kind": "CLASS"
+      },
+      "capabilities": {
+        "readonly": true,
+        "editable": true,
+        "validate": true
+      }
+    }
+  }
+}

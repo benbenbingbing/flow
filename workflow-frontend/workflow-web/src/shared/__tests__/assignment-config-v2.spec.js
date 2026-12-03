@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
+  ALL_ENABLED_USERS_ASSIGNEE_TYPE,
   ASSIGNMENT_CONFIG_VERSION,
   buildAssigneeConfig,
   buildEntityUserReferenceResolverConfig,
@@ -612,6 +613,19 @@ assert.equal(claimAssignment.assigneeValue, '')
 assert.equal(claimAssignment.candidateUsers, 'alice,bob')
 assert.equal(Object.hasOwn(claimAssignment, 'multiInstanceDecision'), false)
 
+const sharedClaim = buildAssigneeConfig({
+  handlingMode: 'CLAIM',
+  assigneeType: ALL_ENABLED_USERS_ASSIGNEE_TYPE,
+  candidateUserIds: ['stale-user'],
+  candidateGroups: 'stale-group'
+})
+assert.equal(normalizeDesignerAssigneeConfig(sharedClaim).assigneeType, ALL_ENABLED_USERS_ASSIGNEE_TYPE)
+assert.equal(sharedClaim.assigneeValue, '')
+assert.equal(sharedClaim.candidateUsers, '')
+assert.equal(sharedClaim.nextApproverSelection.visible, false)
+assert.match(nodeConfigPanelSource,
+  /v-if="assigneeForm\.handlingMode === 'CLAIM'"\s+label="全部启用用户"\s+:value="ALL_ENABLED_USERS_ASSIGNEE_TYPE"/)
+
 assert.doesNotMatch(
   nodeConfigPanelSource,
   /<template v-if="!assigneeForm\.isMultiInstance">/,
@@ -791,6 +805,19 @@ assert.deepEqual(
   },
   '相对组织职务保存并重新加载后必须无损恢复设计器语义模型'
 )
+for (const subjectConfig of [
+  { subject: 'ENTITY_USER_FIELD', entityCode: 'expense', fieldCode: 'manager' },
+  { subject: 'PREDECESSOR_HANDLER', sourceNodeId: 'firstReview' }
+]) {
+  const form = { ...relativeResolver.extraParams, assignmentMode: 'CANDIDATE', ...subjectConfig }
+  const persisted = buildAssigneeConfig(buildRelativeOrgPositionResolverConfig(form))
+  assert.equal(validateRelativeOrgPositionConfig(persisted).valid, true)
+  const restored = normalizeRelativeOrgPositionConfig(persisted)
+  for (const [key, value] of Object.entries(subjectConfig)) assert.equal(restored[key], value)
+}
+for (const subject of ['ENTITY_USER_FIELD', 'PREDECESSOR_HANDLER', 'CURRENT_USER']) {
+  assert.equal(validateRelativeOrgPositionConfig({ ...relativeResolver.extraParams, subject }).valid, false)
+}
 assert.equal(
   validateRelativeOrgPositionConfig({
     ...relativeResolver,

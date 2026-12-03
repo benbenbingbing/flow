@@ -32,8 +32,7 @@ public class SequenceFlowConditionBpmnCompiler {
             }
             if (configJson == null) continue;
             Element source = findElement(document, flow.getAttribute("sourceRef"));
-            if (source == null || "parallelGateway".equals(source.getLocalName())
-                    || "eventBasedGateway".equals(source.getLocalName())) {
+            if (source == null || "parallelGateway".equals(source.getLocalName())) {
                 throw invalid(flow, "来源节点不支持业务条件接口，请在并行汇聚后添加条件网关");
             }
             if (flow.getAttribute("id").equals(source.getAttribute("default"))) {

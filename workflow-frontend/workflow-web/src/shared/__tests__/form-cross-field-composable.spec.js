@@ -3,12 +3,16 @@ import { effectScope, nextTick, ref } from 'vue'
 import { useFormCrossFieldValidation } from '@flow/workflow-core/vue/useFormCrossFieldValidation'
 
 // 保存按钮切换 loading 会让父组件重建 context；内容未变时必须保留就地错误。
+const comparison = (rules, triggers = ['CHANGE']) => ({
+  customValidators: { version: 1, rules: [{ name: 'compare_fields', version: 1, triggers, params: { rules } }] }
+})
+
 const config = { version: 1, rules: [{
   id: 'range', operator: 'GE', targetFieldCode: 'processStartTime', message: '结束时间不能早于开始时间'
 }] }
 const form = ref({ id: 'form-1', configHash: 'release-1', fields: [
   { fieldCode: 'processStartTime', fieldType: 'DATETIME' },
-  { fieldCode: 'processEndTime', fieldType: 'DATETIME', validationRules: { crossField: config } }
+  { fieldCode: 'processEndTime', fieldType: 'DATETIME', validationRules: comparison(config.rules) }
 ] })
 const record = ref({ processStartTime: '2026-09-23 00:00:00', processEndTime: '2026-09-13 00:00:00' })
 const context = ref({ record: { id: null }, initializationKey: 'create:1' })

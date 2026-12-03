@@ -17,6 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import java.util.*;
 
+import static com.workflow.port.entity.EntityUserPathPort.USER_ID_FIELD;
+
 /** 有限步人员路径求值；以流程记录为根，不依赖当前登录用户或表单字段副本。 */
 @Component
 @RequiredArgsConstructor
@@ -47,15 +49,28 @@ public class EntityUserPathAdapter implements EntityUserPathPort {
         if (!StringUtils.hasText(recordId)) throw failure("ENTITY_RECORD_MISSING", "流程缺少实体记录 ID");
         Plan plan = metadata.compile(entityCode, path, versions);
         if (path.isEmpty() || !"sys_user".equals(plan.terminal().code())) throw EntityUserPathMetadata.invalid("关系路径必须以用户结束");
+        boolean textEndpoint = USER_ID_FIELD.equals(path.get(path.size() - 1).type());
         List<String> ids = List.of(recordId);
         for (int i = 0; i < plan.hops().size(); i++) {
             Hop hop = plan.hops().get(i);
             if (ids.isEmpty()) break;
-            ids = hop.reverse() ? reverse(hop, ids) : forward(hop, ids);
-            ids = bounded(ids);
+            boolean rawUserId = textEndpoint && i == plan.hops().size() - 1;
+            boolean auditUser = !hop.reverse() && !hop.source().system()
+                    && EntityUserPathMetadata.isAuditUserField(hop.field().getFieldCode(), Boolean.TRUE.equals(hop.field().getIsSystem()));
+            // 审计身份和文本终点均是标量。历史审计文本不能拆成多个候选值，系统操作不对应人员。
+            if (rawUserId || auditUser) {
+                ids = bounded(requireRows(hop.source(), ids, column(hop.field())).stream()
+                        .map(row -> text(row.get("link_value")))
+                        .filter(value -> !auditUser || !"system".equals(value)).toList());
+                if (rawUserId) break;
+            } else {
+                ids = bounded(hop.reverse() ? reverse(hop, ids) : forward(hop, ids));
+            }
             // 每层验证目标记录存在；用户删除按既有人员语义过滤，其他悬空引用明确失败。
             if ("sys_user".equals(hop.target().code())) {
-                ids = userIds(ids, hop.legacyUser());
+                List<String> matched = userIds(ids, hop.legacyUser());
+                // 保留输入主键的精确语义，避免数据库排序规则把历史审计文本命中另一条记录。
+                ids = auditUser ? matched.stream().filter(Set.copyOf(ids)::contains).toList() : matched;
             } else if (!ids.isEmpty()) {
                 requireRows(hop.target(), ids, null);
             }
@@ -63,7 +78,10 @@ public class EntityUserPathAdapter implements EntityUserPathPort {
         if (ids.isEmpty()) return List.of();
         List<Map<String, Object>> users = query("SELECT id, username FROM " + q("sys_user")
                 + " WHERE deleted = 0 AND status = ? AND id IN (" + placeholders(ids) + ") ORDER BY id", with("0", ids));
-        return users.stream().map(row -> text(row.get("username"))).filter(StringUtils::hasText).distinct().toList();
+        // 某些数据库排序规则忽略大小写，文本终点仍按精确主键匹配。
+        Set<String> exactIds = textEndpoint ? Set.copyOf(ids) : Set.of();
+        return users.stream().filter(row -> !textEndpoint || exactIds.contains(text(row.get("id"))))
+                .map(row -> text(row.get("username"))).filter(StringUtils::hasText).distinct().toList();
     }
 
     private List<String> forward(Hop hop, List<String> ids) {

@@ -1,5 +1,5 @@
 import AsyncValidator from 'async-validator'
-import { getFieldKey, buildRuntimeFieldRules } from './index.js'
+import { auditUserReferenceProps, getFieldKey, buildRuntimeFieldRules } from './index.js'
 import { normalizeRuntimeNodes, resolveRuntimeNodeField } from './nodeProjection.js'
 import { resolveCrossFieldRuntimeState } from '../form-cross-field-runtime.js'
 import LinkageEngine from '../../utils/linkageEngine.js'
@@ -13,7 +13,7 @@ export function projectRuntimeFields(form = {}, entityFields = [], { rootParentI
     const metadata = entityFields.find(item => (field.fieldCode && item.fieldCode === field.fieldCode) || ((field.fieldId || field.id) != null && String(item.id) === String(field.fieldId || field.id))) || {}
     // 原始字段中的 options 可能来自旧发布快照；只有宿主本次解析的候选才参与联动。
     const options = field.runtimeOptions ?? metadata.runtimeOptions
-    return { ...metadata, ...field, options, runtimeOptions: options, isRequired: flag(metadata.isRequired) || flag(field.isRequired), fileItems: field.fileItems?.length ? field.fileItems : metadata.fileItems || [], entityFileItems: metadata.fileItems || [] }
+    return { ...metadata, ...field, ...auditUserReferenceProps(metadata), options, runtimeOptions: options, isRequired: flag(metadata.isRequired) || flag(field.isRequired), fileItems: field.fileItems?.length ? field.fileItems : metadata.fileItems || [], entityFileItems: metadata.fileItems || [] }
   }).sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0))
   const nodes = normalizeRuntimeNodes(form.nodes || [])
   if (!nodes.length) return { fields, nodes }
@@ -58,16 +58,26 @@ export function settleRuntimeLinkages(fields, record, context = {}) {
   throw new Error('表单联动未能收敛，请联系管理员检查循环计算规则')
 }
 
+/** 审批选项只给本次办理可填写的表单字段追加必填，不覆盖表单原有规则。 */
+export function isApprovalRequiredField(field, { mode, approvalRequiredFieldCodes }, { visible, editable }) {
+  return mode === 'approve' && visible && editable && !field?.isDisplayOnly
+    && Boolean(field?.fieldCode) && Array.isArray(approvalRequiredFieldCodes)
+    && approvalRequiredFieldCodes.includes(field.fieldCode)
+}
+
 /** 折叠只影响布局，不改变字段的业务可见性、可编辑性及必填状态。 */
-export function runtimeFieldState(field, options, linkage = {}) {
+export function runtimeFieldState(field, options = {}, linkage = {}) {
   const key = getFieldKey(field)
   const state = resolveCrossFieldRuntimeState(field, options)
+  const visible = state.visible && linkage.visibility?.[key] !== false
+  const editable = state.editable && linkage.disabled?.[key] !== true
   return {
     ...state,
-    visible: state.visible && linkage.visibility?.[key] !== false,
-    editable: state.editable && linkage.disabled?.[key] !== true,
+    visible,
+    editable,
     canBackfill: state.canBackfill && linkage.disabled?.[key] !== true,
-    required: linkage.required?.[key] ?? flag(field.isRequired),
+    required: isApprovalRequiredField(field, options, { visible, editable })
+      || (linkage.required?.[key] ?? flag(field.isRequired)),
     attachmentItemRequiredState: linkage.attachmentItemRequired?.[key] || {}
   }
 }

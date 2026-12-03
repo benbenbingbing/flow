@@ -9,7 +9,7 @@
       <div v-if="detail.progressLoading.value" class="detail-loading"><VanLoading>正在加载流程历史</VanLoading></div>
       <div v-if="detail.progressError.value" class="mobile-error" role="alert">{{ detail.progressError.value }}<button @click="detail.loadProcessDetail(route.params.instanceId)">重试</button></div>
       <header class="detail-summary"><div><h1>{{ record.name || snapshot.processName || '流程详情' }}</h1><VanTag plain type="primary" :aria-label="`实体状态：${entityStatusText}`">{{ entityStatusText }}</VanTag></div><p>{{ record.submitterName || snapshot.startUserName || '发起人' }} · {{ formatTime(record.processStartTime || snapshot.startTime) }}</p></header>
-      <MobileFormRenderer v-if="form" ref="formRef" v-model="record" v-model:active-tab="activeTab" tabbed class="detail-tabs" :form="form" :entity-fields="entityFields" :readonly="formReadonly" :mode="mode" :context="runtimeContext" :services="formServices" :data-source-runtime="dataSourceRuntime" :actions="formActions" :action-loading-key="pending" @action="handleAction" @error="showFailToast">
+      <MobileFormRenderer v-if="form" ref="formRef" v-model="record" v-model:active-tab="activeTab" tabbed class="detail-tabs" :form="form" :entity-fields="entityFields" :readonly="formReadonly" :mode="mode" :approval-required-field-codes="approvalRequiredFieldCodes" :context="runtimeContext" :services="formServices" :data-source-runtime="dataSourceRuntime" :actions="formActions" :action-loading-key="pending" @action="handleAction" @error="showFailToast">
         <template #after-tabs>
           <VanTab title="流程进度" name="progress"><main class="detail-content"><MobileProcessProgress :progress="detail.progressData.value" :nodes="diagramNodes" :has-diagram="Boolean(detail.bpmnXml.value)" @diagram="diagramOpen = true" /></main></VanTab>
           <VanTab title="审批历史" name="history"><main class="detail-content"><MobileApprovalHistory :items="detail.processHistory.value" /></main></VanTab>
@@ -102,6 +102,8 @@ const approvalConfig = computed(() => historyResubmit.value
   ? { enabled: true, commentLabel: '重提说明', options: [{ value: 'resubmit', label: '重新提交' }] }
   : detail.approvalConfig.value || { enabled: true, commentLabel: '审批意见', options: [{ value: 'approve', label: '通过' }, { value: 'reject', label: '驳回' }] })
 const selectedOption = computed(() => approvalConfig.value.options?.find(option => option.value === action.value))
+const approvalRequiredFieldCodes = computed(() => approvalConfig.value.enabled === false
+  ? [] : selectedOption.value?.requiredFieldCodes || [])
 const allowedAddSignTypes = computed(() => resolveAllowedAddSignTypes(operations.value))
 const needsUsers = computed(() => ['transfer', 'addSign', 'cc'].includes(operation.value?.key))
 const actionRuntime = createFormActionRuntime({ ...ui, createBusinessTraceKey })

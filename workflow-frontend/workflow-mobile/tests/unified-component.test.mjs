@@ -30,3 +30,17 @@ test('移动注册仅接受统一 FIELD 协议并按版本和支持的绑定匹�
   assert.equal(getMobileFieldExtension({ ...field, bindingType: 'NONE' }), undefined)
   assert.equal(getMobileFieldExtension({ ...field, nodeType: 'REPEATER' }), undefined)
 })
+
+test('旧发布表单从当前实体元数据获取审计关系和只读状态', () => {
+  const legacy = { id: 'bound', fieldCode: 'update_by', fieldType: 'STRING', refEntityType: null, isReadonly: 0 }
+  const form = { fields: [legacy], nodes: [
+    { id: 'bound', nodeType: 'FIELD', bindingType: 'ENTITY_FIELD', bindingRef: 'update_by', props: { fieldType: 'STRING', componentType: 'input' } }
+  ] }
+  const metadata = { fieldCode: 'update_by', fieldType: 'REFERENCE', refEntityType: 'USER', refEntityId: 'users', isSystem: true }
+  const [field] = projectRuntimeFields(form, [metadata]).fields
+  assert.equal(field.refEntityType, 'USER')
+  assert.equal(field.refEntityId, 'users')
+  assert.equal(field.componentType, 'input')
+  assert.equal(runtimeFieldState(field, { form, mode: 'edit' }).editable, false)
+  assert.equal(legacy.refEntityType, null)
+})

@@ -54,20 +54,26 @@ public record NextApproverSelectionPolicy(
         USER,
         ROLE,
         GROUP,
-        ORGANIZATION
+        ORGANIZATION,
+        RELATIVE_ORGANIZATION
     }
 
     /**
      * 封装作用域的不可变数据；各分量供后续校验、传递或结果展示使用。
      *
      * @param type 类型标识，决定后续作用域采用的处理分支
-     * @param values 待写入的列值映射，后续作为绑定参数生成插入语句
-     * @param includeChildren {@code include}子节点，保存在对象中供后续校验、查询或展示
+     * @param values 人员或范围编码，相对组织规则仅用它保存指定用户
+     * @param includeChildren 解析组织类范围后是否一并纳入下级单位的人员
+     * @param relativeOrganization 相对组织定位条件，仅相对组织范围使用
      */
     public record Scope(
             ScopeType type,
             List<String> values,
-            boolean includeChildren) {
+            boolean includeChildren,
+            RelativeOrganizationScope relativeOrganization) {
+        public Scope(ScopeType type, List<String> values, boolean includeChildren) {
+            this(type, values, includeChildren, null);
+        }
     }
 
     /**

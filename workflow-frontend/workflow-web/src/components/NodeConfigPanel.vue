@@ -286,7 +286,15 @@
                 <el-option label="使用其他节点审批人" value="node_reference" />
               </template>
               <el-option label="接口动态" value="interface" />
+              <el-option
+                v-if="assigneeForm.handlingMode === 'CLAIM'"
+                label="全部启用用户"
+                :value="ALL_ENABLED_USERS_ASSIGNEE_TYPE"
+              />
             </el-select>
+            <div v-if="assigneeForm.assigneeType === ALL_ENABLED_USERS_ASSIGNEE_TYPE" class="el-form-item__tip">
+              所有启用用户共享一条待办，任一人可认领或直接办理。
+            </div>
           </el-form-item>
 
           <el-form-item
@@ -396,7 +404,7 @@
           <template v-if="assigneeForm.assigneeType === 'entity_user_reference'">
             <el-form-item label="关系路径" required>
               <template #label>
-                <ConfigHelpLabel label="关系路径" content="从流程绑定记录出发，在弹窗中展开实体关系，最后一级须为用户。用户关系也可继续展开；任意一级为多值时，最终可能返回多人。节点进入时读取最新记录值，最多支持 8 级。" />
+                <ConfigHelpLabel label="关系路径" content="从流程绑定记录出发，展开实体关系，最后一级选择用户关系或存储用户 ID 的文本字段。文本字段只可作为终点。任意一级为多值时，最终可能返回多人。节点进入时读取最新记录值，最多支持 8 级。" />
               </template>
               <EntityUserRelationPathSelector
                 v-model="assigneeForm.entityUserReference"
@@ -412,14 +420,55 @@
           <template v-if="assigneeForm.assigneeType === 'relative_position'">
             <el-form-item label="相对人员">
               <template #label>
-                <ConfigHelpLabel label="相对人员" content="V1 固定使用发起人，运行时读取流程启动时冻结的组织快照" />
+                <ConfigHelpLabel label="相对人员" content="以所选人员的部门或组织为起点查找职务。发起人使用流程启动时的组织快照，其他来源在节点激活时取值。" />
               </template>
-              <el-input model-value="流程发起人" disabled />
+              <el-select
+                v-model="assigneeForm.relativePosition.subject"
+                style="width: 100%"
+                @change="onRelativePositionSubjectChange"
+              >
+                <el-option v-for="(label, value) in RELATIVE_POSITION_SUBJECT_LABELS" :key="value" :label="label" :value="value" />
+              </el-select>
+            </el-form-item>
+
+            <el-form-item v-if="assigneeForm.relativePosition.subject === 'ENTITY_USER_FIELD'" label="用户字段" required>
+              <el-select
+                v-model="assigneeForm.relativePosition.fieldCode"
+                style="width: 100%"
+                filterable
+                placeholder="请选择已发布的单选用户字段"
+                :no-data-text="boundEntity ? '绑定实体没有已发布的单选用户字段' : '请先为流程绑定实体'"
+                @change="assigneeForm.relativePosition.entityCode = boundEntity?.entityCode || ''"
+              >
+                <el-option
+                  v-for="field in relativePositionUserFields"
+                  :key="field.fieldCode"
+                  :label="field.fieldName || field.fieldCode"
+                  :value="field.fieldCode"
+                />
+              </el-select>
+            </el-form-item>
+
+            <el-form-item v-if="assigneeForm.relativePosition.subject === 'PREDECESSOR_HANDLER'" label="前序节点" required>
+              <el-select
+                v-model="assigneeForm.relativePosition.sourceNodeId"
+                style="width: 100%"
+                filterable
+                placeholder="请选择必经的单人审批节点"
+                no-data-text="没有符合条件的前序审批节点"
+              >
+                <el-option
+                  v-for="option in relativePositionPredecessorOptions"
+                  :key="option.nodeId"
+                  :label="option.label"
+                  :value="option.nodeId"
+                />
+              </el-select>
             </el-form-item>
 
             <el-form-item label="职务" required>
               <template #label>
-                <ConfigHelpLabel label="职务" content="按流程发起人的组织快照定位职务任职人；任职变化只影响尚未创建的后续任务。流程仅保存稳定编码，不保存职务数据库 ID 或名称。" />
+                <ConfigHelpLabel label="职务" content="按相对人员的部门或组织定位职务任职人。任职变化只影响尚未创建的后续任务。" />
               </template>
               <div class="assignment-picker-row">
                 <EntitySelector
@@ -451,8 +500,8 @@
                     v-model="relativePositionDraft.anchor"
                     @change="onRelativePositionAnchorChanged"
                   >
-                    <el-radio-button value="DEPARTMENT">发起人部门</el-radio-button>
-                    <el-radio-button value="ORGANIZATION">发起人组织</el-radio-button>
+                    <el-radio-button value="DEPARTMENT">所属部门</el-radio-button>
+                    <el-radio-button value="ORGANIZATION">所属组织</el-radio-button>
                   </el-radio-group>
                 </el-form-item>
 
@@ -553,14 +602,14 @@
 
                 <SettingsSection
                   title="配置试算"
-                  description="选择一个样例用户，使用运行时同一解析器验证组织路径和任职人"
+                  description="用样例用户代入相对人员，试算组织路径和任职人"
                 >
                   <el-form-item label="样例用户">
                     <UserSelector
                       v-model="relativePositionSampleUserId"
                       value-key="id"
-                      placeholder="请选择样例发起人"
-                      title="选择样例发起人"
+                      placeholder="请选择样例用户"
+                      title="选择样例用户"
                       @change="clearRelativePositionPreview"
                     />
                   </el-form-item>
@@ -1352,51 +1401,51 @@
 
           <template v-if="approvalForm.enabled">
             <el-divider>审批选项</el-divider>
-            
+
+            <p class="approval-fields-help">办理时，所选实体字段须在当前表单中可填写才会校验。选中审批意见会显示意见输入框。</p>
             <div class="approval-options-list">
               <div v-for="(option, index) in approvalForm.options" :key="index" class="approval-option-item">
-                <el-row :gutter="8" align="middle">
-                  <el-col :span="9">
-                    <el-input v-model="option.label" placeholder="选项名称" size="small" />
-                  </el-col>
-                  <el-col :span="9">
-                    <el-input v-model="option.value" placeholder="选项值" size="small" />
-                  </el-col>
-                  <el-col :span="6" class="approval-option-actions">
-                    <el-tooltip content="显示备注" placement="top">
-                      <el-button
-                        :type="option.showComment ? 'primary' : ''"
-                        link
-                        size="small" aria-label="切换备注显示" title="切换备注显示"
-                        @click="option.showComment = !option.showComment"
-                      >
-                        <el-icon><View /></el-icon>
-                      </el-button>
-                    </el-tooltip>
-                    <el-tooltip v-if="option.showComment" content="备注必填" placement="top">
-                      <el-button
-                        :type="option.remarkRequired ? 'danger' : ''"
-                        :aria-pressed="!!option.remarkRequired"
-                        link
-                        size="small" aria-label="切换备注必填" title="切换备注必填"
-                        @click="option.remarkRequired = !option.remarkRequired"
-                      >
-                        <el-icon><WarningFilled /></el-icon>
-                      </el-button>
-                    </el-tooltip>
-                    <el-tooltip content="删除" placement="top">
-                      <el-button
-                        type="danger"
-                        link
-                        size="small" aria-label="删除审批选项" title="删除审批选项"
-                        @click="removeApprovalOption(index)"
-                        :disabled="approvalForm.options.length <= 1"
-                      >
-                        <el-icon><Delete /></el-icon>
-                      </el-button>
-                    </el-tooltip>
-                  </el-col>
-                </el-row>
+                <el-input v-model="option.label" placeholder="选项名称" size="small" />
+                <el-input v-model="option.value" placeholder="选项值" size="small" />
+                <el-select
+                  :model-value="approvalRequiredSelection(option)"
+                  multiple filterable collapse-tags collapse-tags-tooltip
+                  aria-label="追加必填字段"
+                  placeholder="必填字段"
+                  @update:model-value="setApprovalRequiredSelection(option, $event)"
+                >
+                  <el-option :label="approvalForm.commentLabel || '审批意见'" :value="APPROVAL_COMMENT_CHOICE" />
+                  <el-option
+                    v-for="field in approvalFieldOptions"
+                    :key="field.fieldCode"
+                    :label="field.label"
+                    :value="APPROVAL_FIELD_CHOICE_PREFIX + field.fieldCode"
+                  />
+                </el-select>
+                <div class="approval-option-actions">
+                  <el-tooltip content="显示审批意见" placement="top">
+                    <el-button
+                      :type="option.showComment !== false ? 'primary' : ''"
+                      :aria-pressed="option.showComment !== false"
+                      link
+                      size="small" aria-label="切换审批意见显示" title="切换审批意见显示"
+                      @click="toggleApprovalComment(option)"
+                    >
+                      <el-icon><View /></el-icon>
+                    </el-button>
+                  </el-tooltip>
+                  <el-tooltip content="删除" placement="top">
+                    <el-button
+                      type="danger"
+                      link
+                      size="small" aria-label="删除审批选项" title="删除审批选项"
+                      @click="removeApprovalOption(index)"
+                      :disabled="approvalForm.options.length <= 1"
+                    >
+                      <el-icon><Delete /></el-icon>
+                    </el-button>
+                  </el-tooltip>
+                </div>
               </div>
               <el-button type="primary" link size="small" @click="addApprovalOption">
                 <el-icon><Plus /></el-icon> 添加选项
@@ -1407,8 +1456,11 @@
         </SettingsSection>
       </section>
       
-      <!-- ========== 下一节点审批人（仅用户任务） ========== -->
-      <section v-if="isUserTask && activeTab === 'basic'" class="config-section">
+      <!-- ========== 审批人预览与改选（仅用户任务） ========== -->
+      <section
+        v-if="isUserTask && activeTab === 'basic' && assigneeForm.assigneeType !== ALL_ENABLED_USERS_ASSIGNEE_TYPE"
+        class="config-section"
+      >
         <el-form :model="assigneeForm" label-width="100px" size="small">
           <NextApproverConfigEditor
             ref="nextApproverConfigEditorRef"
@@ -1416,6 +1468,7 @@
             :process-id="processId"
             :entity-code="boundEntity?.entityCode || ''"
             :allow-editing="assigneeForm.handlingMode !== 'SEQUENTIAL'"
+            :organization-business-levels="organizationBusinessLevels"
           />
         </el-form>
       </section>
@@ -1707,7 +1760,7 @@ import { getItemTreeByDictCode } from '@/api/system/dict'
 import EmptyAssigneePolicyEditor from "./EmptyAssigneePolicyEditor.vue"
 import { ref, computed, watch, onMounted, onBeforeUnmount, toRaw } from 'vue'
 import { useRouter } from 'vue-router'
-import { Plus, Delete, View, WarningFilled } from '@element-plus/icons-vue'
+import { Plus, Delete, View } from '@element-plus/icons-vue'
 import { getEntityStatusList } from '@/api/entityStatus'
 import { deleteStatusMappings, getStatusMappings, saveStatusMappings } from '@/api/entityFlowStatus'
 import { processApi } from '@/api/process'
@@ -1720,11 +1773,13 @@ import {
   buildNodeScopedMultiInstanceApprovedCountVariable,
   buildMultiInstanceCompletionCondition,
   buildAssigneeConfig,
+  ALL_ENABLED_USERS_ASSIGNEE_TYPE,
   buildEntityUserReferenceResolverConfig,
   buildRelativeOrgPositionResolverConfig,
   normalizeMultiInstanceCompletionRate,
   normalizeMultiInstanceNeedAllApprovers,
   normalizeRelativeOrgPositionConfig,
+  RELATIVE_POSITION_SUBJECT_LABELS,
   MULTI_INSTANCE_DECISION_COUNTERSIGN,
   buildUserTaskReferenceOptions,
   getNodeTypeDescription,
@@ -1951,6 +2006,14 @@ const referencedUserTaskOptions = computed(() => {
   void referenceOptionsRevision.value
   return getCurrentUserTaskReferenceOptions()
 })
+const relativePositionPredecessorOptions = computed(() => {
+  void referenceOptionsRevision.value
+  const current = toRaw(props.element?.businessObject)
+  const elements = getProcessBpmnElements()
+  const byId = new Map(elements.map(element => [element.id, toRaw(element.businessObject)]))
+  return buildUserTaskReferenceOptions(elements, current?.id)
+    .filter(option => isRequiredRelativePositionPredecessor(current, byId.get(option.nodeId)))
+})
 let referenceOptionsEventBus = null
 const refreshReferenceOptions = () => {
   referenceOptionsRevision.value += 1
@@ -2087,6 +2150,8 @@ const entityFields = ref([])
 const entityUserReferenceFieldOptions = computed(() =>
   entityFields.value.filter(isEntityUserReferenceField)
 )
+const relativePositionUserFields = computed(() => entityUserReferenceFieldOptions.value
+  .filter(field => String(field.fieldType).toUpperCase() !== 'MULTI_REFERENCE'))
 const selectedEntityUserReferenceField = computed(() =>
   entityUserReferenceFieldOptions.value.find(field =>
     field.fieldCode === assigneeForm.value.entityUserReference?.fieldCode)
@@ -2187,9 +2252,35 @@ const ccForm = ref({
 
 // 审批配置
 const approvalForm = ref(createApprovalConfig())
+const APPROVAL_COMMENT_CHOICE = 'comment'
+const APPROVAL_FIELD_CHOICE_PREFIX = 'field:'
+const approvalFieldOptions = computed(() => entityFields.value
+  .filter(field => field.fieldCode)
+  .map(field => ({ fieldCode: field.fieldCode, label: field.fieldLabel || field.fieldName || field.fieldCode })))
+
+/** 给统一选择器区分审批意见与实体字段，包括编码为 comment 的实体字段。 */
+function approvalRequiredSelection(option) {
+  const fields = option.requiredFieldCodes.map(code => APPROVAL_FIELD_CHOICE_PREFIX + code)
+  return option.showComment !== false && option.remarkRequired === true
+    ? [APPROVAL_COMMENT_CHOICE, ...fields] : fields
+}
+
+/** 写回当前审批项。选择审批意见时同时显示输入框，实体字段仍保存业务字段编码。 */
+function setApprovalRequiredSelection(option, choices) {
+  option.requiredFieldCodes = choices.filter(choice => choice.startsWith(APPROVAL_FIELD_CHOICE_PREFIX))
+    .map(choice => choice.slice(APPROVAL_FIELD_CHOICE_PREFIX.length))
+  option.remarkRequired = choices.includes(APPROVAL_COMMENT_CHOICE)
+  if (option.remarkRequired) option.showComment = true
+}
+
+function toggleApprovalComment(option) {
+  option.showComment = option.showComment === false
+  // 隐藏意见输入框时同步撤销该项的必填选择，避免显示与校验配置冲突。
+  if (!option.showComment) option.remarkRequired = false
+}
 
 function addApprovalOption() {
-  approvalForm.value.options.push({ value: '', label: '', type: 'primary', showComment: true, remarkRequired: false })
+  approvalForm.value.options.push({ value: '', label: '', type: 'primary', showComment: true, remarkRequired: false, requiredFieldCodes: [] })
 }
 
 async function removeApprovalOption(index) {
@@ -2355,7 +2446,7 @@ function toPositionSelectionRecord(position) {
 }
 
 /** 流程设计辅助选项只依赖设计权限。 */
-async function loadRelativePositionBusinessLevels() {
+async function loadOrganizationBusinessLevels() {
   try {
     const levels = await getOrganizationBusinessLevels()
     const items = Array.isArray(levels) ? levels : levels?.records || levels?.list || []
@@ -2365,7 +2456,7 @@ async function loadRelativePositionBusinessLevels() {
       name: item.name || item.businessLevelName || item.dictLabel || item.code
     })).filter(item => item.code)
   } catch (error) {
-    console.error('加载相对组织职务业务层级失败:', error)
+    console.error('加载组织业务层级失败:', error)
     organizationBusinessLevels.value = []
   }
 }
@@ -2381,6 +2472,17 @@ function openRelativePositionDialog() {
 function confirmRelativePositionConfig() {
   assigneeForm.value.relativePosition = relativePositionDraft.value
   relativePositionDialogVisible.value = false
+}
+
+/** 换来源时移除先前字段或节点，避免把失效引用写入同一个解析器。 */
+function onRelativePositionSubjectChange(subject) {
+  assigneeForm.value.relativePosition = createRelativePositionForm({
+    ...assigneeForm.value.relativePosition,
+    subject,
+    entityCode: boundEntity.value?.entityCode,
+    fieldCode: '',
+    sourceNodeId: ''
+  })
 }
 
 function clearRelativePositionPreview() {
@@ -2422,7 +2524,7 @@ function previewUnitLabel(unit) {
 /** 试算使用与发布和运行时相同的 canonical extraParams。 */
 async function runRelativePositionPreview() {
   if (!relativePositionSampleUserId.value) {
-    ElMessage.warning('请选择样例发起人')
+    ElMessage.warning('请选择样例用户')
     return
   }
   const validation = validateRelativeOrgPositionConfig(
@@ -2554,7 +2656,7 @@ const subProcessesLoading = ref(false)
 
 // 在组件挂载时加载数据
 onMounted(() => {
-  loadRelativePositionBusinessLevels()
+  loadOrganizationBusinessLevels()
   loadEntityFields()
   loadSubProcesses()
   loadSlaOptions()
@@ -2754,7 +2856,11 @@ watch([() => props.element, () => props.processId], async ([newElement]) => {
         enabled: approvalConfig?.enabled !== false,
         commentLabel: approvalConfig?.commentLabel || approvalDefaults.commentLabel,
         options: Array.isArray(approvalConfig?.options) && approvalConfig.options.length > 0
-          ? approvalConfig.options.map(opt => ({ remarkRequired: false, ...opt }))
+          ? approvalConfig.options.map(opt => ({
+              remarkRequired: false,
+              ...opt,
+              requiredFieldCodes: Array.isArray(opt.requiredFieldCodes) ? opt.requiredFieldCodes : []
+            }))
           : approvalDefaults.options
       }
       if (extProps.slaConfig) {
@@ -3004,10 +3110,51 @@ function getProcessBpmnElements() {
   }
 }
 function getCurrentUserTaskReferenceOptions() {
+  const elements = getProcessBpmnElements().filter(element => {
+    if (element?.type !== 'bpmn:UserTask') return true
+    const serialized = getExtensionProperties(toRaw(element.businessObject || element)).assigneeConfig
+    if (!serialized) return true
+    try {
+      const config = typeof serialized === 'string' ? JSON.parse(serialized) : serialized
+      // 全员共享范围由节点直接使用，不能展开为可被其他节点复用的名单。
+      return config?.assigneeType !== ALL_ENABLED_USERS_ASSIGNEE_TYPE
+    } catch {
+      return true
+    }
+  })
   return buildUserTaskReferenceOptions(
-    getProcessBpmnElements(),
+    elements,
     basicForm.value.id || props.element?.id
   )
+}
+
+/** 与发布校验一致，只展示同一作用域内每轮都必须经过的单人任务。 */
+function isRequiredRelativePositionPredecessor(current, source) {
+  if (!current || !source || source === current || source.$parent !== current.$parent
+      || source.loopCharacteristics?.$type === 'bpmn:MultiInstanceLoopCharacteristics'
+      || source.skipExpression || String(getExtensionProperties(source).skipNode).toLowerCase() === 'true') return false
+  for (let scope = current.$parent; scope?.$type === 'bpmn:SubProcess'; scope = scope.$parent) {
+    if (scope.loopCharacteristics?.$type === 'bpmn:MultiInstanceLoopCharacteristics') return false
+  }
+  const pending = [current]
+  const visited = new Set()
+  let reachedSource = false
+  while (pending.length) {
+    const node = pending.pop()
+    if (visited.has(node.id)) continue
+    visited.add(node.id)
+    if (node.$type === 'bpmn:BoundaryEvent' || !node.incoming?.length) return false
+    for (const { sourceRef } of node.incoming) {
+      if (sourceRef === source) {
+        reachedSource = true
+      } else if (!sourceRef || sourceRef === current || sourceRef.$parent !== current.$parent) {
+        return false
+      } else {
+        pending.push(sourceRef)
+      }
+    }
+  }
+  return reachedSource
 }
 
 // 获取扩展属性
@@ -3073,7 +3220,8 @@ function onHandlingModeChange(mode, previousMode) {
       source: { type: 'NODE_ASSIGNMENT' }
     })
   }
-  if (mode === 'SEQUENTIAL' && !SEQUENTIAL_ASSIGNEE_TYPES.includes(form.assigneeType)) {
+  if ((mode === 'SEQUENTIAL' && !SEQUENTIAL_ASSIGNEE_TYPES.includes(form.assigneeType))
+      || (mode !== 'CLAIM' && form.assigneeType === ALL_ENABLED_USERS_ASSIGNEE_TYPE)) {
     form.assigneeType = 'user'
     onAssigneeTypeChange('user')
   } else if (form.assigneeType === 'interface'
@@ -3421,6 +3569,10 @@ function onAssigneeTypeChange(type) {
   assigneeForm.value.candidateRoleIds = []
   assigneeForm.value.referencedNodeId = ''
   assigneeForm.value.referencedNodeName = ''
+  if (type === ALL_ENABLED_USERS_ASSIGNEE_TYPE) {
+    // 全员共享待办时不由前序办理人覆盖其候选范围。
+    assigneeForm.value.nextApproverSelection = createNextApproverSelectionConfig()
+  }
   clearRelativePositionPreview()
   if (type === ENTITY_USER_REFERENCE_ASSIGNEE_TYPE) {
     assigneeForm.value.entityUserReference = normalizeEntityUserReferenceConfig({
@@ -3849,8 +4001,20 @@ function applyConfigurationSection(section, autoSkipConfig) {
           assigneeForm.value.extraParams = projected.extraParams
           assigneeForm.value.extraParamsText = projected.extraParamsText
         } else if (type === RELATIVE_ORG_POSITION_ASSIGNEE_TYPE) {
+          const relativePosition = assigneeForm.value.relativePosition
+          if (relativePosition.subject === 'ENTITY_USER_FIELD'
+              && (relativePosition.entityCode !== boundEntity.value?.entityCode
+                || !relativePositionUserFields.value.some(field => field.fieldCode === relativePosition.fieldCode))) {
+            ElMessage.warning('请选择流程绑定实体的单选用户字段')
+            return false
+          }
+          if (relativePosition.subject === 'PREDECESSOR_HANDLER'
+              && !relativePositionPredecessorOptions.value.some(option => option.nodeId === relativePosition.sourceNodeId)) {
+            ElMessage.warning('请选择必经的单人审批节点')
+            return false
+          }
           const validation = validateRelativeOrgPositionConfig(
-            assigneeForm.value.relativePosition,
+            relativePosition,
             { isMultiInstance: isMultiInstance.value }
           )
           if (!validation.valid) {
@@ -3910,7 +4074,7 @@ function applyConfigurationSection(section, autoSkipConfig) {
           updates.assignee = null
           updates.candidateUsers = null
           updates.candidateGroups = assigneeForm.value.candidateGroups || null
-        } else if (type === NODE_REFERENCE_ASSIGNEE_TYPE) {
+        } else if ([NODE_REFERENCE_ASSIGNEE_TYPE, ALL_ENABLED_USERS_ASSIGNEE_TYPE].includes(type)) {
           updates.assignee = null
           updates.candidateUsers = null
           updates.candidateGroups = null
@@ -4046,7 +4210,7 @@ function applyConfigurationSection(section, autoSkipConfig) {
           const modeling = getModeling()
           const moddle = getModdle()
           const source = getSourceElement()
-          if (['bpmn:ParallelGateway', 'bpmn:EventBasedGateway'].includes(source?.businessObject?.$type)) {
+          if (source?.businessObject?.$type === 'bpmn:ParallelGateway') {
             ElMessage.warning('请在并行汇聚后添加条件网关，再配置业务接口')
             return
           }
@@ -4818,19 +4982,30 @@ async function saveStatusConfig() {
 }
 
 .approval-option-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, .85fr) minmax(0, 1.5fr) max-content;
+  align-items: center;
+  gap: 8px;
   background-color: #f5f7fa;
   border-radius: 4px;
   padding: 10px;
   border: 1px solid #e4e7ed;
 }
+.approval-fields-help {
+  margin: 0 0 10px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
 .approval-option-actions {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
-  gap: 2px;
-  padding: 2px 6px;
+  gap: 6px;
+  padding: 2px 4px;
   background-color: #f0f2f5;
   border-radius: 4px;
+}
+.approval-option-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .cc-rule-row {

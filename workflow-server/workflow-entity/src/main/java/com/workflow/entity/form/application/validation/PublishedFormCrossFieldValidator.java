@@ -2,6 +2,7 @@ package com.workflow.entity.form.application.validation;
 
 import com.workflow.entity.form.application.CrossFieldValueComparator;
 import com.workflow.entity.form.application.FormCrossFieldRulePolicy;
+import com.workflow.entity.form.application.FormCustomValidatorRulePolicy;
 import com.workflow.entity.form.application.PublishedFormConditionEvaluator;
 import com.workflow.entity.form.application.model.PublishedFormRecordView;
 
@@ -110,6 +111,11 @@ public class PublishedFormCrossFieldValidator {
         if (!errors.isEmpty()) throw new FormCrossFieldValidationException(errors);
     }
 
+    /** 预检根据发布配置守住静态权限。填写联动使用浏览器完整记录，避免为此上传其他字段。 */
+    public boolean editableInMode(EntityForm form, EntityFormField field, String mode) {
+        return editableAndVisible(form, field, mode, null);
+    }
+
     /**
      * 当前字段按默认状态、模式权限、条件联动及祖先容器计算；布局折叠不改变可编辑性。
      *
@@ -126,9 +132,9 @@ public class PublishedFormCrossFieldValidator {
         if (Boolean.FALSE.equals(access.get("visible")) || Boolean.FALSE.equals(access.get("editable"))) return false;
         Map<?, ?> props = codec.readObject(field.getComponentProps(), "已发布字段组件配置");
         Map<?, ?> linkage = map(props.get("linkageRules"));
-        if (!conditionEvaluator.evaluate(linkage.get("visibilityConditionConfig"), text(linkage.get("visibilityRule")), record, true)
+        if (record != null && (!conditionEvaluator.evaluate(linkage.get("visibilityConditionConfig"), text(linkage.get("visibilityRule")), record, true)
                 || !conditionEvaluator.evaluate(linkage.get("enabledConditionConfig"), null, record, true)
-                || conditionEvaluator.evaluate(linkage.get("disabledConditionConfig"), text(linkage.get("disabledRule")), record, false)) return false;
+                || conditionEvaluator.evaluate(linkage.get("disabledConditionConfig"), text(linkage.get("disabledRule")), record, false))) return false;
         Map<String, EntityFormNode> nodes = new LinkedHashMap<>();
         if (form.getNodes() != null) form.getNodes().forEach(node -> nodes.put(node.getId(), node));
         EntityFormNode node = nodes.get(field.getId());
@@ -140,7 +146,7 @@ public class PublishedFormCrossFieldValidator {
             if (flag(nodeProps.get("hidden")) || flag(nodeProps.get("readonly")) || flag(nodeProps.get("disabled"))
                     || "HIDDEN".equalsIgnoreCase(modeAccess) || "READONLY".equalsIgnoreCase(modeAccess)) return false;
             Map<?, ?> nodeLinkage = map(nodeProps.get("linkageRules"));
-            if (!conditionEvaluator.evaluate(nodeLinkage.get("visibilityConditionConfig"), text(nodeLinkage.get("visibilityRule")), record, true)) return false;
+            if (record != null && !conditionEvaluator.evaluate(nodeLinkage.get("visibilityConditionConfig"), text(nodeLinkage.get("visibilityRule")), record, true)) return false;
             String permission = text(nodeProps.get("permissionCode"));
             if (StringUtils.hasText(permission) && !PermissionUtil.hasPermission(permission)) return false;
             node = nodes.get(node.getParentId());
@@ -158,7 +164,7 @@ public class PublishedFormCrossFieldValidator {
         if (field == null || !StringUtils.hasText(field.getValidationRules())) return null;
         // 历史发布快照允许数组形式的单字段校验；其中没有跨字段配置，不改变其旧行为。
         Object validation = codec.read(field.getValidationRules(), "已发布字段校验规则");
-        return validation instanceof Map<?, ?> map ? map.get("crossField") : null;
+        return validation instanceof Map<?, ?> map ? FormCustomValidatorRulePolicy.comparison(map) : null;
     }
     /**
      * 整理映射数据，供调用方遍历或继续处理。

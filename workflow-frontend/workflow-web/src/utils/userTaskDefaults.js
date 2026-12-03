@@ -8,8 +8,8 @@ export function createApprovalConfig(rejectRemarkRequired = false) {
     enabled: true,
     commentLabel: '审批意见',
     options: [
-      { value: 'approve', label: '通过', type: 'primary', showComment: true, remarkRequired: false },
-      { value: 'reject', label: '驳回', type: 'danger', showComment: true, remarkRequired: rejectRemarkRequired }
+      { value: 'approve', label: '通过', type: 'primary', showComment: true, remarkRequired: false, requiredFieldCodes: [] },
+      { value: 'reject', label: '驳回', type: 'danger', showComment: true, remarkRequired: rejectRemarkRequired, requiredFieldCodes: [] }
     ]
   }
 }

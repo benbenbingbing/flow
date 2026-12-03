@@ -235,6 +235,7 @@
 import ExcelActionDialog from '@/components/excel/ExcelActionDialog.vue'
 import { entityExcelApi } from '@/api/entityExcel'
 import { applyRuntimeEventEffects } from '@flow/workflow-core/form-runtime/eventEffects'
+import { auditUserReferenceFallback } from '@flow/workflow-core/form-runtime'
 import { useEntityVersionCapabilities } from './list/useEntityVersionCapabilities.js'
 
 import { supportsEntityFieldQuery } from '@/shared/list-query-policy'
@@ -754,6 +755,7 @@ async function loadRefEntityNames(isCurrent = () => true) {
     for (const field of refFields) {
       const val = getCellValue(row, field, null)
       if (!val) continue
+      if (val === 'system' && auditUserReferenceFallback(field, val)) continue
       const entityType = field.refEntityType || field.fieldType || 'CUSTOM'
       const refEntityId = field.refEntityId || ''
       const groupKey = `${entityType}:${refEntityId}`
@@ -779,24 +781,25 @@ async function loadRefEntityNames(isCurrent = () => true) {
   for (const [groupKey, idSet] of groupMap) {
     if (!idSet.size) continue
     const [entityType, refEntityId] = groupKey.split(':')
-    const ids = Array.from(idSet).join(',')
-    const params = new URLSearchParams({ ids })
-    if (refEntityId) {
-      params.append('refEntityId', refEntityId)
+    const ids = Array.from(idSet)
+    // 一页可同时包含创建人、更新人和业务用户字段，分批避免超出代理的 URL 长度限制。
+    const batchSize = entityType === 'USER' ? 50 : ids.length
+    for (let index = 0; index < ids.length; index += batchSize) {
+      const params = new URLSearchParams({ ids: ids.slice(index, index + batchSize).join(',') })
+      if (refEntityId) params.append('refEntityId', refEntityId)
+      promises.push(
+        request
+          .get(`/entity-selector/${entityType}/batch?${params}`)
+          .then((records: any[]) => {
+            if (!isCurrent()) return
+            for (const item of records || []) {
+              const cacheKey = `${groupKey}:${item.id}`
+              refEntityNameMap.value[cacheKey] = item.name || item.code || item.id
+            }
+          })
+          .catch(err => console.error('加载引用实体名称失败:', err))
+      )
     }
-    promises.push(
-      request
-        .get(`/entity-selector/${entityType}/batch?${params}`)
-        .then((records: any[]) => {
-          if (!isCurrent()) return
-          for (const item of records || []) {
-            const cacheKey = `${groupKey}:${item.id}`
-            refEntityNameMap.value[cacheKey] =
-              item.name || item.code || item.id
-          }
-        })
-        .catch(err => console.error('加载引用实体名称失败:', err))
-    )
   }
   await Promise.all(promises)
 }

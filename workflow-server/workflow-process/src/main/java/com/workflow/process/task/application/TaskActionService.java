@@ -389,6 +389,9 @@ public class TaskActionService {
                 throw new IllegalArgumentException(
                         "转办操作不能同时指定下一节点审批人");
             }
+        } else if (validateNextApprover && nextApproverSelections != null && !nextApproverSelections.isEmpty()) {
+            nextApproverOverrideService.validateAndStage(task, normalizedAction, actionLabel, comment,
+                    nextApprovalScopeKey, nextApproverSelections, nextApprovalPreviewDeferred, userId);
         } else if (validateNextApprover) {
             nextApproverOverrideService.validateAndStage(
                     task,
@@ -483,7 +486,7 @@ public class TaskActionService {
                 }
 
                 processTaskService.completeTask(taskId, normalizedAction, comment, actionLabel);
-                taskService.complete(taskId, customVars);
+                taskService.complete(taskId, userId, customVars);
 
                 log.info("任务 {} 已通过自定义操作完成: action={}, user={}",
                         LogValue.safe(taskId), LogValue.safe(normalizedAction), LogValue.safe(userId));
@@ -812,7 +815,8 @@ public class TaskActionService {
         // 网关业务条件可能查询各节点审批记录，必须先保存本次结果，再让引擎选路。
         // 两次写入仍在同一审批事务内；接口或引擎失败时一并回滚。
         processTaskService.completeTask(taskId, "approve", comment, actionLabel);
-        taskService.complete(taskId, vars);
+        // Flowable 历史记录保存实际操作人，供后续节点按此人的组织查职务。
+        taskService.complete(taskId, userId, vars);
 
         log.info("任务 {} 已通过，处理人: {}，是否多实例: {}", taskId, userId, isMultiInstance);
     }
@@ -848,7 +852,7 @@ public class TaskActionService {
         }
 
         processTaskService.completeTask(taskId, "reject", comment, actionLabel);
-        taskService.complete(taskId, vars);
+        taskService.complete(taskId, userId, vars);
 
         log.info("任务 {} 已驳回，处理人: {}，是否多实例: {}", taskId, userId, isMultiInstance);
     }

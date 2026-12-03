@@ -69,6 +69,7 @@ public class NextApprovalPreviewService {
                         candidateService.defaultAssignees(
                                 resolution, target);
                 if (!policy.editable() && defaultAssignees.isEmpty()) {
+                    if (NextApproverCandidateService.canDeferRelativePositionDefaults(target)) continue;
                     throw new IllegalStateException(
                             "下一节点“" + node.getNodeName()
                                     + "”未解析到默认审批人，无法继续");

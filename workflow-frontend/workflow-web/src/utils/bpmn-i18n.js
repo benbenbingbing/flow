@@ -62,7 +62,6 @@ const translations = {
   'Exclusive gateway': '排他网关',
   'Parallel gateway': '并行网关',
   'Inclusive gateway': '包容网关',
-  'Event-based gateway': '基于事件的网关',
   'Intermediate throw event': '中间抛出事件',
   'Intermediate catch event': '中间捕获事件',
   

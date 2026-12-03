@@ -8,10 +8,11 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * 前端自定义校验的持久化协议。服务端检查结构和资源上限，不执行浏览器 JS；
- * 实现版本、参数 Schema 与实体范围由前端注册表校验，服务端业务校验仍独立执行。
+ * 自定义校验的持久化协议。普通实现由前端注册表校验，平台内置规则也从此协议读取。
  */
 public final class FormCustomValidatorRulePolicy {
+    public static final String COMPARE_FIELDS = "compare_fields";
+    public static final String REMOTE_PRECHECK = "remote_field_precheck";
     private static final Pattern NAME = Pattern.compile("^[A-Za-z][A-Za-z0-9_.:-]{0,99}$");
     private static final Set<String> CONFIG_KEYS = Set.of("version", "rules");
     private static final Set<String> RULE_KEYS = Set.of("name", "version", "params", "triggers");
@@ -31,8 +32,13 @@ public final class FormCustomValidatorRulePolicy {
     public static void validate(Object value) {
         if (!(value instanceof Map<?, ?> config) || !CONFIG_KEYS.equals(config.keySet())
                 || !isVersion(config.get("version")) || ((Number) config.get("version")).longValue() != 1
-                || !(config.get("rules") instanceof List<?> rules) || rules.size() > 20) {
-            throw new IllegalArgumentException("自定义校验必须包含 version: 1 和 rules 数组，最多 20 条规则");
+                || !(config.get("rules") instanceof List<?> rules)) {
+            throw new IllegalArgumentException("自定义校验必须包含 version: 1 和 rules 数组");
+        }
+        // 比较项承载原先独立的最多 20 条子规则，合并后不挤占既有自定义校验名额。
+        if (rules.size() > 21 || rules.stream().filter(item -> !(item instanceof Map<?, ?> rule)
+                || !COMPARE_FIELDS.equals(rule.get("name"))).count() > 20) {
+            throw new IllegalArgumentException("每个字段最多配置 20 个自定义校验器及一组比较规则");
         }
         Set<String> seen = new HashSet<>();
         for (Object item : rules) {
@@ -49,8 +55,40 @@ public final class FormCustomValidatorRulePolicy {
                     || triggers.stream().anyMatch(trigger -> !"BLUR".equals(trigger) && !"CHANGE".equals(trigger))) {
                 throw new IllegalArgumentException("自定义校验触发时机只允许 BLUR、CHANGE；空数组表示仅提交");
             }
-            validateJson(params, 0, new int[]{0});
+            if (COMPARE_FIELDS.equals(name)) {
+                if (((Number) rule.get("version")).longValue() != 1 || !Set.of("rules").equals(params.keySet())
+                        || !(params.get("rules") instanceof List<?>)) {
+                    throw new IllegalArgumentException("比较校验器必须使用 v1 和 rules 数组");
+                }
+            } else {
+                if (REMOTE_PRECHECK.equals(name) && (((Number) rule.get("version")).longValue() != 1 || triggers.isEmpty())) {
+                    throw new IllegalArgumentException("字段远程预检必须使用 v1 并配置填写触发时机");
+                }
+                validateJson(params, 0, new int[]{0});
+            }
         }
+    }
+
+    /** 从发布字段的统一校验配置定位平台规则；实现版本由发布契约固定。 */
+    public static Map<?, ?> binding(Map<?, ?> validation, String name) {
+        if (validation.get("customValidators") instanceof Map<?, ?> config
+                && config.get("rules") instanceof List<?> rules) {
+            for (Object item : rules) {
+                if (item instanceof Map<?, ?> rule && name.equals(rule.get("name"))) return rule;
+            }
+        }
+        return Map.of();
+    }
+
+    /** 将比较项参数交给既有结构校验器，保留子规则 ID、顺序和条件。 */
+    public static Object comparison(Map<?, ?> validation) {
+        Map<?, ?> binding = binding(validation, COMPARE_FIELDS);
+        if (binding.isEmpty()) return null;
+        if (!"1".equals(String.valueOf(binding.get("version"))) || !(binding.get("params") instanceof Map<?, ?> params)
+                || !(params.get("rules") instanceof List<?> rules)) {
+            throw new IllegalArgumentException("比较校验器必须使用 v1 和 rules 数组");
+        }
+        return Map.of("version", 1, "rules", rules);
     }
 
     /**

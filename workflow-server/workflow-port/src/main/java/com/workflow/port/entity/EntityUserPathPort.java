@@ -6,6 +6,8 @@ import java.util.List;
 public interface EntityUserPathPort {
     int MAX_DEPTH = 8;
     int MAX_USERS = 200;
+    /** 单行文本作为路径末级，运行时将整段文本解释为一个系统用户主键。 */
+    String USER_ID_FIELD = "USER_ID_FIELD";
 
     /** 基于已发布定义编译路径；versions 为空用于设计/发布，非空则只读指定版本。 */
     PathDescription describe(String entityCode, List<Step> path, List<Version> versions);
@@ -27,7 +29,7 @@ public interface EntityUserPathPort {
     /** multiple 表示整条路径可能返回多人，不能只看最后一级字段。 */
     record PathDescription(String targetEntityCode, boolean multiple, boolean terminal, List<Version> versions, List<Step> path) { }
 
-    /** disabledReason 非空时保留失效关系供解释；用户关系同时可结束且可继续展开。 */
+    /** terminal 控制能否选为人员来源；expandable 独立控制能否继续读取下一层。 */
     record Option(Step step, String label, String targetEntityCode, boolean multiple,
-                  boolean terminal, String disabledReason) { }
+                  boolean terminal, boolean expandable, String disabledReason) { }
 }

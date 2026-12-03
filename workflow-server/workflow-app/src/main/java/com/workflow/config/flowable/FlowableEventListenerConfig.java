@@ -3,6 +3,7 @@ package com.workflow.config.flowable;
 import com.workflow.process.engine.infrastructure.flowable.EntityStatusUpdateListener;
 import com.workflow.process.assignment.infrastructure.flowable.MultiInstanceCollectionListener;
 import com.workflow.process.engine.infrastructure.flowable.ProcessEndListener;
+import com.workflow.process.engine.infrastructure.flowable.ProcessGatewayStartListener;
 import com.workflow.process.cc.infrastructure.flowable.ProcessCcEventListener;
 import com.workflow.process.assignment.infrastructure.flowable.PersonResolverTaskAssignmentListener;
 import com.workflow.process.action.infrastructure.flowable.FlowActionEngineEventListener;
@@ -10,6 +11,7 @@ import com.workflow.process.task.application.WorkflowAutoSkipService;
 import com.workflow.process.task.infrastructure.flowable.HistoryReturnUserTaskInterceptor;
 import com.workflow.process.sla.runtime.application.TaskSlaProcessStateListener;
 import lombok.RequiredArgsConstructor;
+import org.flowable.common.engine.api.delegate.event.FlowableEngineEventType;
 import org.flowable.engine.RuntimeService;
 import org.flowable.spring.boot.ProcessEngineConfigurationConfigurer;
 import org.springframework.context.annotation.Bean;
@@ -25,6 +27,7 @@ import jakarta.annotation.PostConstruct;
 public class FlowableEventListenerConfig {
 
     private final RuntimeService runtimeService;
+    private final ProcessGatewayStartListener processGatewayStartListener;
     private final com.workflow.process.engine.infrastructure.flowable.CalledProcessEntityListener calledProcessEntityListener;
     /** 提交前归并任务与候选变更，保证最终办理身份与本地列表投影同事务。 */
     private final com.workflow.process.task.infrastructure.flowable.TaskInboxProjectionListener taskInboxProjectionListener;
@@ -65,6 +68,8 @@ public class FlowableEventListenerConfig {
      */
     @PostConstruct
     public void init() {
+        // 先校验实际部署版本，避免旧定义在初始化实体、知会或流程动作后才被拒绝。
+        runtimeService.addEventListener(processGatewayStartListener, FlowableEngineEventType.PROCESS_STARTED);
         // 必须早于启动事实登记和知会监听器，保证它们能够读取子流程自身的实体上下文。
         runtimeService.addEventListener(calledProcessEntityListener);
         runtimeService.addEventListener(taskInboxProjectionListener);

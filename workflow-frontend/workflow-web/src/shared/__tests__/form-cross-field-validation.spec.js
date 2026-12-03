@@ -9,6 +9,10 @@ import {
   validateCrossFieldConfiguration
 } from '@flow/workflow-core/form-cross-field-validation'
 
+const comparison = (rules, triggers = ['CHANGE']) => ({
+  customValidators: { version: 1, rules: [{ name: 'compare_fields', version: 1, triggers, params: { rules } }] }
+})
+
 const fixtures = JSON.parse(readFileSync(new URL('../../../../../docs/testing/fixtures/form-cross-field-comparisons.json', import.meta.url)))
 for (const item of fixtures) {
   const compare = () => compareCrossFieldValues(item.left, item.right, item.type, item.targetType || item.type)
@@ -22,7 +26,7 @@ assert.equal(areCrossFieldTypesCompatible('STRING', 'STRING'), false)
 const start = { fieldCode: 'startTime', fieldLabel: '开始时间', fieldType: 'DATETIME' }
 const rule = { id: 'end_after_start', operator: 'GE', targetFieldCode: 'startTime', message: '结束时间不能早于开始时间' }
 const config = { version: 1, rules: [rule] }
-const end = { fieldCode: 'endTime', fieldLabel: '结束时间', fieldType: 'DATETIME', validationRules: { crossField: config } }
+const end = { fieldCode: 'endTime', fieldLabel: '结束时间', fieldType: 'DATETIME', validationRules: comparison(config.rules) }
 const fields = [start, end]
 const editable = { visible: true, editable: true }
 const values = { startTime: '2026-09-15 10:00:00', endTime: '2026-09-15 09:00:00' }
@@ -39,7 +43,7 @@ assert.match(evaluateCrossField(end, { ...values, startTime: 'bad' }, fields, ed
 assert.deepEqual([...buildCrossFieldDependencyIndex(fields).get('startTime')], ['endTime'])
 
 for (const operator of CROSS_FIELD_OPERATORS) {
-  const field = { ...end, validationRules: { crossField: { version: 1, rules: [{ ...rule, operator: operator.value, message: '' }] } } }
+  const field = { ...end, validationRules: comparison([{ ...rule, operator: operator.value, message: '' }]) }
   for (const [time, passed] of [
     ['2026-09-15 09:00:00', ['NE', 'LT', 'LE'].includes(operator.value)],
     [values.startTime, ['EQ', 'GE', 'LE'].includes(operator.value)],
@@ -69,5 +73,5 @@ for (const invalid of invalidConfigs) assert.ok(validateCrossFieldConfiguration(
 assert.ok(validateCrossFieldConfiguration(config, end, [{ ...start, fieldType: 'DATE' }, end]).length)
 assert.deepEqual(validateCrossFieldConfiguration(null, end, fields), [])
 assert.deepEqual(validateCrossFieldConfiguration({ version: 1, rules: [] }, end, fields), [])
-assert.deepEqual(buildCrossFieldDependencyIndex([{ ...end, validationRules: { crossField: null } }]), new Map())
+assert.deepEqual(buildCrossFieldDependencyIndex([{ ...end, validationRules: {} }]), new Map())
 console.log(`cross-field comparison and rule tests passed (${fixtures.length} shared cases)`)

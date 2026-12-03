@@ -128,7 +128,7 @@ const props = defineProps({
   grouped: { type: Boolean, default: true },
   // 宿主可用组件名称替换常用分组标题；未传入时保留通用标题，其他分组不受影响。
   commonGroupTitle: { type: String, default: '' },
-  // 内嵌列参数只在问号中展示说明，避免下方重复；显式帮助键优先于简短 description，保持业务限制完整。
+  // 启用时将参数说明集中到标签旁的问号；显式帮助键优先于简短 description，保持业务限制完整。
   showFieldHelp: { type: Boolean, default: false }
 })
 

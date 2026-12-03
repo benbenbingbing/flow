@@ -9,6 +9,12 @@ export function createFormRuntimeApi(request) {
     precheckFormFieldUnique(formId, data) {
       return request.post(`/entity-form/${formId}/unique-precheck`, data, { silentError: true })
     },
+    precheckFormField(formId, data, signal) {
+      return request.post(`/entity-form/${formId}/field-precheck`, data, { silentError: true, signal })
+    },
+    getFormFieldPrecheckProviders() {
+      return request.get('/entity-form/field-precheck-providers', { silentError: true })
+    },
     getEntityFields(entityId) {
       return request.get(`/entity-form/entity/${entityId}/fields`)
     },

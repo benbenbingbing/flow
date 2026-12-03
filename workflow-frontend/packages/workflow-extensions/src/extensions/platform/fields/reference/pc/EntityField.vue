@@ -1,6 +1,9 @@
 <template>
   <div class="entity-field" @focusin="onFocusIn" @focusout="onFocusOut">
+    <span v-if="fieldValue === 'system' && auditFallback">{{ auditFallback }}</span>
     <EntitySelector
+      v-else
+      :key="auditFallback"
       v-model="fieldValue"
       :entity-type="entityType"
       :entity-code="entityCode"
@@ -10,7 +13,7 @@
       :context="pickerContext"
       :picker-parameters="pickerParameters"
       :multiple="isMultiple"
-      :placeholder="placeholder"
+      :placeholder="auditFallback || placeholder"
       :disabled="isDisabled"
       @change="handleSelectionChange"
       v-on="customEventListeners"
@@ -29,6 +32,7 @@ defineOptions({ scriptEvents: [
 import { computed } from 'vue'
 import EntitySelector from '@/components/EntitySelector.vue'
 import { referenceListParameterState } from '@flow/workflow-core/page-parameters'
+import { auditUserReferenceFallback } from '@flow/workflow-core/form-runtime'
 import { useFormField } from '@flow/workflow-core/vue/useFormField'
 
 const props = defineProps({
@@ -46,6 +50,7 @@ const { fieldValue, placeholder, handleSelectionChange, handleFocus, handleBlur,
   props,
   emit
 )
+const auditFallback = computed(() => auditUserReferenceFallback(props.field, fieldValue.value))
 
 // 实体引用字段（含 CUSTOM 自定义实体）忽略 isReadonly，由父组件的 disabled 控制
 const isDisabled = computed(() => {

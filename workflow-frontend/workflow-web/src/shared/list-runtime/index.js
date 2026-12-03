@@ -1,4 +1,4 @@
-import { isSystemField } from '@flow/workflow-core/form-runtime'
+import { auditUserReferenceFallback, isSystemField } from '@flow/workflow-core/form-runtime'
 import { isListNullQueryOperator } from '@flow/workflow-core/list-query-filters'
 import {
   isEntityStatusField,
@@ -155,7 +155,9 @@ export function formatListFieldValue(
       return names.join(', ') || '-'
     }
 
-    return refNameMap[`${groupKey}:${value}`] || '-'
+    const auditFallback = auditUserReferenceFallback(field, value)
+    if (value === 'system' && auditFallback) return auditFallback
+    return refNameMap[`${groupKey}:${value}`] || auditFallback || '-'
   }
 
   // 选项类字段

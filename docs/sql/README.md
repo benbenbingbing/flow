@@ -6,6 +6,24 @@
 
 `sys_user` 的认证模式和密码列注释反映当前应用行为。外部账号初始使用 `EXTERNAL_ONLY`，有权限的重置将认证模式切换为 `EXTERNAL_AND_LOCAL_PASSWORD`。现有列可保存新增模式值，本次只更新空库列用途注释。
 
+## 2026-12-03 同步 V150 动态实体审计用户关系
+
+同时核对 SQL 和 Java 迁移，变更前最高版本为 V149。新增 [V150__entity_audit_user_references.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V150__entity_audit_user_references.sql)，将有效动态实体 `entity_field` 中的系统创建人和更新人升级为引用 `sys_user` 的只读单选字段。业务表仍用原有的可空 `varchar(64)` 审计列，已有用户 ID、`system`、历史身份值及发布快照原文继续保留。
+
+七份空库脚本各有 10 条平台系统实体定义种子，V150 在空库没有待转换的元数据行。逐方言核对 **202 张表、2,816 个字段**，`entity_field` 为 32 列，字段清单一致。除新增版本说明外，脚本逐字一致，覆盖字段定义、默认值、索引、约束、用途注释和系统种子。
+
+在 H2 的 MySQL、PostgreSQL、Oracle 三种兼容模式执行 V150，通过 Flyway 校验与再次执行检查。验证只转换有效动态实体的系统创建人与更新人，保留历史身份值与发布快照。七种目标数据库尚未实机迁移或全量导入。
+
+本次迁移文件仅新增 V150。已存在的 SQL 和 Java 迁移无修改、删除或重命名。
+
+## 2026-12-03 同步 V149 人员路径文本字段
+
+核对 SQL 和 Java 迁移后确认工作区最高版本为 V148。V148 仅转换表单校验配置数据，空库没有待转换的表单。新增 [V149__entity_user_path_text_field.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V149__entity_user_path_text_field.sql)，将内置 `entityUserReferenceField` 解析器升级为实现版本 3，在 V2 路径中登记 `USER_ID_FIELD` 文本末级步骤。该步骤把一个文本字段值按 `sys_user.id` 查找人员。
+
+七份空库脚本同步解析器种子的说明、实现版本、修订号和参数契约。逐方言核对 **202 张表、2,816 个字段**，其中解析器目录为 15 列。对比原脚本确认表结构、字段语义、索引、约束、用途注释和其他系统种子一致；七方言的解析器种子契约与 V149 及 Java 描述一致。
+
+H2 MySQL、PostgreSQL、Oracle 兼容模式均通过 V149 迁移、Flyway 校验与再次执行检查，并验证保留自定义说明和启用状态。七种目标数据库均未实机迁移或全量导入。迁移文件仅新增 V149，历史迁移无修改、删除或重命名。
+
 ## 2026-11-26 同步 V147 实体状态选项接口
 
 核对 SQL 和 Java 迁移后确认原最高版本为 V146。新增 [V147__entity_status_options_provider.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V147__entity_status_options_provider.sql)，在 `ui_extension_definition` 登记「实体状态」平台只读表单接口。动态实体的系统状态下拉在新表单发布时引用该接口，由接口按表单所属实体实时读取候选。

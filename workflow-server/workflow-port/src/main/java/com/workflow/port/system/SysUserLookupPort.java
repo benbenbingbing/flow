@@ -14,6 +14,9 @@ public interface SysUserLookupPort {
      */
     Optional<IdentityUser> findUser(String idOrUsername);
 
+    /** 实时判断当前目录中的账号资格。已知用户 ID 时优先按 ID 查询，避免用户名重用改变身份。 */
+    boolean isEnabledUser(String id, String username);
+
     /**
      * 读取用户可见名称，供页面和操作日志展示。
      *

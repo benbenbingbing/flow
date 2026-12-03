@@ -1070,7 +1070,7 @@ class PublishedFormSubmissionServiceTest {
         EntityForm form = new EntityForm(); form.setId("form-1"); form.setEntityId("entity-1");
         EntityFormField start = new EntityFormField(); start.setFieldCode("start"); start.setFieldType("INTEGER");
         EntityFormField end = new EntityFormField(); end.setFieldCode("end"); end.setFieldType("INTEGER");
-        end.setValidationRules("{\"crossField\":{\"version\":1,\"rules\":[{\"id\":\"range\",\"operator\":\"GE\",\"targetFieldCode\":\"start\"}]}}");
+        end.setValidationRules("{\"customValidators\":{\"version\":1,\"rules\":[{\"name\":\"compare_fields\",\"version\":1,\"triggers\":[\"CHANGE\"],\"params\":{\"rules\":[{\"id\":\"range\",\"operator\":\"GE\",\"targetFieldCode\":\"start\"}]}}]}}");
         end.setDataSourceBindings(Map.of("BEFORE_SUBMIT", Map.of("extensionId", "source-1")));
         form.setFields(List.of(start, end)); form.setNodes(List.of());
         when(releases.resolveRuntimeFormRelease("form-1", null, null)).thenReturn(resolution(form, "release-1", 1));

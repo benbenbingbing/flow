@@ -5,6 +5,10 @@ import com.workflow.port.system.SysPositionPort;
 import com.workflow.process.assignment.application.InitiatorOrganizationSnapshotService;
 import com.workflow.process.assignment.application.model.RelativeOrgPositionPreview;
 import com.workflow.process.assignment.domain.RelativeOrgPositionConfig;
+import com.workflow.process.assignment.application.RelativePositionPredecessor;
+import com.workflow.port.entity.EntityCodeCatalogPort;
+import com.workflow.port.entity.EntityUserFieldPort;
+import com.workflow.port.entity.EntityUserFieldPort.EntityUserReferenceException;
 
 import com.workflow.contracts.extension.ExtensionImplementationOrigin;
 import com.workflow.port.system.model.identity.position.InitiatorOrganizationSnapshot;
@@ -48,7 +52,7 @@ public class RelativeOrgPositionPersonResolver
             new PersonResolverDescriptor(
                     RelativeOrgPositionConfig.RESOLVER_CODE,
                     "相对组织职务",
-                    "按流程发起人的冻结组织链查找节点激活时的有效职务人员。",
+                    "按相对人员的组织链查找节点激活时的有效职务人员。",
                     1,
                     1,
                     Set.of(
@@ -61,21 +65,33 @@ public class RelativeOrgPositionPersonResolver
     private final SysOrganizationPort organizations;
     private final SysPositionPort positions;
     private final InitiatorOrganizationSnapshotService snapshotService;
+    private final EntityUserFieldPort entityFields;
+    private final EntityCodeCatalogPort entityCatalog;
+    private final RelativePositionPredecessor predecessor;
 
     /**
      * 初始化相对组织位置人员解析器，保存构造参数供后续方法使用。
      *
      * @param organizations 读取组织状态和业务层级
      * @param positions 查询可用岗位与任职人
-     * @param snapshotService 快照服务依赖，保存到当前对象供后续业务方法调用
+     * @param snapshotService 读取发起人冻结的组织链
+     * @param entityFields 读取实体单选用户字段的元数据及已保存值
+     * @param entityCatalog 校验字段属于本流程绑定的实体
+     * @param predecessor 读取前序任务实际完成者
      */
     public RelativeOrgPositionPersonResolver(
             SysOrganizationPort organizations,
             SysPositionPort positions,
-            InitiatorOrganizationSnapshotService snapshotService) {
+            InitiatorOrganizationSnapshotService snapshotService,
+            EntityUserFieldPort entityFields,
+            EntityCodeCatalogPort entityCatalog,
+            RelativePositionPredecessor predecessor) {
         this.organizations = organizations;
         this.positions = positions;
         this.snapshotService = snapshotService;
+        this.entityFields = entityFields;
+        this.entityCatalog = entityCatalog;
+        this.predecessor = predecessor;
     }
 
     /**
@@ -120,6 +136,15 @@ public class RelativeOrgPositionPersonResolver
                 RelativeOrgPositionConfig.parse(request.extraParams());
         config.validateAssignmentMode(
                 request.assignmentMode(), request.multiInstance());
+        if (config.subject() == RelativeOrgPositionConfig.Subject.ENTITY_USER_FIELD
+                && StringUtils.hasText(request.processConfigId())) {
+            if (!config.entityCode().equals(entityCatalog.findEntityCodeByProcessDefinitionId(request.processConfigId()))) {
+                throw new IllegalArgumentException("相对人员字段必须属于流程绑定的实体");
+            }
+            if (entityFields.requireUserReferenceField(config.entityCode(), config.fieldCode()).multiple()) {
+                throw new IllegalArgumentException("相对人员必须使用单选用户字段");
+            }
+        }
         try {
             positions.requireEnabledPosition(config.positionCode());
         } catch (OrganizationPositionDirectoryException exception) {
@@ -137,7 +162,7 @@ public class RelativeOrgPositionPersonResolver
     }
 
     /**
-     * 运行时解析始终以部署 BPMN 中的配置和实例内快照为权威输入。
+     * 从部署 BPMN 确定相对人员来源，再按该人员的组织链查询节点激活时的任职人。
      *
      * @param request 本次请求，后续经校验后用于解析相对组织位置人员解析器
      * @return 解析后的相对组织位置人员解析器结果，供调用方继续处理
@@ -146,9 +171,7 @@ public class RelativeOrgPositionPersonResolver
     public PersonResolveResult resolve(PersonResolveRequest request) {
         RelativeOrgPositionConfig config =
                 RelativeOrgPositionConfig.parse(request.extraParams());
-        InitiatorOrganizationSnapshot snapshot = snapshotService
-                .requireSnapshot(request.variables());
-        validateInitiator(request, snapshot);
+        InitiatorOrganizationSnapshot snapshot = subjectSnapshot(config, request);
         ResolvedPosition resolved = resolvePosition(config, snapshot);
         return new PersonResolveResult(
                 resolved.holders().stream()
@@ -156,6 +179,44 @@ public class RelativeOrgPositionPersonResolver
                         .map(com.workflow.contracts.process.assignment.model.PersonPrincipal::user)
                         .toList(),
                 resolved.trace().warnings());
+    }
+
+    /** 发起人使用实例快照；其他来源在节点激活时读取人选及此时的组织目录。 */
+    private InitiatorOrganizationSnapshot subjectSnapshot(RelativeOrgPositionConfig config, PersonResolveRequest request) {
+        if (config.subject() == RelativeOrgPositionConfig.Subject.PROCESS_INITIATOR) {
+            var snapshot = snapshotService.requireSnapshot(request.variables());
+            validateInitiator(request, snapshot);
+            return snapshot;
+        }
+        String user = switch (config.subject()) {
+            case ENTITY_USER_FIELD -> requireFieldUser(config, request);
+            case PREDECESSOR_HANDLER -> predecessor.requireHandler(request, config.sourceNodeId());
+            case PROCESS_INITIATOR -> throw new IllegalStateException("发起人已使用实例快照");
+        };
+        try {
+            return organizations.captureInitiatorSnapshot(user);
+        } catch (OrganizationPositionDirectoryException exception) {
+            throw new PersonResolutionException("RELATIVE_POSITION_SUBJECT_ORGANIZATION_UNAVAILABLE",
+                    "相对人员的组织链不可用", Map.of("directoryReason", exception.errorCode().name()), exception);
+        }
+    }
+
+    /** 使用持久化记录及字段元数据，避免表单变量或多选字段替代相对人员。 */
+    private String requireFieldUser(RelativeOrgPositionConfig config, PersonResolveRequest request) {
+        if (!config.entityCode().equals(request.entityCode()) || !StringUtils.hasText(request.entityDataId())) {
+            throw new PersonResolutionException("ENTITY_CONTEXT_MISMATCH", "无法定位相对人员字段所属单据");
+        }
+        try {
+            if (!entityFields.requireUserReferenceField(config.entityCode(), config.fieldCode()).multiple()) {
+                List<String> users = entityFields.readUserKeys(config.entityCode(), request.entityDataId(), config.fieldCode());
+                if (users.size() == 1) return users.get(0);
+            }
+        } catch (EntityUserReferenceException exception) {
+            throw new PersonResolutionException(exception.reasonCode(), exception.getMessage(),
+                    Map.of("fieldCode", config.fieldCode()), exception);
+        }
+        throw new PersonResolutionException("RELATIVE_POSITION_FIELD_USER_UNAVAILABLE", "相对人员字段须解析出一名用户",
+                Map.of("fieldCode", config.fieldCode()));
     }
 
     /**
@@ -682,7 +743,10 @@ public class RelativeOrgPositionPersonResolver
         Map<String, Object> schema = new LinkedHashMap<>();
         schema.put("type", "object");
         schema.put("schemaVersion", RelativeOrgPositionConfig.SCHEMA_VERSION);
-        schema.put("subject", List.of("PROCESS_INITIATOR"));
+        schema.put("subject", java.util.Arrays.stream(RelativeOrgPositionConfig.Subject.values()).map(Enum::name).toList());
+        schema.put("subjectParameters", Map.of(
+                "ENTITY_USER_FIELD", List.of("entityCode", "fieldCode"),
+                "PREDECESSOR_HANDLER", List.of("sourceNodeId")));
         schema.put("anchor", List.of("DEPARTMENT", "ORGANIZATION"));
         schema.put("lookupModes", List.of(
                 "SELF",

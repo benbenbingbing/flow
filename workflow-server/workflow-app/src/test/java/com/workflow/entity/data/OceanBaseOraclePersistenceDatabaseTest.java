@@ -62,7 +62,7 @@ class OceanBaseOraclePersistenceDatabaseTest {
                     new com.workflow.process.definition.application.ProcessBpmnNodeParser(json));
             List<String> tags = List.of("startEvent", "endEvent", "userTask", "serviceTask", "scriptTask", "sendTask",
                     "receiveTask", "manualTask", "businessRuleTask", "exclusiveGateway", "parallelGateway", "inclusiveGateway",
-                    "eventBasedGateway", "callActivity", "subProcess");
+                    "callActivity", "subProcess");
             StringBuilder xml = new StringBuilder("<bpmn:definitions xmlns:bpmn=\"http://www.omg.org/spec/BPMN/20100524/MODEL\"><bpmn:process id=\"oracle_nodes\">");
             for (int i = 0; i < tags.size(); i++) {
                 String name = i % 3 == 0 ? "" : i % 3 == 1 ? " name=\"\"" : " name=\"  \t\"";

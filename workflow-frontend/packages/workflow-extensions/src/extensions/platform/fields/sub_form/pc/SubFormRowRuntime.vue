@@ -22,7 +22,7 @@
 import { provide, ref, watch } from 'vue'
 import { useFormCustomValidation } from '@flow/workflow-core/vue/useFormCustomValidation'
 import FormNodeRenderer from '@/components/FormNodeRenderer.vue'
-import { precheckFormFieldUnique } from '@/api/entityForm'
+import { precheckFormField, precheckFormFieldUnique } from '@/api/entityForm'
 import {
   createFormUniquePrecheckController,
   resolveFormFieldUniqueness,
@@ -50,11 +50,12 @@ defineEmits(['update:modelValue'])
 
 const nodeFormRef = ref(null)
 const customValidation = useFormCustomValidation({
+  requestPrecheck: precheckFormField,
   getForm: () => ({ ...props.form, fields: props.fields, nodes: props.nodes }),
   getRecord: () => props.row,
   getMode: () => props.mode,
   getReadonly: () => props.readonly,
-  getContext: () => props.context,
+  getContext: () => ({ ...props.context, record: { id: props.row?.id || props.context?.record?.id } }),
   getRootParentId: () => props.rootParentId
 })
 const { submissionError: customSubmissionError } = customValidation

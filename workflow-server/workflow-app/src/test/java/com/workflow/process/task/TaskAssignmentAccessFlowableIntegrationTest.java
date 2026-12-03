@@ -9,6 +9,7 @@ import com.workflow.admin.identity.user.application.SysUserService;
 import com.workflow.admin.identity.user.infrastructure.persistence.mapper.SysUserMapper;
 import com.workflow.admin.identity.user.infrastructure.persistence.record.SysUser;
 import com.workflow.admin.security.context.UserContext;
+import com.workflow.core.error.ForbiddenException;
 import com.workflow.port.entity.EntityProcessStatePort;
 import com.workflow.port.system.ProcessCandidateMemberPort;
 import com.workflow.port.system.model.identity.IdentityUser;
@@ -19,6 +20,7 @@ import com.workflow.contracts.process.assignment.model.PersonPrincipal;
 import com.workflow.contracts.process.assignment.model.PersonResolverDescriptor;
 import com.workflow.contracts.process.assignment.spi.PersonResolverProvider;
 import com.workflow.process.assignment.application.PersonResolverRuntimeService;
+import com.workflow.process.assignment.domain.AllEnabledUserAssignment;
 import com.workflow.process.assignment.infrastructure.flowable.MultiInstanceCollectionListener;
 import com.workflow.process.assignment.infrastructure.flowable.PersonResolverTaskAssignmentListener;
 import com.workflow.process.audit.infrastructure.persistence.mapper.ProcessOperationLogMapper;
@@ -61,6 +63,7 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -79,6 +82,7 @@ class TaskAssignmentAccessFlowableIntegrationTest {
     private PersonResolverTaskAssignmentListener assignmentListener;
     private TaskActionService taskActionService;
     private ProcessTaskService processTaskService;
+    private SysUserLookupPort identityDirectory;
 
     @BeforeAll
     static void startEngine() {
@@ -116,7 +120,8 @@ class TaskAssignmentAccessFlowableIntegrationTest {
         role.setStatus("0");
         role.setDeleted(0);
         when(roleMapper.selectRolesByUserId("alice-id")).thenReturn(List.of(role));
-        SysUserLookupPort identityDirectory = mock(SysUserLookupPort.class);
+        identityDirectory = mock(SysUserLookupPort.class);
+        when(identityDirectory.isEnabledUser("alice-id", "alice")).thenReturn(true);
         IdentityUser alice = new IdentityUser("alice-id", "alice", "Alice", null, null);
         when(identityDirectory.findUser("alice-id")).thenReturn(Optional.of(alice));
         when(identityDirectory.findUser("alice")).thenReturn(Optional.of(alice));
@@ -193,6 +198,51 @@ class TaskAssignmentAccessFlowableIntegrationTest {
         assertNull(engine.getRuntimeService().createProcessInstanceQuery()
                 .processInstanceId(instance.getId()).singleResult());
         verify(processTaskService).completeTask(task.getId(), "approve", "同意", null);
+    }
+
+    @Test
+    void allEnabledUsersCanClaimOnlyWhileEligibleAndUnassigned() {
+        String key = "shared_claim_review";
+        String publishedXml = new ProcessBpmnPublishSanitizer(new ObjectMapper())
+                .sanitize(processXml(key, allEnabledTask(), ""), key);
+        engine.getRepositoryService().createDeployment().addString(key + ".bpmn20.xml", publishedXml).deploy();
+        var instance = engine.getRuntimeService().startProcessInstanceByKey(key);
+        var tasks = engine.getTaskService();
+        Task task = tasks.createTaskQuery().processInstanceId(instance.getId()).singleResult();
+        assertNull(task.getAssignee());
+        assertEquals(Set.of(), candidateValues(task, false));
+        assertEquals(Set.of(AllEnabledUserAssignment.CANDIDATE_GROUP), candidateValues(task, true));
+
+        UserContext.setCurrentUser("new-id", "new-user");
+        assertThrows(ForbiddenException.class, () -> taskActionService.requireTaskAccess(task.getId()));
+        assertThrows(ForbiddenException.class, () -> taskActionService.claimTask(task.getId()));
+        when(identityDirectory.isEnabledUser("new-id", "new-user")).thenReturn(true);
+        taskActionService.claimTask(task.getId());
+        assertEquals("new-user", tasks.createTaskQuery().taskId(task.getId()).singleResult().getAssignee());
+
+        UserContext.setCurrentUser("alice-id", "alice");
+        assertThrows(ForbiddenException.class, () -> taskActionService.requireTaskAccess(task.getId()));
+        UserContext.setCurrentUser("new-id", "new-user");
+        taskActionService.completeTask(task.getId(), "new-user", "approve", "同意", null, null);
+        assertEquals(0, tasks.createTaskQuery().processInstanceId(instance.getId()).count());
+    }
+
+    @Test
+    void publishesSharedSourceOnlyForClaimTasksWithRuntimeManagedCandidates() {
+        var sanitizer = new ProcessBpmnPublishSanitizer(new ObjectMapper());
+        String key = "shared_claim_validation";
+        assertThrows(IllegalArgumentException.class, () -> sanitizer.sanitize(
+                processXml(key, allEnabledTask().replace("CLAIM", "COUNTERSIGN"), ""), key));
+        assertThrows(IllegalArgumentException.class, () -> sanitizer.sanitize(
+                processXml(key, allEnabledTask().replace("CLAIM", "SEQUENTIAL"), ""), key));
+        assertThrows(IllegalArgumentException.class, () -> sanitizer.sanitize(
+                processXml(key, task("flowable:candidateGroups=\"" + AllEnabledUserAssignment.CANDIDATE_GROUP + "\"", ""), ""), key));
+    }
+
+    private static String allEnabledTask() {
+        return task("", """
+                {"assignmentConfigVersion":2,"handlingMode":"CLAIM","assigneeType":"all_enabled_users"}
+                """);
     }
 
     /** 会签各实例与或签首个实例都使用直接办理人权限，并保留引擎汇聚行为。 */
@@ -368,6 +418,8 @@ class TaskAssignmentAccessFlowableIntegrationTest {
         modes.add(new AssignmentMode("抢占固定多人", task("flowable:candidateUsers=\"alice,bob\"", """
                 {"assignmentConfigVersion":2,"handlingMode":"CLAIM","assigneeType":"user","candidateUsers":"alice,bob"}
                 """), "", Map.of(), null, Set.of("alice", "bob"), Set.of()));
+        modes.add(new AssignmentMode("抢占全部启用用户", allEnabledTask(), "", Map.of(), null,
+                Set.of(), Set.of(AllEnabledUserAssignment.CANDIDATE_GROUP)));
         modes.add(new AssignmentMode("抢占用户组仅一人", task("flowable:candidateGroups=\"reviewers\"", """
                 {"assignmentConfigVersion":2,"handlingMode":"CLAIM","assigneeType":"group","assigneeValue":"reviewers"}
                 """), "", Map.of(), "alice", Set.of(), Set.of()));

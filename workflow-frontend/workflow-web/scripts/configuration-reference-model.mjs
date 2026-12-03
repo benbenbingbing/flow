@@ -308,7 +308,6 @@ export const AUTHORITATIVE_ENUMS = Object.freeze([
       ['bpmn:ExclusiveGateway', '排他网关', '多个条件分支中只走一条'],
       ['bpmn:ParallelGateway', '并行网关', '同时拆分或汇聚并行路径'],
       ['bpmn:InclusiveGateway', '包容网关', '允许命中多条条件分支'],
-      ['bpmn:EventBasedGateway', '事件网关', '由先发生的事件决定路径'],
       ['bpmn:SequenceFlow', '顺序流', '连接节点并可承载条件'],
       ['bpmn:StartEvent', '开始事件', '流程实例入口'],
       ['bpmn:EndEvent', '结束事件', '流程实例出口']
@@ -793,7 +792,7 @@ const LOCATION_RULES = Object.freeze([
   locationRule('src/components/NodeConfigPanel.vue', '^(approvalForm\\.|option\\.)', '流程配置-流程-设计-用户任务属性-常用-审批设置'),
   locationRule('src/components/NodeConfigPanel.vue', '^(ccForm\\.|rule\\.)', '流程配置-流程-设计-节点属性-高级-知会配置'),
   locationRule('src/components/NodeConfigPanel.vue', '^assigneeForm\\.emptyAssigneeStrategy$', '流程配置-流程-设计-用户任务属性-高级-空办理人策略'),
-  locationRule('src/components/NodeConfigPanel.vue', '^assigneeForm\\.nextApproverSelection$', '流程配置-流程-设计-用户任务属性-常用-下一节点审批人'),
+  locationRule('src/components/NodeConfigPanel.vue', '^assigneeForm\\.nextApproverSelection$', '流程配置-流程-设计-用户任务属性-常用-审批人预览与改选'),
   locationRule('src/components/NodeConfigPanel.vue', '^assigneeForm\\.', '流程配置-流程-设计-用户任务属性-常用-办理人配置'),
   locationRule('src/components/NodeConfigPanel.vue', '^(serviceForm\\.|restForm\\.)', '流程配置-流程-设计-服务任务属性-常用-服务调用'),
   locationRule('src/components/NodeConfigPanel.vue', '^sendForm\\.', '流程配置-流程-设计-发送任务属性-常用-发送消息'),
@@ -1602,7 +1601,7 @@ const CONTROL_OVERRIDES = Object.freeze({
   },
   "assigneeForm.relativePosition.anchor": {
     "label": "组织锚点",
-    "meaning": "选择相对职务查找的起点，使用流程启动时冻结的发起人部门或组织。",
+    "meaning": "选择相对人员的所属部门或所属组织作为查找起点。发起人使用流程启动时冻结的组织链，实体用户字段和前序节点办理人使用节点激活时的组织链。",
     "example": "DEPARTMENT",
     "configureWhen": "按部门或组织确定审批责任边界时选择。",
     "skipWhen": "不使用相对组织职务办理人时无需配置。",
@@ -1818,8 +1817,8 @@ const CONTROL_OVERRIDES = Object.freeze({
     expectedEffect: '表达式为 true 时不创建当前节点待办且直接继续后续流转；为 false 时正常等待办理。'
   },
   'src/components/NodeConfigPanel.vue:assigneeForm.nextApproverSelection': {
-    label: '下一节点审批人配置',
-    meaning: '决定前序审批是否展示或允许改选本节点审批人，并选择复用本节点审批人、受控人员范围或人员接口。',
+    label: '审批人预览与改选',
+    meaning: '决定前序审批是否展示本节点默认审批人。开启改选后，可复用本节点审批人，或配置受控人员范围、人员接口作为候选来源。',
     configureWhen: '需要让前序审批人预览或调整本节点实际办理人时配置。',
     skipWhen: '本节点无需在前序审批面板展示人员时保持关闭。',
     example: {
@@ -1828,7 +1827,7 @@ const CONTROL_OVERRIDES = Object.freeze({
       editable: true,
       source: { type: 'NODE_ASSIGNMENT' }
     },
-    expectedEffect: '运行时按实际命中的本节点展示审批人；NODE_ASSIGNMENT 直接引用本节点审批人规则，规则修改后同步生效且不复制人员名单。'
+    expectedEffect: '只读展示沿用本节点办理人配置。开启改选后校验候选来源，NODE_ASSIGNMENT 直接引用本节点审批人规则。'
   },
   'src/components/ui-config/EventBindingEditor.vue:step.name': {
     label: '事件步骤名称',

@@ -3,6 +3,8 @@ import { validateCustomValue } from '../extensions/contracts/validation.js'
 
 export const CUSTOM_VALIDATION_VERSION = 1
 export const CUSTOM_VALIDATION_MAX_RULES = 20
+export const COMPARE_FIELDS_VALIDATOR = 'compare_fields'
+export const REMOTE_FIELD_PRECHECK_VALIDATOR = 'remote_field_precheck'
 export const CUSTOM_VALIDATION_CONTEXT_KEY = Symbol('form-custom-validation')
 const NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_.:-]{0,99}$/
 
@@ -72,7 +74,10 @@ export function validateCustomValidationConfig(config, field = {}, entityCode = 
   if (config === undefined) return []
   if (!config || config.version !== 1 || !Array.isArray(config.rules)
       || Object.keys(config).some(key => !['version', 'rules'].includes(key))) return ['自定义校验配置必须包含 version: 1 和 rules 数组']
-  if (config.rules.length > CUSTOM_VALIDATION_MAX_RULES) return ['每个字段最多配置 20 个自定义校验器']
+  if (config.rules.length > CUSTOM_VALIDATION_MAX_RULES + 1
+      || config.rules.filter(rule => rule?.name !== COMPARE_FIELDS_VALIDATOR).length > CUSTOM_VALIDATION_MAX_RULES) {
+    return ['每个字段最多配置 20 个自定义校验器及一组比较规则']
+  }
   const errors = []
   const seen = new Set()
   for (const rule of config.rules) {
@@ -90,7 +95,11 @@ export function validateCustomValidationConfig(config, field = {}, entityCode = 
     if (!descriptor) errors.push(`校验器 ${key} 未安装`)
     else if (!isCustomValidatorApplicable(descriptor, entityCode, field.fieldType)) errors.push(`校验器 ${key} 不适用于当前实体或字段类型`)
     else {
-      const error = parameterError(rule.params, descriptor)
+      // 比较规则的条件结构由比较引擎校验，沿用原有容量和结构约束。
+      const error = rule.name === COMPARE_FIELDS_VALIDATOR
+        ? (!Array.isArray(rule.params?.rules) || Object.keys(rule.params).length !== 1 ? '需要规则数组' : '')
+        : parameterError(rule.params, descriptor)
+      if (rule.name === REMOTE_FIELD_PRECHECK_VALIDATOR && !rule.triggers?.length) errors.push('请选择字段远程预检的触发时机')
       if (error) errors.push(`${descriptor.label}：${error}`)
     }
   }
@@ -109,23 +118,25 @@ export function cloneValidationValue(value) {
  * 判断当前交互是否有需要执行的规则。配置错误仍进入校验流程并报错，
  * 合法但未匹配的交互不能清空其他时机的错误，也不能取消正在执行的校验。
  */
-export function hasCustomValidationTrigger(field, trigger, entityCode) {
+export function hasCustomValidationTrigger(field, trigger, entityCode, comparisonManaged = false) {
   try {
     const config = getCustomValidationConfig(field)
     if (validateCustomValidationConfig(config, field, entityCode).length) return true
-    return trigger === 'SUBMIT' || (config?.rules || []).some(rule => matchesTrigger(rule, trigger))
+    return (config?.rules || []).some(rule => matchesTrigger(rule, trigger, comparisonManaged))
   } catch {
     return true // 非法 JSON 由执行入口转换为可读错误，不能作为“未配置”跳过。
   }
 }
 
 /** 严格遵守配置；复合控件也不能用 change 冒充 blur，未提供 blur 时由提交兜底。 */
-function matchesTrigger(rule, trigger) {
-  return trigger === 'SUBMIT' || rule.triggers.includes(trigger)
+function matchesTrigger(rule, trigger, comparisonManaged) {
+  if (comparisonManaged && rule.name === COMPARE_FIELDS_VALIDATOR) return false
+  if (trigger === 'SUBMIT') return rule.name !== REMOTE_FIELD_PRECHECK_VALIDATOR
+  return rule.triggers.includes(trigger)
 }
 
 /**
- * 执行一个字段的已发布绑定。SUBMIT 始终执行全部规则，triggers 只控制输入反馈。
+ * 执行一个字段的已发布绑定。SUBMIT 执行本地规则。远程字段预检仅由填写时机触发。
  * 校验器异常返回失败提示；字段隐藏、只读等跳过策略由表单控制器统一决定。
  */
 export async function evaluateCustomValidators(field, value, context, trigger, signal) {
@@ -133,7 +144,7 @@ export async function evaluateCustomValidators(field, value, context, trigger, s
   const errors = validateCustomValidationConfig(config, field, context.entityCode)
   if (errors.length) return { valid: false, message: errors[0] }
   for (const rule of config?.rules || []) {
-    if (!matchesTrigger(rule, trigger)) continue
+    if (!matchesTrigger(rule, trigger, context.comparisonManaged)) continue
     const descriptor = getCustomValidator(rule.name, rule.version)
     try {
       signal?.throwIfAborted()

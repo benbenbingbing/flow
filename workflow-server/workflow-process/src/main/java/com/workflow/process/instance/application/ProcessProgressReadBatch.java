@@ -1,5 +1,7 @@
 package com.workflow.process.instance.application;
 
+import com.workflow.process.assignment.domain.AllEnabledUserAssignment;
+
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.workflow.admin.identity.group.infrastructure.persistence.mapper.SysGroupMapper;
 import com.workflow.admin.identity.group.infrastructure.persistence.mapper.SysUserGroupMapper;
@@ -105,9 +107,11 @@ final class ProcessProgressReadBatch {
     }
 
     private void loadGroups(SysGroupMapper mapper, SysUserGroupMapper memberships) {
+        groups.put(AllEnabledUserAssignment.CANDIDATE_GROUP, List.of(new NameToken(AllEnabledUserAssignment.LABEL, false)));
         List<String> codes = activeTasks.stream().filter(task -> !StringUtils.hasText(task.getAssignee()))
                 .flatMap(task -> task.getIdentityLinks() == null ? java.util.stream.Stream.empty() : task.getIdentityLinks().stream())
-                .map(link -> link.getGroupId()).filter(StringUtils::hasText).distinct().toList();
+                .map(link -> link.getGroupId()).filter(StringUtils::hasText)
+                .filter(code -> !AllEnabledUserAssignment.CANDIDATE_GROUP.equals(code)).distinct().toList();
         for (int start = 0; start < codes.size(); start += 200) {
             var batch = codes.subList(start, Math.min(start + 200, codes.size()));
             var found = mapper.selectDisplayGroupsByCodes(batch);

@@ -1,0 +1,9 @@
+-- 文本字段可作为人员路径末级；保留目录中的自定义说明和启用状态。
+UPDATE `process_person_resolver_definition`
+SET `extra_param_schema_document` = '{"oneOf":[{"type":"object","additionalProperties":false,"required":["schemaVersion","entityCode","fieldCode"],"properties":{"schemaVersion":{"const":1},"entityCode":{"type":"string","minLength":1,"maxLength":128},"fieldCode":{"type":"string","minLength":1,"maxLength":100,"pattern":"^[A-Za-z][A-Za-z0-9_]{0,99}$"}}},{"type":"object","additionalProperties":false,"required":["schemaVersion","entityCode","path"],"properties":{"schemaVersion":{"const":2},"entityCode":{"type":"string","minLength":1,"maxLength":128},"path":{"type":"array","minItems":1,"maxItems":8,"items":{"type":"object","additionalProperties":false,"required":["type","code"],"properties":{"type":{"enum":["REFERENCE_FIELD","SYSTEM_REFERENCE","RELATION","REVERSE_REFERENCE","PARENT_RELATION","USER_ID_FIELD"]},"code":{"type":"string","minLength":1,"maxLength":100,"pattern":"^[A-Za-z][A-Za-z0-9_]{0,99}$"},"sourceEntityCode":{"type":"string","minLength":1,"maxLength":128},"targetEntityCode":{"type":"string","minLength":1,"maxLength":128}}}},"versions":{"type":"array","minItems":1,"maxItems":9,"items":{"type":"object","additionalProperties":false,"required":["entityCode"],"properties":{"entityCode":{"type":"string","minLength":1,"maxLength":128},"historyId":{"type":["string","null"]},"schemaHash":{"type":["string","null"]},"systemVersion":{"type":["integer","null"],"enum":[1,null]}}}}}}]}',
+    `description` = CASE WHEN `description` = '从流程绑定实体的已发布用户单选或多选关系字段读取人员'
+                         THEN '从流程绑定实体的已发布关系路径或存储用户 ID 的文本字段读取人员' ELSE `description` END,
+    `implementation_version` = 3,
+    `revision` = `revision` + 1,
+    `update_time` = CURRENT_TIMESTAMP
+WHERE `resolver_code` = 'entityUserReferenceField' AND `deleted` = 0;

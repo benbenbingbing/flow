@@ -3,10 +3,16 @@ import { createNextApproverSelectionConfig } from '@flow/workflow-core/next-appr
 
 export const LEGACY_MULTI_INSTANCE_COLLECTION = '${_wfMultiInstanceUsers_}'
 export const ASSIGNMENT_CONFIG_VERSION = 2
+export const ALL_ENABLED_USERS_ASSIGNEE_TYPE = 'all_enabled_users'
 export const NODE_REFERENCE_ASSIGNEE_TYPE = 'node_reference'
 export const RELATIVE_ORG_POSITION_ASSIGNEE_TYPE = 'relative_position'
 export const RELATIVE_ORG_POSITION_RESOLVER_CODE = 'relativeOrgPosition'
 export const RELATIVE_ORG_POSITION_RESOLVER_DISPLAY_NAME = '相对组织职务'
+export const RELATIVE_POSITION_SUBJECT_LABELS = Object.freeze({
+  PROCESS_INITIATOR: '流程发起人',
+  ENTITY_USER_FIELD: '实体用户关系字段',
+  PREDECESSOR_HANDLER: '前序节点办理人'
+})
 export const ENTITY_USER_REFERENCE_ASSIGNEE_TYPE = 'entity_user_reference'
 export const ENTITY_USER_REFERENCE_RESOLVER_CODE = 'entityUserReferenceField'
 export const ENTITY_USER_REFERENCE_RESOLVER_DISPLAY_NAME = '实体用户关系字段'
@@ -139,9 +145,18 @@ export function normalizeRelativeOrgPositionConfig(value = {}) {
     ).trim()
   }
 
+  const subject = String(params.subject || 'PROCESS_INITIATOR').trim().toUpperCase()
+  const subjectConfig = {}
+  if (subject === 'ENTITY_USER_FIELD') {
+    subjectConfig.entityCode = String(params.entityCode || '').trim()
+    subjectConfig.fieldCode = String(params.fieldCode || '').trim()
+  } else if (subject === 'PREDECESSOR_HANDLER') {
+    subjectConfig.sourceNodeId = String(params.sourceNodeId || '').trim()
+  }
   return {
     schemaVersion: finiteNumberOr(params.schemaVersion, 1),
-    subject: String(params.subject || 'PROCESS_INITIATOR').trim().toUpperCase(),
+    subject,
+    ...subjectConfig,
     anchor,
     positionCode: String(params.positionCode || '').trim(),
     hierarchy,
@@ -178,7 +193,15 @@ export function validateRelativeOrgPositionConfig(
   const config = normalizeRelativeOrgPositionConfig(value)
   const errors = []
   if (config.schemaVersion !== 1) errors.push('仅支持 schemaVersion 1')
-  if (config.subject !== 'PROCESS_INITIATOR') errors.push('V1 相对人员仅支持流程发起人')
+  if (!Object.hasOwn(RELATIVE_POSITION_SUBJECT_LABELS, config.subject)) {
+    errors.push('请选择有效的相对人员来源')
+  }
+  if (config.subject === 'ENTITY_USER_FIELD' && (!config.entityCode || !config.fieldCode)) {
+    errors.push('请选择流程绑定实体的单选用户字段')
+  }
+  if (config.subject === 'PREDECESSOR_HANDLER' && !config.sourceNodeId) {
+    errors.push('请选择前序审批节点')
+  }
   if (!RELATIVE_POSITION_ANCHORS.has(config.anchor)) errors.push('请选择有效的组织锚点')
   if (!config.positionCode) errors.push('请选择职务')
   if (!RELATIVE_POSITION_HIERARCHY_MODES.has(config.hierarchy.mode)) {
@@ -258,7 +281,8 @@ export function relativeOrgPositionSummary(value = {}, labels = {}) {
   } else if (mode === 'BUSINESS_LEVEL') {
     lookup = `最近的业务层级「${labels.businessLevelName || config.hierarchy.businessLevelCode || '未选择'}」`
   }
-  return `以流程发起人的${anchor}为锚点，查找${lookup}中「${position}」的所有任职人。`
+  const subject = labels.subjectName || RELATIVE_POSITION_SUBJECT_LABELS[config.subject] || '相对人员'
+  return `以${subject}的${anchor}为锚点，查找${lookup}中「${position}」的所有任职人。`
 }
 
 function firstNonBlankString(...values) {
@@ -560,11 +584,6 @@ export const NODE_TYPE_DESCRIPTIONS = {
     desc: '根据条件选择一条或多条分支',
     scene: '多条件可同时成立的分流与汇聚'
   },
-  'bpmn:EventBasedGateway': {
-    title: '事件网关',
-    desc: '等待多个事件中的首个事件决定后续分支',
-    scene: '消息、信号或定时事件竞争'
-  },
   'bpmn:SequenceFlow': {
     title: '顺序流',
     desc: '连接节点并控制流转条件',
@@ -597,7 +616,6 @@ export const NODE_TYPE_TEXT = {
   'bpmn:ExclusiveGateway': '排他网关',
   'bpmn:ParallelGateway': '并行网关',
   'bpmn:InclusiveGateway': '包容网关',
-  'bpmn:EventBasedGateway': '事件网关',
   'bpmn:SequenceFlow': '顺序流'
 }
 
@@ -872,6 +890,10 @@ export function buildAssigneeConfig(form) {
   const nextApproverSelection = createNextApproverSelectionConfig(
     form.nextApproverSelection
   )
+  // BPMN 中的只读预览使用本节点的办理人配置。未启用的候选规则只留在当前编辑表单中。
+  if (!nextApproverSelection.editable) {
+    nextApproverSelection.source = { type: 'NODE_ASSIGNMENT' }
+  }
   const operationPermissions = normalizeNodeOperationPermissions(form)
   return {
     assignmentConfigVersion: ASSIGNMENT_CONFIG_VERSION,

@@ -1,5 +1,6 @@
 package com.workflow.entity.definition.application;
 
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.workflow.admin.authorization.application.PermissionUtil;
 import com.workflow.admin.authorization.menu.infrastructure.persistence.mapper.SysMenuMapper;
 import com.workflow.admin.authorization.role.infrastructure.persistence.mapper.SysRoleMenuMapper;
@@ -23,9 +24,11 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class SystemEntityServiceTest {
@@ -82,6 +85,40 @@ class SystemEntityServiceTest {
         assertEquals(
                 List.of("管理员", "审批人"),
                 result.stream().map(item -> item.get("name")).toList());
+    }
+
+    @Test
+    void runtimeUserPageIncludesOrganizationAndDepartmentNames() {
+        grantPermissions("entity:ZDWREQ:list");
+        SysUser assigned = user("user-1", "assigned", "研发人员");
+        assigned.setOrgId("org-1");
+        assigned.setDeptId("dept-1");
+        SysUser partiallyAssigned = user("user-2", "partial", "待分配人员");
+        partiallyAssigned.setOrgId("org-1");
+        SysUser missingDepartment = user("user-3", "missing", "历史用户");
+        missingDepartment.setDeptId("deleted-dept");
+        Page<SysUser> page = new Page<>(1, 10, 12);
+        page.setRecords(List.of(assigned, partiallyAssigned, missingDepartment));
+        when(userMapper.selectPage(any(), any())).thenReturn(page);
+        Set<String> unitIds = Set.of("org-1", "dept-1", "deleted-dept");
+        when(organizationMapper.selectByIds(unitIds)).thenReturn(List.of(
+                department("dept-1", "RD", "研发部"),
+                department("org-1", "HQ", "总部")));
+
+        Map<String, Object> result = service.selectList("USER", null, 1, 10);
+        List<?> records = (List<?>) result.get("records");
+        Map<?, ?> assignedRecord = (Map<?, ?>) records.get(0);
+        Map<?, ?> partialRecord = (Map<?, ?>) records.get(1);
+        Map<?, ?> missingRecord = (Map<?, ?>) records.get(2);
+
+        assertEquals(12L, result.get("total"));
+        assertEquals("总部", assignedRecord.get("orgName"));
+        assertEquals("研发部", assignedRecord.get("deptName"));
+        assertEquals("总部", partialRecord.get("orgName"));
+        assertNull(partialRecord.get("deptName"));
+        assertNull(missingRecord.get("orgName"));
+        assertNull(missingRecord.get("deptName"));
+        verify(organizationMapper).selectByIds(unitIds);
     }
 
     @Test

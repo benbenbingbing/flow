@@ -963,6 +963,17 @@ public class ProcessProgressRuntimeService {
                     option.setType(optNode.has("type") ? optNode.get("type").asText() : "primary");
                     option.setShowComment(optNode.path("showComment").asBoolean(true));
                     option.setRemarkRequired(optNode.path("remarkRequired").asBoolean(false));
+                    // 字段列表随选项一起从部署版本读取，供 PC 和移动端按当前表单范围校验。
+                    var requiredFields = optNode.path("requiredFieldCodes");
+                    if (requiredFields.isArray()) {
+                        Set<String> fieldCodes = new java.util.LinkedHashSet<>();
+                        for (var field : requiredFields) {
+                            if (field.isTextual() && StringUtils.hasText(field.textValue())) {
+                                fieldCodes.add(field.textValue().strip());
+                            }
+                        }
+                        option.setRequiredFieldCodes(List.copyOf(fieldCodes));
+                    }
                     options.add(option);
                 }
                 approvalConfig.setOptions(options);

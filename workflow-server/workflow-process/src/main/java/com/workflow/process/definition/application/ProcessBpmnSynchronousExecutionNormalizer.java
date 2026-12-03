@@ -73,8 +73,6 @@ public final class ProcessBpmnSynchronousExecutionNormalizer {
             "exclusivegateway",
             "inclusivegateway",
             "parallelgateway",
-            "complexgateway",
-            "eventbasedgateway",
             "signaleventdefinition",
             "multiinstanceloopcharacteristics");
     private static final Pattern CANDIDATE_ATTRIBUTE = Pattern.compile(
@@ -90,7 +88,7 @@ public final class ProcessBpmnSynchronousExecutionNormalizer {
     }
 
     /**
-     * 删除不受平台支持的节点异步执行属性。
+     * 拒绝已下线网关并删除不受平台支持的节点异步执行属性。
      *
      * <p>没有候选属性时原样返回，既避免无意义的 XML 重排，也允许尚未完成的普通草稿
      * 继续沿用现有校验时机。检测到异步候选属性后则必须安全解析并清理，解析失败时拒绝写入，
@@ -98,9 +96,10 @@ public final class ProcessBpmnSynchronousExecutionNormalizer {
      *
      * @param bpmnXml BPMN 设计 XML，可为空
      * @return 已强制同步的 BPMN XML；无相关属性时返回原字符串
-     * @throws IllegalArgumentException XML 含异步候选属性但无法安全解析或序列化时抛出
+     * @throws IllegalArgumentException 含已下线网关，或候选 XML 无法安全解析或序列化
      */
     public static String normalize(String bpmnXml) {
+        ProcessBpmnGatewayPolicy.validate(bpmnXml);
         if (bpmnXml == null
                 || bpmnXml.isBlank()
                 || !CANDIDATE_ATTRIBUTE.matcher(bpmnXml).find()) {

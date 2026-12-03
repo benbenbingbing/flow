@@ -34,8 +34,8 @@ public class EntityUserReferenceFieldPersonResolver
             new PersonResolverDescriptor(
                     EntityUserReferenceFieldConfig.RESOLVER_CODE,
                     "实体用户关系字段",
-                    "从流程绑定实体沿已发布关系路径读取用户，兼容直接用户字段。",
-                    2,
+                    "从流程绑定实体的已发布关系路径或存储用户 ID 的文本字段读取人员",
+                    3,
                     1,
                     Set.of(
                             PersonResolveUsage.ASSIGNEE,

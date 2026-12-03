@@ -20,10 +20,18 @@ import { AmountValidator } from '/@fs${path.resolve('../packages/workflow-extens
 import { registerCustomValidator } from '@flow/workflow-core/extensions/core/registries/validatorRegistry'
 import { registerCustomFormComponent } from '/src/extensions/core/registries/customComponentRegistry.js'
 import request from '/src/utils/request.js'
+const remoteCalls = []
+const provider = {code:'fixture',version:1,label:'账号核对',configurationSchema:{type:'object'}}
 request.defaults.adapter = async config => {
   // 模拟字段事件接口晚于 blur 返回，覆盖首次失焦的 change/blur 竞态。
   if (String(config.data).includes('blur-form')) await new Promise(resolve => setTimeout(resolve, 120))
-  return { data: { code: 200, data: config.url.includes('resolve') ? [{id:'child-entity',entityCode:'child'}] : [] }, status:200, statusText:'OK',headers:{},config }
+  let data = config.url.includes('resolve') ? [{id:'child-entity',entityCode:'child'}] : []
+  if (config.url.endsWith('/field-precheck-providers')) data = [provider]
+  if (config.url.endsWith('/field-precheck')) {
+    remoteCalls.push(JSON.parse(config.data))
+    data = {valid:false,message:'账号当前不可用'}
+  }
+  return { data: { code: 200, data }, status:200, statusText:'OK',headers:{},config }
 }
 registerApplicationExtensions()
 let blurCalls = 0
@@ -40,6 +48,12 @@ const phoneField = {id:'phone',fieldCode:'phone',fieldLabel:'手机',fieldType:'
 const emailField = {id:'email',fieldCode:'email',fieldLabel:'邮箱',fieldType:'STRING',componentType:'input'}
 const commonForm = reactive({id:'common-form',fields:[dateField,phoneField,emailField]})
 const commonRecord = ref({plannedDate:'2026-07-01',phone:'',email:''})
+const customer = {...emailField,id:'customer',fieldCode:'customer',fieldLabel:'客户'}
+const account = {...emailField,id:'account',fieldCode:'account',fieldLabel:'账号',
+  validationRules:{customValidators:{version:1,rules:[{name:'remote_field_precheck',version:1,
+    triggers:['BLUR'],params:{providerCode:'fixture',providerVersion:1,fieldCodes:['customer']}}]}}}
+const remoteForm = reactive({id:'remote-form',configHash:'remote-publication',fields:[customer,account]})
+const remoteRecord = ref({customer:'已保存客户',account:'A'})
 const amountNode = field => ({id:'amount-node',nodeType:'FIELD',bindingType:'ENTITY_FIELD',bindingRef:'amount',propsDocument:{fieldCode:'amount',fieldType:'DECIMAL',componentType:'number',label:'金额'},rulesDocument:{validation:field.validationRules}})
 const state=reactive({entityCode:'expense',record:{amount:1200},readonly:false,custom:false,nodeTree:true,mode:'edit',form:{formName:'自定义校验',layoutType:'vertical',fields:[amount],nodes:[
 {id:'tabs',nodeType:'TAB_SET',propsDocument:{}},{id:'first',parentId:'tabs',nodeType:'TAB_PANE',propsDocument:{label:'基本'}},{id:'second',parentId:'tabs',nodeType:'TAB_PANE',propsDocument:{label:'金额'}},{...amountNode(amount),parentId:'second'}]}, childRecord:{amount:20}, childEntity:'child', childField, childNodes:[amountNode(childField)],
@@ -47,7 +61,7 @@ const state=reactive({entityCode:'expense',record:{amount:1200},readonly:false,c
  dataRecord:{data:{amount:1200}}, dataForm:{customComponent:'TestCustom',fields:[amount]},
  blurRecord:{amount:''},blurForm:{id:'blur-form',fields:[blurField]}
 })
-const preview=ref(),child=ref(),legacy=ref(),data=ref(),blurPreview=ref(),commonPreview=ref()
+const preview=ref(),child=ref(),legacy=ref(),data=ref(),blurPreview=ref(),commonPreview=ref(),remotePreview=ref()
 createApp({setup:()=>()=>h('main',{style:'padding:24px;max-width:900px'},[
  h('section',{id:'blur-runtime'},[h(Preview,{ref:blurPreview,form:state.blurForm,entityCode:'expense',mode:'edit',modelValue:state.blurRecord,'onUpdate:modelValue':v=>state.blurRecord=v}),h('button',{id:'blur-sink'},'下一项')]),
  h('section',{id:'editor'},[h(Editor,{field:state.form.fields[0],entityCode:state.entityCode,modelValue:state.form.fields[0].validationRules.customValidators,'onUpdate:modelValue':v=>{state.form.fields[0].validationRules.customValidators=v;state.form.nodes[3].rulesDocument.validation.customValidators=v}})]),
@@ -56,9 +70,14 @@ createApp({setup:()=>()=>h('main',{style:'padding:24px;max-width:900px'},[
  h('section',{id:'legacy'},[h(Preview,{ref:legacy,form:state.legacyForm,entityCode:'expense',mode:'edit',modelValue:state.legacyRecord,'onUpdate:modelValue':v=>state.legacyRecord=v})]),
  h('section',{id:'data'},[h(DataFields,{ref:data,defaultForm:state.dataForm,entityCode:'expense',entityDefinition:{},entityFields:[amount],isEdit:false,skipDataSourcePrevalidation:true,formData:state.dataRecord,'onUpdate:formData':v=>state.dataRecord=v})]),
  h('section',{id:'common-editor'},[h(Editor,{field:commonForm.fields[1],entityCode:'expense',modelValue:commonForm.fields[1].validationRules.customValidators,'onUpdate:modelValue':v=>commonForm.fields[1].validationRules.customValidators=v})]),
+ h('section',{id:'date-editor'},[h(Editor,{field:commonForm.fields[0],entityCode:'expense',modelValue:commonForm.fields[0].validationRules.customValidators})]),
+ h('section',{id:'remote-editor'},[h(Editor,{field:account,fields:remoteForm.fields,allowRemote:true,entityCode:'expense',
+  modelValue:account.validationRules.customValidators})]),
+ h('section',{id:'remote-runtime'},[h(Preview,{ref:remotePreview,form:remoteForm,entityCode:'expense',mode:'edit',
+  modelValue:remoteRecord.value,'onUpdate:modelValue':v=>remoteRecord.value=v}),h('button',{id:'remote-sink'},'离开字段')]),
  h('section',{id:'common-runtime'},[h(Preview,{ref:commonPreview,form:commonForm,entityCode:'expense',mode:'edit',modelValue:commonRecord.value,'onUpdate:modelValue':v=>commonRecord.value=v})])
 ])}).use(createPinia()).use(ElementPlus).mount('#app')
-window.customTest={state,commonForm,commonRecord,getBlurCalls:()=>blurCalls,validateBlur:()=>blurPreview.value.validate(),validate:()=>preview.value.validate(),validateChild:()=>child.value.validate(),validateLegacy:()=>legacy.value.validate(),validateData:()=>data.value.validate(),validateCommon:()=>commonPreview.value.validate(),async settle(){await nextTick();await new Promise(resolve=>setTimeout(resolve,150));await nextTick()}}
+window.customTest={state,commonForm,commonRecord,remoteCalls,validateRemote:()=>remotePreview.value.validate(),getBlurCalls:()=>blurCalls,validateBlur:()=>blurPreview.value.validate(),validate:()=>preview.value.validate(),validateChild:()=>child.value.validate(),validateLegacy:()=>legacy.value.validate(),validateData:()=>data.value.validate(),validateCommon:()=>commonPreview.value.validate(),async settle(){await nextTick();await new Promise(resolve=>setTimeout(resolve,150));await nextTick()}}
 `
 const fixture = mkdtempSync(path.resolve('.custom-validator-fixture-'))
 writeFileSync(path.join(fixture,'index.html'), '<html><body><div id="app"></div><script type="module" src="./main.js"></script></body></html>')
@@ -85,7 +104,7 @@ async function evaluate(expression) {
   return result.result.value
 }
 try {
-  server = await createServer({cacheDir:path.join(fixture,'cache'),optimizeDeps:{entries:[path.join(fixture,'index.html')]},server:{host:'127.0.0.1',port:3399,strictPort:true}})
+  server = await createServer({cacheDir:path.join(fixture,'cache'),optimizeDeps:{entries:[path.join(fixture,'index.html')],include:['async-validator','axios','dompurify']},server:{host:'127.0.0.1',port:3399,strictPort:true}})
   await server.listen()
   browser = spawn(chromePath,['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--remote-debugging-port=9399',`--user-data-dir=${profile}`,'about:blank'],{stdio:'ignore'})
   let targets
@@ -173,7 +192,8 @@ try {
   assert.equal(await evaluate('customTest.validateData()'),true)
   await evaluate("[...document.querySelectorAll('#editor button')].find(b=>b.textContent.includes('删除')).click();customTest.settle()")
   assert.deepEqual(await evaluate('JSON.parse(JSON.stringify(customTest.state.form.fields[0].validationRules.customValidators))'),{version:1,rules:[]})
-  await evaluate("[...document.querySelectorAll('#editor button')].find(b=>b.textContent.includes('添加校验器')).click();customTest.settle()")
+  await evaluate("document.querySelector('#editor input').click();customTest.settle()")
+  await evaluate("[...document.querySelectorAll('.el-select-dropdown__item')].find(item=>item.textContent.includes('金额校验')).click();customTest.settle()")
   assert.equal(await evaluate('customTest.state.form.fields[0].validationRules.customValidators.rules[0].params.maxAmount'),1000)
   await evaluate(`(() => {
     const input = document.querySelector('#common-editor textarea')
@@ -194,8 +214,47 @@ try {
   await evaluate("customTest.commonRecord.value.plannedDate='2026-06-30';customTest.settle()")
   assert.equal(await evaluate('customTest.validateCommon()'), true)
   assert.deepEqual(await evaluate(commonErrors), [])
+  const remoteEditor = "document.querySelector('#remote-editor')"
+  assert.match(await evaluate(`${remoteEditor}.textContent`), /账号核对/)
+  assert.deepEqual(await evaluate(`[...${remoteEditor}.querySelectorAll('.el-form-item__label')].slice(0, 2).map(label => label.textContent.trim())`), ['校验器', '触发时机'])
+  assert.doesNotMatch(await evaluate(`${remoteEditor}.textContent`), /填写时调用后端注册的预检接口|适用实体/)
+  const visibleHelp = `[...document.querySelectorAll('[role="tooltip"]')].filter(item=>item.checkVisibility()).map(item=>item.textContent).join(' ')`
+  assert.equal(await evaluate("document.querySelectorAll('#date-editor .config-help').length"), 0)
+  for (const [label, description] of [
+    ['最早日期', /固定下限.*YYYY-MM-DD/],
+    ['下限偏移', /-7 为七天前/],
+    ['包含下限', /允许选择最早日期当天/],
+    ['最晚日期', /固定上限.*YYYY-MM-DD/],
+    ['上限偏移', /7 为七天后/],
+    ['包含上限', /允许选择最晚日期当天/]
+  ]) {
+    const helpButton = `#date-editor .el-form-item__label [aria-label="查看${label}配置说明"]`
+    await evaluate(`document.querySelector(${JSON.stringify(helpButton)}).focus()`)
+    await sleep(350)
+    assert.match(await evaluate(visibleHelp), description, `${label}的说明显示在问号提示中`)
+  }
+  await evaluate(`${remoteEditor}.querySelector('[aria-label="查看校验器配置说明"]').focus()`)
+  await sleep(350)
+  assert.match(await evaluate(visibleHelp), /填写时调用后端注册的预检接口.*适用实体：全部实体/s)
+  await evaluate(`document.querySelector('#remote-editor [aria-label="查看预检接口配置说明"]').focus()`)
+  await sleep(350)
+  assert.match(await evaluate(visibleHelp), /FormFieldPrecheckProvider.*@Component/s)
+  await evaluate(`document.querySelector('#remote-editor [aria-label="查看关联字段配置说明"]').focus()`)
+  await sleep(350)
+  assert.match(await evaluate(visibleHelp), /未保存的修改.*input\.formData\(\).*值变化/s)
+  await evaluate("document.querySelectorAll('#remote-runtime input')[0].select()")
+  await send('Input.insertText', { text: '未保存客户' })
+  await evaluate("document.querySelectorAll('#remote-runtime input')[1].focus();customTest.settle()")
+  await evaluate("document.querySelector('#remote-sink').focus();customTest.settle()")
+  assert.deepEqual(await evaluate('customTest.remoteCalls.at(-1)'), {
+    fieldCode:'account',trigger:'BLUR',value:'A',formData:{customer:'未保存客户'},
+    configHash:'remote-publication',runtimeContext:{}
+  })
+  assert.match(await evaluate("document.querySelector('#remote-runtime .custom-validation-error').textContent"), /账号当前不可用/)
+  assert.equal(await evaluate('customTest.validateRemote()'), true)
+  assert.equal(await evaluate('customTest.remoteCalls.length'), 1, '提交期间不调用预检')
   assert.deepEqual(browserErrors,[])
-  console.log('custom validator browser acceptance passed: strict BLUR after validation/submit while typing, delayed CHANGE, inline errors only, correction, editor, tab reveal, flat/custom forms, child scope, legacy child submission, create/edit host, approve, readonly, hidden, explicit removal, date range and at least one field')
+  console.log('custom validator browser acceptance passed: strict BLUR after validation/submit while typing, delayed CHANGE, inline errors only, correction, editor, tab reveal, flat/custom forms, child scope, legacy child submission, create/edit host, approve, readonly, hidden, explicit removal, date range, at least one field and remote precheck')
 } finally {
   ws?.close();browser?.kill();await server?.close()
   await sleep(200)

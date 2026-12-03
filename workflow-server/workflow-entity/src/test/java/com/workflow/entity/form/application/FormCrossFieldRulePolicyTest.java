@@ -70,11 +70,11 @@ class FormCrossFieldRulePolicyTest {
     @Test
     void nodeNormalizationPreservesRulesAndExplicitRemoval() {
         for (Map<String, Object> value : List.of(config, Map.<String, Object>of("version", 1, "rules", List.of()))) {
-            Map<String, Object> document = Map.of("validation", Map.of("crossField", value));
+            Map<String, Object> document = Map.of("validation", Map.of("customValidators", binding(value.get("rules"))));
             var normalized = EntityFormNodePropertyPolicy.normalizeRules("FIELD", document, Map.of("fieldType", "DATETIME"), false);
             assertEquals(document, normalized.active());
         }
-        assertThrows(IllegalArgumentException.class, () -> EntityFormNodePropertyPolicy.normalizeRules("FIELD", Map.of("validation", Map.of("crossField", Map.of("version", 1, "rules", List.of(Map.of())))), Map.of("fieldType", "DATETIME"), false));
+        assertThrows(IllegalArgumentException.class, () -> EntityFormNodePropertyPolicy.normalizeRules("FIELD", Map.of("validation", Map.of("customValidators", binding(List.of(Map.of())))), Map.of("fieldType", "DATETIME"), false));
     }
 
     @Test
@@ -98,5 +98,9 @@ class FormCrossFieldRulePolicyTest {
             parent.setNodeType(type);
             assertTrue(FormCrossFieldRulePolicy.boundFields(form).isEmpty());
         }
+    }
+    private static Map<String, Object> binding(Object rules) {
+        return Map.of("version", 1, "rules", List.of(Map.of("name", "compare_fields", "version", 1,
+                "params", Map.of("rules", rules), "triggers", List.of("CHANGE"))));
     }
 }

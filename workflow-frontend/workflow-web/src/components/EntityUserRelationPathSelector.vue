@@ -15,7 +15,7 @@
       append-to-body align-center destroy-on-close :close-on-click-modal="false"
       @opened="focusTree" @closed="trigger?.focus()">
       <div v-loading="loading" class="path-tree-panel" @keydown.capture="handleTreeKeydown">
-        <p class="path-hint">展开关系查看下级，点击指向用户的关系完成选择。</p>
+        <p class="path-hint">展开关系查看下级。可选择用户关系，也可选择存储用户 ID 的文本字段。</p>
         <el-alert v-if="treeError || error" :title="treeError || error" type="error" :closable="false" show-icon />
         <el-tree v-if="visible && !loading && processId && entityCode" ref="tree" node-key="key" lazy :load="loadChildren"
           :props="treeProps" :default-expanded-keys="expandedKeys" :current-node-key="pathKey(steps)"
@@ -25,7 +25,7 @@
             <span class="relation-node" :class="{ 'is-disabled': data.disabled }"
               :title="data.disabledReason || data.labels.join(' → ')">
               <span class="relation-label">{{ data.label }}</span>
-              <span class="option-kind">{{ data.multiple ? '多值' : '单值' }}{{ data.terminal ? ' · 用户' : '' }}</span>
+              <span class="option-kind">{{ data.step.type === 'USER_ID_FIELD' ? '按用户 ID 取人' : (data.multiple ? '多值' : '单值') + (data.terminal ? ' · 用户' : '') }}</span>
               <el-icon v-if="data.key === pathKey(steps)" class="selected-icon"><Check /></el-icon>
             </span>
           </template>
@@ -112,7 +112,7 @@ function selectPath(path) {
   emit('change')
 }
 
-/** 用户节点既可作为终点，也可通过展开箭头继续进入其部门等关系。 */
+/** 用户关系可作为终点或继续展开，按用户 ID 取人的文本只可选为终点。 */
 function selectNode(data, node) {
   if (data.disabled) return
   if (data.terminal) selectPath(data.path)
@@ -142,11 +142,11 @@ async function loadChildren(node, resolve, reject) {
     treeError.value = ''
     resolve(options.map(option => {
       const path = [...prefix, option.step]
-      // 最后一层仍须落到用户；用户关系不能被当成叶子，否则无法继续选择所属部门。
-      const disabledReason = option.disabledReason || (path.length >= MAX_DEPTH && !option.terminal ? '已达到关系层数上限，请选择用户关系' : '')
+      // 文本终点由后端显式标记为叶子，用户关系在达到深度上限之前仍能继续展开。
+      const disabledReason = option.disabledReason || (path.length >= MAX_DEPTH && !option.terminal ? '已达到关系层数上限，请选择人员来源' : '')
       return {
         ...option, path, key: pathKey(path), labels: [...names, option.label],
-        disabledReason, disabled: !!disabledReason, isLeaf: !!disabledReason || path.length >= MAX_DEPTH
+        disabledReason, disabled: !!disabledReason, isLeaf: !!disabledReason || option.expandable === false || path.length >= MAX_DEPTH
       }
     }))
   } catch (failure) {

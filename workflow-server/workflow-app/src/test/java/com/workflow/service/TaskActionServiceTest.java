@@ -212,7 +212,7 @@ class TaskActionServiceTest {
 
         service.completeTask("task-1", "admin", "APPROVED", "同意", null, null);
 
-        verify(taskService).complete(eq("task-1"), anyMap());
+        verify(taskService).complete(eq("task-1"), eq("admin"), anyMap());
         verify(processTaskService).completeTask("task-1", "approve", "同意", null);
         verify(processTaskService).syncTasksFromFlowable("proc-1");
     }
@@ -224,7 +224,7 @@ class TaskActionServiceTest {
 
         service.completeTask("task-1", "admin", "REJECTED", "资料不全", null, null);
 
-        verify(taskService).complete(eq("task-1"), anyMap());
+        verify(taskService).complete(eq("task-1"), eq("admin"), anyMap());
         verify(processTaskService).completeTask("task-1", "reject", "资料不全", null);
         verify(processTaskService).syncTasksFromFlowable("proc-1");
     }
@@ -249,7 +249,7 @@ class TaskActionServiceTest {
         ordered.verify(entityVariableService).missingRecordVariables(storedVariables);
         ordered.verify(runtimeService).setVariables("proc-1", missingVariables);
         ordered.verify(nodeFormSubmissionService).applyEditableData(eq(task), eq(formData), any(Runnable.class));
-        ordered.verify(taskService).complete(eq("task-1"), anyMap());
+        ordered.verify(taskService).complete(eq("task-1"), eq("admin"), anyMap());
     }
 
     @Test
@@ -265,7 +265,7 @@ class TaskActionServiceTest {
         verify(taskService).setAssignee("task-1", "user-2");
         verifyNoInteractions(entityVariableService);
         verify(runtimeService, never()).setVariables(anyString(), anyMap());
-        verify(taskService, never()).complete(anyString(), anyMap());
+        verify(taskService, never()).complete(anyString(), anyString(), anyMap());
     }
 
     @Test
@@ -345,7 +345,7 @@ class TaskActionServiceTest {
                 null);
 
         verifyNoInteractions(nextApproverOverrideService);
-        verify(taskService).complete(eq("task-1"), anyMap());
+        verify(taskService).complete(eq("task-1"), eq("admin"), anyMap());
     }
 
     /** 候选人凭待办身份查看任务，打开详情不能自动认领 */
@@ -372,7 +372,7 @@ class TaskActionServiceTest {
         assertEquals("TASK_ALREADY_CLAIMED", failure.getErrorCode());
         verifyNoInteractions(nodeFormSubmissionService, processTaskService, operationLogMapper);
         verify(taskService, never()).claim(any(), any());
-        verify(taskService, never()).complete(anyString(), anyMap());
+        verify(taskService, never()).complete(anyString(), anyString(), anyMap());
     }
 
     @Test
@@ -430,7 +430,7 @@ class TaskActionServiceTest {
         var ordered = inOrder(taskService, processTaskService);
         ordered.verify(taskService).claim("task-1", "admin");
         ordered.verify(processTaskService).synchronizeClaimedTask("task-1", "proc-1", "admin");
-        ordered.verify(taskService).complete(eq("task-1"), anyMap());
+        ordered.verify(taskService).complete(eq("task-1"), eq("admin"), anyMap());
         verify(operationLogMapper).insert(any(com.workflow.process.audit.infrastructure.persistence.record.ProcessOperationLog.class));
         verify(entityRecordPort).recordActivity(
                 "expense", "record-1", "CLAIM", "认领任务", "proc-1", "task-1");
@@ -447,7 +447,7 @@ class TaskActionServiceTest {
         service.completeTask("task-lisi", "lisi", "approve", "同意", null, null);
 
         verify(taskService, never()).claim(any(), any());
-        verify(taskService).complete(eq("task-lisi"), anyMap());
+        verify(taskService).complete(eq("task-lisi"), eq("lisi"), anyMap());
         verify(processTaskService).completeTask("task-lisi", "approve", "同意", null);
         verify(nodeFormSubmissionService).applyEditableData(eq(task), org.mockito.ArgumentMatchers.isNull(), any(Runnable.class));
     }
@@ -520,7 +520,7 @@ class TaskActionServiceTest {
                 eq("proc-1"),
                 eq("_wf_mi_rejected_joint_review"),
                 any());
-        verify(taskService).complete(eq("task-1"), anyMap());
+        verify(taskService).complete(eq("task-1"), eq("admin"), anyMap());
         verify(processTaskService).completeTask("task-1", "reject", "不同意", null);
     }
 
@@ -534,7 +534,7 @@ class TaskActionServiceTest {
 
         org.mockito.ArgumentCaptor<java.util.Map<String, Object>> vars =
                 org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
-        verify(taskService).complete(eq("task-1"), vars.capture());
+        verify(taskService).complete(eq("task-1"), eq("admin"), vars.capture());
         assertEquals("reject", vars.getValue().get("approved"));
         verify(runtimeService, never()).setVariable(
                 eq("proc-1"),
@@ -558,7 +558,7 @@ class TaskActionServiceTest {
 
         verify(runtimeService).setVariable(
                 "proc-1", "_wf_mi_approved_count_joint_review", 2);
-        verify(taskService).complete(eq("task-1"), anyMap());
+        verify(taskService).complete(eq("task-1"), eq("admin"), anyMap());
     }
 
     @Test

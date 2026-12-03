@@ -19,7 +19,7 @@ import java.util.Map;
 /**
  * 判断已部署 BPMN 是否实际引用相对组织职务。
  *
- * <p>只有包含相对职务规则的部署才强制捕获组织快照，使历史非相对流程
+ * <p>只有按发起人查相对职务的部署才强制捕获组织快照，使其他流程
  * 中无组织归属的合法用户仍可发起；一旦部署引用该 resolver，快照缺失
  * 就会在发起事务内 Fail Closed。</p>
  */
@@ -112,12 +112,13 @@ public class RelativeOrgPositionProcessInspector {
             Map<String, Object> config =
                     LegacyMultiInstanceAssignmentParser.mergeConfigs(
                             primary, fallback);
-            return RelativeOrgPositionConfig.RESOLVER_CODE.equals(
-                    LegacyMultiInstanceAssignmentParser
-                            .effectiveResolver(
-                                    config,
-                                    task.hasMultiInstanceLoopCharacteristics())
-                            .resolverCode());
+            var resolver = LegacyMultiInstanceAssignmentParser.effectiveResolver(
+                    config, task.hasMultiInstanceLoopCharacteristics());
+            if (usesInitiator(resolver.resolverCode(), resolver.extraParams())) return true;
+            return config.get("nextApproverSelection") instanceof Map<?, ?> selection
+                    && Boolean.TRUE.equals(selection.get("visible"))
+                    && selection.get("source") instanceof Map<?, ?> source
+                    && usesInitiator(source.get("resolverCode"), source.get("extraParams"));
         } catch (Exception exception) {
             // 已部署文档损坏时仍对 resolver 稳定编码做保守检测。
             // 可疑相对职务流程宁可多捕获一份快照，也不得因 JSON
@@ -125,6 +126,15 @@ public class RelativeOrgPositionProcessInspector {
             return containsResolverCode(assigneeDocument)
                     || containsResolverCode(multiDocument);
         }
+    }
+
+    /** 旧部署及异常来源参数仍保守捕获，明确声明的节点期来源无需校验发起人归属。 */
+    private boolean usesInitiator(Object code, Object params) {
+        if (!RelativeOrgPositionConfig.RESOLVER_CODE.equals(code)) return false;
+        Object subject = params instanceof Map<?, ?> map ? map.get("subject") : null;
+        String value = java.util.Objects.toString(subject, "").trim();
+        return !RelativeOrgPositionConfig.Subject.ENTITY_USER_FIELD.name().equalsIgnoreCase(value)
+                && !RelativeOrgPositionConfig.Subject.PREDECESSOR_HANDLER.name().equalsIgnoreCase(value);
     }
 
     /**

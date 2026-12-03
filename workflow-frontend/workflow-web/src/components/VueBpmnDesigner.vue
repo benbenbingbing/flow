@@ -68,6 +68,15 @@ const initModeler = () => {
     moddleExtensions: { flowable: flowableModdle }
   })
 
+  // 默认选项由 bpmn-js 注入。后执行的提供者移除平台已下线的网关。
+  modeler.value.get('popupMenu').registerProvider('bpmn-replace', 500, {
+    getPopupMenuEntries: () => entries => {
+      delete entries['replace-with-event-based-gateway']
+      delete entries['replace-with-complex-gateway']
+      return entries
+    }
+  })
+
   // 拖拽、追加和类型替换生成的用户任务，即使未打开配置面板也会保存默认配置。
   modeler.value.on('commandStack.shape.create.preExecute', event => {
     clearCopiedTaskReturnConfiguration(event.context.shape)
@@ -159,7 +168,7 @@ const initModeler = () => {
       'bpmn:UserTask', 'bpmn:ServiceTask', 'bpmn:ManualTask',
       'bpmn:ScriptTask', 'bpmn:BusinessRuleTask', 'bpmn:SendTask', 'bpmn:ReceiveTask',
       'bpmn:StartEvent', 'bpmn:EndEvent',
-      'bpmn:ExclusiveGateway', 'bpmn:ParallelGateway', 'bpmn:InclusiveGateway', 'bpmn:EventBasedGateway',
+      'bpmn:ExclusiveGateway', 'bpmn:ParallelGateway', 'bpmn:InclusiveGateway',
       'bpmn:CallActivity', 'bpmn:SubProcess',
       'bpmn:SequenceFlow'
     ]

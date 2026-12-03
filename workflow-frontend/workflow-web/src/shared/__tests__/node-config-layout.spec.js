@@ -86,12 +86,12 @@ assert.match(
   '基本配置仅在作为首个分组时默认展开'
 )
 const nextApproverEditorSource = readFileSync(new URL('../../components/NextApproverConfigEditor.vue', import.meta.url), 'utf8')
-assert.doesNotMatch(nextApproverEditorSource, /:default-expanded=/, '已配置展示时下一节点审批人也应默认折叠')
+assert.doesNotMatch(nextApproverEditorSource, /:default-expanded=/, '已配置展示时审批人预览与改选也应默认折叠')
 assert.ok(lastBasicSection > nodeConfigPanelSource.indexOf('title="审批设置"'))
 assert.match(
   nodeConfigPanelSource.slice(lastBasicSection, lastBasicSectionEnd),
   /<NextApproverConfigEditor\b/,
-  '下一节点审批人应作为常用页签的最后一个独立分组'
+  '审批人预览与改选应作为常用页签的最后一个独立分组'
 )
 
 console.log('node config layout contract passed')

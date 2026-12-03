@@ -92,6 +92,29 @@ class ConfigMigrationAssignmentTargetValidatorTest {
     }
 
     @Test
+    void pathPreflightRequiresTextAtTheUserIdEndpoint() {
+        PersonResolverRuntimeService runtime = mock(PersonResolverRuntimeService.class);
+        when(runtime.supportsConfigured("entityUserReferenceField", PersonResolveUsage.ASSIGNEE)).thenReturn(true);
+        var validator = new ConfigMigrationAssignmentTargetValidator(runtime,
+                mock(SysOrganizationPort.class), mock(SysPositionPort.class), List.of());
+        var dependency = resolver("entityUserReferenceField", List.of(reference("ASSIGNEE", Map.of(
+                "schemaVersion", 2, "entityCode", "expense", "path", List.of(Map.of(
+                        "type", "USER_ID_FIELD", "code", "ownerId",
+                        "sourceEntityCode", "expense", "targetEntityCode", "sys_user"))))));
+        assertTrue(validator.resolved(dependency, "PERSON_RESOLVER", "entityUserReferenceField",
+                (type, key) -> "ENTITY_PATH_FIELD".equals(type) ? "expense/reviewerId" : key,
+                key -> "path:expense/reviewerId".equals(key) ? Map.of("fieldType", "STRING") : Map.of()));
+        assertFalse(validator.resolved(dependency, "PERSON_RESOLVER", "entityUserReferenceField",
+                (type, key) -> key, key -> Map.of("fieldType", "TEXT")));
+        assertTrue(validator.resolved(dependency, "PERSON_RESOLVER", "entityUserReferenceField",
+                (type, key) -> "ENTITY_PATH_FIELD".equals(type) ? "expense/update_by" : key,
+                key -> "path:expense/update_by".equals(key)
+                        ? Map.of("fieldType", "REFERENCE", "isSystem", true) : Map.of()));
+        assertFalse(validator.resolved(dependency, "PERSON_RESOLVER", "entityUserReferenceField",
+                (type, key) -> key, key -> Map.of("fieldType", "REFERENCE", "isSystem", false)));
+    }
+
+    @Test
     void plannedEntityFieldIsValidatedBeforeItExistsInTargetDatabase() {
         ConfigMigrationPackageService service = mock(ConfigMigrationPackageService.class, CALLS_REAL_METHODS);
         PersonResolverRuntimeService runtime = mock(PersonResolverRuntimeService.class);

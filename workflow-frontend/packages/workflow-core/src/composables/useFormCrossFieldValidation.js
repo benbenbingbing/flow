@@ -35,6 +35,7 @@ export function useFormCrossFieldValidation(options) {
     firstError: computed(() => Object.values(errors.value)[0]?.message || ''),
     errorFor: field => errors.value[typeof field === 'string' ? field : field.fieldCode]?.message || '',
     touch: controller.touch,
+    blur: controller.blur,
     /** 对组件一次提交的字段对象做差异检查；初始化同步不走此入口。 */
     touchChanged(before = {}, after = {}) {
       controller.touch([...new Set([...Object.keys(before), ...Object.keys(after)])]

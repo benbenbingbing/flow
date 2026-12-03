@@ -1,5 +1,7 @@
 package com.workflow.process.instance.application;
 
+import com.workflow.process.assignment.domain.AllEnabledUserAssignment;
+
 import com.workflow.core.logging.LogValue;
 import com.workflow.process.definition.infrastructure.persistence.record.ProcessDefinitionConfig;
 import com.workflow.process.definition.infrastructure.persistence.mapper.ProcessDefinitionConfigMapper;
@@ -494,6 +496,11 @@ public class ProcessDetailRuntimeService {
             List<String> groupNames = new ArrayList<>();
             List<String> candidateUserIds = new ArrayList<>();
             for (org.flowable.identitylink.api.IdentityLink link : identityLinks) {
+                if (AllEnabledUserAssignment.CANDIDATE_GROUP.equals(link.getGroupId())) {
+                    assignee.setAssigneeId("");
+                    assignee.setAssigneeName(AllEnabledUserAssignment.LABEL);
+                    return;
+                }
                 if (link.getGroupId() != null) {
                     groupIds.add(link.getGroupId());
                     com.workflow.admin.identity.group.infrastructure.persistence.record.SysGroup group = sysGroupMapper.selectByGroupCode(link.getGroupId());

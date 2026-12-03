@@ -3,6 +3,7 @@ import { listQueryDefaults } from '@flow/workflow-core/list-query-filters'
 
 import {
   buildListRequestFilters,
+  formatListFieldValue,
   resolveListQueryDefaultValue,
   toListFilterFieldCode
 } from '../list-runtime/index.js'
@@ -110,5 +111,11 @@ for (const queryType of ['NOT_LIKE', 'GE', 'LE']) {
   assert.deepEqual(buildListRequestFilters({ amount: '2.00' }, [{ fieldCode: 'amount', queryType }]),
     { amount: '2.00', amount_op: queryType })
 }
+
+const creator = { fieldCode: 'create_by', fieldType: 'REFERENCE', refEntityType: 'USER', refEntityId: 'users', isSystem: true }
+assert.equal(formatListFieldValue({ create_by: 'u1' }, creator, { 'USER:users:u1': '张三' }), '张三')
+assert.equal(formatListFieldValue({ create_by: 'system' }, creator), '系统')
+assert.equal(formatListFieldValue({ create_by: 'legacy-actor' }, creator), 'legacy-actor')
+assert.equal(formatListFieldValue({ create_by: 'system' }, { ...creator, isSystem: false }), '-')
 
 console.log('list-runtime tests passed')

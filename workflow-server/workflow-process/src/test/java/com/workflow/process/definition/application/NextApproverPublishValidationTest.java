@@ -2,10 +2,13 @@ package com.workflow.process.definition.application;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workflow.contracts.process.assignment.model.PersonResolveUsage;
+import com.workflow.port.entity.EntityUserPathPort;
+import com.workflow.port.system.SysOrganizationPort;
 import com.workflow.process.assignment.application.PersonResolverRuntimeService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -16,11 +19,35 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 class NextApproverPublishValidationTest {
 
     private final ProcessBpmnPublishSanitizer sanitizer =
             new ProcessBpmnPublishSanitizer(new ObjectMapper());
+
+    @Test
+    void validatesRelativeOrganizationSubjectAndBusinessLevelOnPublish() {
+        String config = """
+                {"nextApproverSelection":{"version":1,"visible":true,"editable":true,
+                "source":{"type":"SCOPE","rules":[{"type":"RELATIVE_ORGANIZATION",
+                "subject":"PROCESS_INITIATOR","anchor":"DEPARTMENT","lookup":"BUSINESS_LEVEL",
+                "businessLevelCode":"COMPANY","includeChildren":true}]}}}
+                """;
+        SysOrganizationPort directory = mock(SysOrganizationPort.class);
+        ReflectionTestUtils.setField(sanitizer, "organizationDirectory", directory);
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> sanitizer.sanitize(
+                        wrap(userTask("relative", config, "")), "runtime_process"))
+                .getMessage().contains("业务层级未启用"));
+
+        when(directory.isOrganizationBusinessLevelEnabled("COMPANY")).thenReturn(true);
+        assertDoesNotThrow(() -> sanitizer.sanitize(wrap(userTask("relative", config, "")), "runtime_process"));
+        String missingFixedUser = config.replace("PROCESS_INITIATOR", "FIXED_USER");
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> sanitizer.sanitize(
+                        wrap(userTask("relative", missingFixedUser, "")), "runtime_process"))
+                .getMessage().contains("必须选择一名指定用户"));
+    }
 
     @Test
     void rejectsInvalidEnabledSelectionBeforeDeployment() {
@@ -170,6 +197,43 @@ class NextApproverPublishValidationTest {
                         """,
                         "")), "runtime_process"));
         assertTrue(version.getMessage().contains("不支持的配置版本: 2"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"type\":\"SCOPE\",\"rules\":[]}",
+            "{\"type\":\"SCOPE\",\"rules\":[{\"type\":\"USER\",\"values\":[]}]}",
+            "{\"type\":\"RESOLVER\",\"resolverCode\":\"unavailableResolver\"}"
+    })
+    void readOnlyPreviewPublishesWithIncompleteOrUnavailableCandidateSource(String source) {
+        String config = """
+                {"assigneeType":"user","assigneeValue":"alice",
+                "nextApproverSelection":{"version":1,"visible":true,
+                "editable":false,"source":%s}}
+                """.formatted(source);
+
+        assertDoesNotThrow(() -> sanitizer.sanitize(
+                wrap(userTask("readonly-review", config, "")), "runtime_process"));
+        assertThrows(IllegalArgumentException.class, () -> sanitizer.sanitize(
+                wrap(userTask("editable-review", config.replace("\"editable\":false", "\"editable\":true"), "")),
+                "runtime_process"));
+    }
+
+    @Test
+    void readOnlyPreviewSkipsCandidateEntityPathCompilation() {
+        EntityUserPathPort paths = mock(EntityUserPathPort.class);
+        ReflectionTestUtils.setField(sanitizer, "entityUserPathBpmnCompiler",
+                new EntityUserPathBpmnCompiler(paths, new ObjectMapper()));
+        String config = """
+                {"assigneeType":"user","assigneeValue":"alice",
+                "nextApproverSelection":{"version":1,"visible":true,"editable":false,
+                "source":{"type":"RESOLVER","resolverCode":"entityUserReferenceField",
+                "extraParams":{"schemaVersion":2,"entityCode":"expense","path":[]}}}}
+                """;
+
+        assertDoesNotThrow(() -> sanitizer.sanitize(
+                wrap(userTask("readonly-path", config, "")), "runtime_process"));
+        verifyNoInteractions(paths);
     }
 
     @Test

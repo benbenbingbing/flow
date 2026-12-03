@@ -37,7 +37,7 @@ import java.util.stream.Collectors;
 public class SystemEntityService {
 
     /**
-     * 表单/审批运行态引用类型。选择器只返回 id/name/code/status 等公开标识，
+     * 表单/审批运行态引用类型。选择器只返回公开展示字段，用户列表包含所属组织和部门名称。
      * 已登录即可读取，不能再要求组织/用户/角色后台管理权限。
      */
     private static final Set<String> RUNTIME_SELECTOR_TYPES =
@@ -401,11 +401,11 @@ public class SystemEntityService {
     }
 
     /**
-     * 查询用户列表；查询结果供调用方展示或继续处理。
+     * 分页查询可选用户，并补齐默认选择弹窗展示的所属组织和部门名称。
      *
-     * @param keyword 关键字，作为 {@code query.and} 的输入影响后续处理
-     * @param page 分页参数，用于限制后续查询范围和返回数量
-     * @return 查询后的用户列表结果，供调用方继续处理
+     * @param keyword 匹配用户名或昵称的搜索词
+     * @param page 分页参数
+     * @return 用户分页记录与总数，未设置或不存在的组织部门名称为空
      */
     private Selection selectUserList(String keyword, PageRequest page) {
         LambdaQueryWrapper<SysUser> query = new LambdaQueryWrapper<>();
@@ -415,7 +415,40 @@ public class SystemEntityService {
                     .like(SysUser::getNickname, keyword));
         }
         Page<SysUser> result = userMapper.selectPage(new Page<>(page.pageNumber(), page.pageSize()), query);
-        return new Selection(result.getRecords().stream().map(this::convertUser).toList(), result.getTotal());
+        List<SysUser> users = result.getRecords();
+        Map<String, String> unitNames = loadUserMembershipNames(users);
+        List<Map<String, Object>> records = users.stream().map(user -> {
+            Map<String, Object> record = convertUser(user);
+            record.put("orgName", unitNames.get(user.getOrgId()));
+            record.put("deptName", unitNames.get(user.getDeptId()));
+            return record;
+        }).toList();
+        return new Selection(records, result.getTotal());
+    }
+
+    /**
+     * 批量解析当前页的组织部门名称，避免为每个用户单独查询归属信息。
+     *
+     * @param users 当前页的可选用户
+     * @return 组织部门 ID 到展示名称的映射
+     */
+    private Map<String, String> loadUserMembershipNames(List<SysUser> users) {
+        // 组织与部门共用组织表，合并两类 ID 后只查询当前页涉及的单位。
+        Set<String> unitIds = new HashSet<>();
+        for (SysUser user : users) {
+            if (StringUtils.hasText(user.getOrgId())) {
+                unitIds.add(user.getOrgId());
+            }
+            if (StringUtils.hasText(user.getDeptId())) {
+                unitIds.add(user.getDeptId());
+            }
+        }
+        Map<String, String> unitNames = new HashMap<>();
+        if (!unitIds.isEmpty()) {
+            organizationMapper.selectByIds(unitIds)
+                    .forEach(unit -> unitNames.put(unit.getId(), unit.getOrgName()));
+        }
+        return unitNames;
     }
 
     /**

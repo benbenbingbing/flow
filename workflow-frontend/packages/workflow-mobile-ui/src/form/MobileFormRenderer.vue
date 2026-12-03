@@ -4,7 +4,7 @@
     <p v-if="loadError || modelError || submissionError" class="form-message" role="alert">{{ loadError || modelError || submissionError }}<button v-if="loadError" @click="initialize">重试</button></p>
     <MobileFormPages :tabbed="tabbed" :active-tab="activeTab" :pages="pageLayout.pages" @update:active-tab="$emit('update:activeTab', $event)">
       <template #default="{ page }">
-        <component v-if="customForm?.readonly" ref="customFormRef" :is="customForm.component" :form="form" :fields="fields" :entity-fields="entityFields" :model-value="record" :readonly="readonly || !customForm.editable" :mode="mode" :context="runtimeContext" :config="formConfig.customComponentProps || {}" :data-source-runtime="dataSourceRuntime" :services="services" :linkage-state="linkage" :entity-code="context.entityCode" :form-action-slots="formActionSlots" @update:model-value="replaceRecord" @form-action="$emit('action', $event)" />
+        <component v-if="customForm?.readonly" ref="customFormRef" :is="customForm.component" :form="form" :fields="fields" :entity-fields="entityFields" :model-value="record" :readonly="readonly || !customForm.editable" :mode="mode" :context="runtimeContext" :config="formConfig.customComponentProps || {}" :data-source-runtime="dataSourceRuntime" :services="services" :linkage-state="customFormLinkage" :entity-code="context.entityCode" :form-action-slots="formActionSlots" @update:model-value="replaceRecord" @form-action="$emit('action', $event)" />
         <p v-else-if="form.customComponent" class="form-message" role="alert">{{ customFormUnavailableMessage }}</p>
         <MobileFormSections v-else :ref="value => setSectionsRef(page.name, value)" v-model:expanded="expanded" :items="page.items" :record="record" :runtime-options="runtimeOptions" :linkage="linkage" :context="runtimeContext" :services="services" :data-source-runtime="dataSourceRuntime" :errors="errors" :actions="actions" :action-loading-key="actionLoadingKey" @update-field="setField" @patch-form="applyComponentPatch" @field-change="fieldChange" @field-blur="fieldBlur" @action="$emit('action', $event)" />
         <MobileRelatedContent v-for="composition in page.relatedContents" :key="composition.compositionKey" :composition="composition" :form="form" :context="runtimeContext" :services="services" :data-source-runtime="dataSourceRuntime" />
@@ -17,9 +17,10 @@
 import { computed, inject, nextTick, onBeforeUnmount, provide, ref, unref, watch } from 'vue'
 import { Loading as VanLoading } from 'vant'
 import { getFieldKey, applyRuntimeFieldDefaults } from '@flow/workflow-core/form-runtime'
-import { resolveComponentFormPatch, projectRuntimeFields, settleRuntimeLinkages, runtimeFieldState, validateRuntimeFields } from '@flow/workflow-core/form-runtime/formModel'
+import { isApprovalRequiredField, resolveComponentFormPatch, projectRuntimeFields, settleRuntimeLinkages, runtimeFieldState, validateRuntimeFields } from '@flow/workflow-core/form-runtime/formModel'
 import { applyInitialFormulaDefaults, formRuleContext } from '@flow/workflow-core/utils/linkageEngine'
 import { createFormUniquePrecheckController, resolveFormUniqueRuntimeIdentity, resolveFormFieldUniqueness } from '@flow/workflow-core/form-field-uniqueness'
+import { CROSS_FIELD_ERROR_CODE } from '@flow/workflow-core/form-cross-field-validation'
 import { useFormCrossFieldValidation } from '@flow/workflow-core/vue/useFormCrossFieldValidation'
 import { useFormCustomValidation } from '@flow/workflow-core/vue/useFormCustomValidation'
 import { resolveFormUniqueValidationTrigger, createFormUniquePrecheckRuntime } from '@flow/workflow-core/form-runtime/uniquePrecheckContext'
@@ -32,7 +33,9 @@ import { getMobileExtension, mobileFieldCapability } from '../fields/registry.js
 import MobileFormSections from './MobileFormSections.vue'
 import MobileFormPages from './MobileFormPages.vue'
 import MobileRelatedContent from './MobileRelatedContent.vue'
-const props = defineProps({ tabbed: Boolean, activeTab: { type: String, default: 'basic' }, form: { type: Object, required: true }, modelValue: { type: Object, default: () => ({}) }, entityFields: { type: Array, default: () => [] }, readonly: Boolean, mode: { type: String, default: 'view' }, context: { type: Object, default: () => ({}) }, services: { type: Object, default: () => ({}) }, dataSourceRuntime: { type: Object, default: null }, rootParentId: { type: [String, Number], default: '' }, inheritedComponentSize: String, inheritLabelOverflow: Boolean, actions: { type: Array, default: () => [] }, actionLoadingKey: String })
+const props = defineProps({ tabbed: Boolean, activeTab: { type: String, default: 'basic' }, form: { type: Object, required: true }, modelValue: { type: Object, default: () => ({}) }, entityFields: { type: Array, default: () => [] }, readonly: Boolean, mode: { type: String, default: 'view' }, context: { type: Object, default: () => ({}) }, services: { type: Object, default: () => ({}) }, dataSourceRuntime: { type: Object, default: null }, rootParentId: { type: [String, Number], default: '' }, inheritedComponentSize: String, inheritLabelOverflow: Boolean, actions: { type: Array, default: () => [] }, actionLoadingKey: String,
+  approvalRequiredFieldCodes: { type: Array, default: () => [] }
+})
 const emit = defineEmits(['update:modelValue', 'update:activeTab', 'action', 'error'])
 const record = ref(props.modelValue), expanded = ref([]), baseErrors = ref({}), uniqueErrors = ref({}), loading = ref(false), loadError = ref(''), modelError = ref('')
 const root = ref(), customFormRef = ref(), sectionRefs = new Map()
@@ -40,8 +43,20 @@ let generation = 0
 const eventRevisions = new Map()
 const projection = computed(() => projectRuntimeFields(props.form, props.entityFields, { rootParentId: props.rootParentId }))
 const fields = computed(() => projection.value.fields)
-const runtimeOptions = computed(() => ({ form: props.form, record: record.value, mode: props.mode, readonly: props.readonly, context: props.context, rootParentId: props.rootParentId }))
+const runtimeOptions = computed(() => ({ form: props.form, record: record.value, mode: props.mode, readonly: props.readonly, context: props.context, rootParentId: props.rootParentId, approvalRequiredFieldCodes: props.approvalRequiredFieldCodes }))
 const linkage = ref({ visibility: {}, disabled: {}, required: {}, options: {}, attachmentItemRequired: {} })
+const customFormLinkage = computed(() => {
+  if (!props.approvalRequiredFieldCodes.length) return linkage.value
+  const options = runtimeOptions.value
+  // 自定义表单复用 linkageState 展示必填，提交校验与普通组件共用运行时字段规则。
+  const required = { ...linkage.value.required }
+  for (const field of fields.value) {
+    if (isApprovalRequiredField(field, options, runtimeFieldState(field, options, linkage.value))) {
+      required[field.fieldCode] = true
+    }
+  }
+  return { ...linkage.value, required }
+})
 const tree = computed(() => buildMobileFormTree(props.form, fields.value, runtimeOptions.value, linkage.value))
 const formConfig = computed(() => safeParseConfig(props.form.viewConfig))
 const componentSize = computed(() => resolveFormComponentSize(formConfig.value, props.inheritedComponentSize))
@@ -62,7 +77,15 @@ const customForm = computed(() => getMobileExtension('FORM', props.form.customCo
 const customFormUnavailableMessage = computed(() => `表单扩展 ${props.form.customComponent} v${props.form.customComponentVersion || 1} 未安装或不支持手机办理，请联系管理员检查业务模块。`)
 const formActionSlots = computed(() => createCustomFormActionSlotContract(props.actions, action => emit('action', action)))
 const options = { getForm: () => props.form, getRecord: () => record.value, getEntityFields: () => props.entityFields, getMode: () => props.mode, getReadonly: () => props.readonly, getContext: () => props.context, getEntityCode: () => props.context.entityCode, getRootParentId: () => props.rootParentId }
-const cross = useFormCrossFieldValidation(options), custom = useFormCustomValidation(options)
+const cross = useFormCrossFieldValidation(options)
+const custom = useFormCustomValidation({
+  ...options,
+  onComparisonBlur: cross.blur,
+  requestPrecheck: (...args) => {
+    if (!props.services.precheckField) throw new Error('未提供字段预检服务')
+    return props.services.precheckField(...args)
+  }
+})
 const submissionError = computed(() => custom.submissionError.value)
 const errors = computed(() => ({ ...baseErrors.value, ...uniqueErrors.value, ...Object.fromEntries(Object.entries(cross.errors.value).map(([key, value]) => [key, value.message])), ...Object.fromEntries(Object.entries(custom.errors.value).map(([key, value]) => [key, value.message || value])) }))
 const unique = createFormUniquePrecheckController({
@@ -81,6 +104,11 @@ provide(FIELD_SCRIPT_CONTEXT, {
   reportError(message) { emit('error', message) }
 })
 watch(() => props.modelValue, value => { if (record.value !== value) record.value = value || {} })
+watch(() => props.approvalRequiredFieldCodes, (codes, previous) => {
+  // 切换审批项时清理已退出必填范围的提示，用户草稿继续保留。
+  const removed = previous.filter(code => !codes.includes(code))
+  if (removed.length) baseErrors.value = Object.fromEntries(Object.entries(baseErrors.value).filter(([code]) => !removed.includes(code)))
+})
 watch(() => [record.value, fields.value, props.mode, props.form.contextValues], () => {
   try {
     const settled = settleRuntimeLinkages(fields.value, record.value, formRuleContext(props.form, props.mode, props.readonly, props.context))
@@ -187,8 +215,9 @@ async function validate() {
     if (!componentResult.valid) break
   }
   if (!componentResult.valid && componentResult.fieldCode) baseErrors.value[componentResult.fieldCode] = componentResult.message || '请检查该字段'
-  const valid = !Object.keys(errors.value).length && crossResult.valid && uniqueResult.valid && customResult.valid && componentResult.valid
-  if (!valid) await reveal(Object.keys(errors.value)[0] || componentResult.fieldCode)
+  const valid = !Object.keys(baseErrors.value).length && crossResult.valid && uniqueResult.valid && customResult.valid && componentResult.valid
+  if (!valid) await reveal(Object.keys(baseErrors.value)[0] || crossResult.errors[0]?.fieldCode
+    || Object.keys(uniqueErrors.value)[0] || customResult.errors[0]?.fieldCode || componentResult.fieldCode)
   return valid
 }
 async function reveal(code) {
@@ -209,15 +238,22 @@ async function reveal(code) {
 async function applyServerValidationError(cause) {
   const incoming = cause?.currentData?.fieldErrors || cause?.source?.currentData?.fieldErrors || []
   if (!Array.isArray(incoming) || !incoming.length) return false
-  const result = cross.applyServerErrors(incoming)
-  for (const error of incoming) {
+  // 比较错误由规则 ID 跟踪和清除，避免修正关联字段后仍保留一份普通错误。
+  const comparison = (cause?.errorCode || cause?.source?.errorCode) === CROSS_FIELD_ERROR_CODE
+  const result = comparison ? cross.applyServerErrors(incoming) : null
+  for (const error of comparison ? [] : incoming) {
     const code = error.fieldCode || error.fieldPath
     if (code && !['__proto__', 'constructor', 'prototype'].includes(code)) baseErrors.value[code] = error.message || '字段校验失败'
   }
-  await reveal(result.errors?.[0]?.fieldCode || incoming[0].fieldCode || incoming[0].fieldPath)
+  await reveal(result?.errors?.[0]?.fieldCode || incoming[0].fieldCode || incoming[0].fieldPath)
   return true
 }
-defineExpose({ validate, reveal, applyServerValidationError, getValidationError: () => loadError.value || modelError.value || submissionError.value || Object.values(errors.value)[0] || '', getRecord: () => record.value })
+defineExpose({
+  validate, reveal, applyServerValidationError,
+  getValidationError: () => loadError.value || modelError.value || Object.values(baseErrors.value)[0]
+    || cross.firstError.value || Object.values(uniqueErrors.value)[0] || custom.firstError.value,
+  getRecord: () => record.value
+})
 </script>
 <style scoped>
 /* 每个表单根重设中档，嵌入的独立表单可以覆盖父表尺寸。 */
