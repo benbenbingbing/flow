@@ -130,10 +130,32 @@ class EntityFieldAssignmentFlowableTest {
         complete(fresh.getId(), true); assertEquals("${literal}", note());
     }
 
+    @Test void resolvesLatestVariableOnTakenFlowAndRollsBackWhenItIsMissing() {
+        deployWithPassParams("variableAssignment", "entry", """
+                {"assignments":[{"fieldCode":"note","operation":"VARIABLE","variableName":"reviewNote"},
+                {"fieldCode":"flag","operation":"VARIABLE","variableName":"reviewed"}]}
+                """);
+        var instance = engine.getRuntimeService().startProcessInstanceByKey("variableAssignment", vars());
+        var task = engine.getTaskService().createTaskQuery().processInstanceId(instance.getId()).singleResult();
+        assertThrows(RuntimeException.class, () -> complete(instance.getId(), true));
+        assertNotNull(engine.getTaskService().createTaskQuery().taskId(task.getId()).singleResult());
+        assertEquals("entry", note());
+        assertEquals("DRAFT", status());
+        assertEquals(1, count());
+        transactions.executeWithoutResult(ignored -> engine.getTaskService().complete(task.getId(),
+                Map.of("ok", true, "reviewNote", "本次办理结果", "reviewed", false)));
+        assertEquals("本次办理结果", note());
+        assertEquals(false, jdbc.queryForObject("SELECT flag FROM business_record", Boolean.class));
+        assertEquals("APPROVED", status());
+    }
+
     static void deploy(String key, String entry) {
         deploy(key, entry, "${literal}");
     }
     static void deploy(String key, String entry, String passValue) {
+        deployWithPassParams(key, entry, params(passValue));
+    }
+    static void deployWithPassParams(String key, String entry, String passParams) {
         String xml = "<definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\" xmlns:flowable=\"http://flowable.org/bpmn\" targetNamespace=\"test\">"
                 + "<process id=\"" + key + "\" isExecutable=\"true\"><extensionElements><flowable:properties><flowable:property name=\"entityStatusPolicy\" value=\"TRANSITION_V1\"/></flowable:properties></extensionElements>"
                 + "<startEvent id=\"s\"/><userTask id=\"task\"/><exclusiveGateway id=\"g\"/><endEvent id=\"e\"/>"
@@ -142,7 +164,7 @@ class EntityFieldAssignmentFlowableTest {
                 + "<sequenceFlow id=\"back\" sourceRef=\"g\" targetRef=\"task\"><conditionExpression>${!ok}</conditionExpression></sequenceFlow></process></definitions>";
         var deployment = engine.getRepositoryService().createDeployment().addString(key + ".bpmn20.xml", xml).deploy();
         published.put(deployment.getId(), Map.of("entry", List.of(action("entry", params(entry))),
-                "pass", List.of(action("pass", params(passValue))), "back", List.of(action("back",
+                "pass", List.of(action("pass", passParams)), "back", List.of(action("back",
                         "{\"assignments\":[{\"fieldCode\":\"flag\",\"operation\":\"SET\",\"value\":false},{\"fieldCode\":\"note\",\"operation\":\"CLEAR\"}]}"))));
     }
     static FlowAction action(String id, String params) {

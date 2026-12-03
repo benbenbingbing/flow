@@ -71,6 +71,21 @@ class EntityFieldAssignmentPublishTest {
         assertDoesNotThrow(() -> publisher.validate("process"));
     }
 
+    @Test void parallelVariableWritesConflictEvenWhenTheyReferenceTheSameName() {
+        var left = action("left", "flag", "true");
+        var right = action("right", "flag", "true");
+        String variable = """
+                {"assignments":[{"fieldCode":"flag","operation":"VARIABLE","variableName":"enabled"}]}
+                """;
+        left.setParamsJson(variable);
+        when(actions.findDraftActions("process")).thenReturn(List.of(left, right));
+        assertThrows(IllegalArgumentException.class, () -> publisher.validate("process"));
+        right.setParamsJson(variable);
+        assertThrows(IllegalArgumentException.class, () -> publisher.validate("process"));
+        right.setElementId("after");
+        assertDoesNotThrow(() -> publisher.validate("process"));
+    }
+
     @Test void excludesDisabledActionsAndAllowsExclusiveAlternatives() {
         var disabled = action("right", "flag", "false"); disabled.setEnabled(false);
         when(actions.findDraftActions("process")).thenReturn(List.of(action("left", "flag", "true"), disabled));

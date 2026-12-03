@@ -1623,6 +1623,7 @@
           :element-id="element?.id"
           :element-name="element?.businessObject?.name || element?.id"
           :bpmn-type="element?.type"
+          :upstream-variables="assignmentVariableOptions"
           @changed="emit('action-changed')"
         />
       </section>
@@ -1808,6 +1809,7 @@ import EntitySelector from '@/components/EntitySelector.vue'
 import GroupTagConfigDialog from './node-config/GroupTagConfigDialog.vue'
 import { hasGroupTagFilter, projectGroupTagAssignment, GROUP_TAG_RESOLVER_CODE } from '@/shared/group-member-tags'
 import FlowActionConfigPanel from '@/components/FlowActionConfigPanel.vue'
+import { assignmentUpstreamVariables } from '@/shared/entity-field-assignment'
 import FlowConditionGroupEditor from '@/components/FlowConditionGroupEditor.vue'
 import ExtensionCapabilityPicker from '@/components/ExtensionCapabilityPicker.vue'
 import ConfigHelpLabel from '@/components/ConfigHelpLabel.vue'
@@ -2001,6 +2003,13 @@ const assigneeForm = ref({
   nextApproverSelection: createNextApproverSelectionConfig()
 })
 const referenceOptionsRevision = ref(0)
+const assignmentVariableOptions = computed(() => {
+  // BPMN 扩展属性由命令栈修改，沿用节点候选的版本触发重新计算。
+  void referenceOptionsRevision.value
+  return isSequenceFlow.value
+    ? assignmentUpstreamVariables(toRaw(props.element.businessObject), getExtensionProperties)
+    : []
+})
 const referencedUserTaskOptions = computed(() => {
   // elementRegistry 不是响应式对象；命令栈版本用于让新增、删除、改名和撤销后重新枚举。
   void referenceOptionsRevision.value

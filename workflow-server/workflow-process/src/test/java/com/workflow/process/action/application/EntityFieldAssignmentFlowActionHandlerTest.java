@@ -82,6 +82,12 @@ class EntityFieldAssignmentFlowActionHandlerTest {
             "{\"fieldCode\":\"choice\",\"operation\":\"SET\",\"value\":\"C\"}",
             "{\"fieldCode\":\"note\",\"operation\":\"SET\",\"value\":null}",
             "{\"fieldCode\":\"note\",\"operation\":\"CLEAR\",\"value\":\"unexpected\"}",
+            "{\"fieldCode\":\"note\",\"operation\":\"CLEAR\",\"variableName\":\"memo\"}",
+            "{\"fieldCode\":\"note\",\"operation\":\"SET\",\"value\":\"x\",\"variableName\":\"memo\"}",
+            "{\"fieldCode\":\"note\",\"operation\":\"VARIABLE\"}",
+            "{\"fieldCode\":\"note\",\"operation\":\"VARIABLE\",\"variableName\":7}",
+            "{\"fieldCode\":\"note\",\"operation\":\"VARIABLE\",\"variableName\":\"${memo}\"}",
+            "{\"fieldCode\":\"note\",\"operation\":\"VARIABLE\",\"variableName\":\"memo\",\"value\":null}",
             "{\"fieldCode\":\"note\",\"operation\":\"EXPRESSION\",\"value\":\"${x}\"}",
             "{\"fieldCode\":\"note\",\"operation\":\"CLEAR\",\"entityCode\":\"other\"}"
     }) void rejectsInvalidAssignmentBeforeAnyWrite(String row) {
@@ -148,6 +154,45 @@ class EntityFieldAssignmentFlowActionHandlerTest {
                 new SysDictItemService.DictionaryValue("NO", "拒绝", false)));
         assertEquals("YES", handler.validateConfiguration(action("{\"assignments\":[{\"fieldCode\":\"choice\",\"operation\":\"SET\",\"value\":\"YES\"}]}")).get("choice"));
         assertThrows(IllegalArgumentException.class, () -> handler.validateConfiguration(action("{\"assignments\":[{\"fieldCode\":\"choice\",\"operation\":\"SET\",\"value\":\"NO\"}]}")));
+    }
+
+    @Test void readsScalarVariablesFromTriggerSnapshotAndKeepsNumericPrecision() throws Exception {
+        var context = context("""
+                {"assignments":[{"fieldCode":"flag","operation":"VARIABLE","variableName":"enabled"},
+                {"fieldCode":"quantity","operation":"VARIABLE","variableName":"result.qty-1"},
+                {"fieldCode":"serial","operation":"VARIABLE","variableName":"serialNumber"},
+                {"fieldCode":"amount","operation":"VARIABLE","variableName":"total"},
+                {"fieldCode":"choice","operation":"VARIABLE","variableName":"decision"},
+                {"fieldCode":"date","operation":"VARIABLE","variableName":"businessDate"}]}
+                """);
+        context.setVariablesSnapshot(Map.of("enabled", false, "result.qty-1", "0", "serialNumber", Long.MAX_VALUE,
+                "total", new BigDecimal("1234567890123456.78"), "decision", json.getNodeFactory().textNode("A"),
+                "businessDate", java.time.LocalDate.of(2028, 2, 29)));
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        handler.execute(context);
+        var captor = ArgumentCaptor.forClass(EntityMutationCommand.class);
+        verify(mutations).execute(captor.capture());
+        assertEquals(Map.of("flag", false, "quantity", 0, "serial", Long.MAX_VALUE,
+                "amount", new BigDecimal("1234567890123456.78"), "choice", "A", "date", "2028-02-29"),
+                captor.getValue().payload().get("data"));
+    }
+
+    @Test void missingOrIncompatibleVariablePreventsTheEntirePatch() throws Exception {
+        var context = context("""
+                {"assignments":[{"fieldCode":"flag","operation":"SET","value":true},
+                {"fieldCode":"choice","operation":"VARIABLE","variableName":"decision"}]}
+                """);
+        var runtime = mock(com.workflow.port.process.FlowActionContextPort.class);
+        context.setRuntimeAccess(runtime);
+        context.setProcessInstanceId("instance");
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        var missing = assertThrows(IllegalArgumentException.class, () -> handler.execute(context));
+        assertTrue(missing.getMessage().contains("decision"));
+        for (Object unexpected : List.of(json.nullNode(), "B", Map.of("value", "A"), false)) {
+            context.setVariablesSnapshot(Map.of("decision", unexpected));
+            assertThrows(IllegalArgumentException.class, () -> handler.execute(context));
+        }
+        verifyNoInteractions(runtime, mutations);
     }
 
     static EntityField field(String code, EntityField.FieldType type) {

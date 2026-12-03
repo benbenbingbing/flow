@@ -282,11 +282,11 @@
 
         <SettingsSection
           :title="isFieldAssignment ? '说明与字段赋值' : '说明与参数'"
-          :description="isFieldAssignment ? '配置当前实体字段及对应固定值' : '传给处理器的附加说明和结构化参数'"
+          :description="isFieldAssignment ? '选择当前实体字段和赋值来源' : '传给处理器的附加说明和结构化参数'"
           :default-expanded="isFieldAssignment || Boolean(editingAction.description) || actionParamList.length > 0"
         >
           <template #summary>
-            <span>{{ isFieldAssignment ? '固定值或清空' : `${actionParamList.length} 个参数` }}</span>
+            <span v-if="!isFieldAssignment">{{ actionParamList.length }} 个参数</span>
           </template>
 
           <el-form-item label="描述">
@@ -294,7 +294,7 @@
           </el-form-item>
 
           <EntityFieldAssignmentEditor v-if="isFieldAssignment" ref="fieldAssignmentEditor"
-            :process-id="processId" :params-json="editingAction.paramsJson || ''" />
+            :process-id="processId" :params-json="editingAction.paramsJson || ''" :upstream-variables="upstreamVariables" />
           <el-form-item v-else>
             <template #label>
               <JsonConfigLabel
@@ -379,7 +379,8 @@ const props = defineProps({
   scopeType: { type: String, required: true },
   elementId: { type: String, default: '' },
   elementName: { type: String, default: '' },
-  bpmnType: { type: String, default: '' }
+  bpmnType: { type: String, default: '' },
+  upstreamVariables: { type: Array, default: () => [] }
 })
 
 const emit = defineEmits(['changed'])

@@ -19,6 +19,8 @@ const fields = [
  {fieldCode:'note',fieldName:'说明',fieldType:'STRING'},
  {fieldCode:'flag',fieldName:'生效标志',fieldType:'BOOLEAN'},
  {fieldCode:'serial',fieldName:'业务长整数',fieldType:'LONG'},
+ {fieldCode:'quantity',fieldName:'数量',fieldType:'INTEGER'},
+ {fieldCode:'amount',fieldName:'金额',fieldType:'DECIMAL'},
  {fieldCode:'result',fieldName:'评审结果',fieldType:'SELECT',options:[{value:'YES',label:'通过'},{value:'NO',label:'停用',disabled:true}]}]
 const state = { actions:[], saved:[], fail:false, fieldMode:'normal' }
 const processId=ref('process'), elementId=ref('flow')
@@ -27,7 +29,9 @@ processActionApi.timingOptions = async () => [{value:'TRANSITION_TAKEN',label:'�
 processActionApi.failureStrategies = async () => []
 processActionApi.saveAction = async action => { state.saved.push(structuredClone(action)); state.actions=[{...action,id:'saved'}] }
 const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:{render:()=>null}}]})
-createApp({setup:()=>()=>h(Panel,{key:elementId.value,processId:processId.value,scopeType:'SEQUENCE_FLOW',elementId:elementId.value,elementName:'审批通过',bpmnType:'bpmn:SequenceFlow'})})
+createApp({setup:()=>()=>h(Panel,{key:elementId.value,processId:processId.value,scopeType:'SEQUENCE_FLOW',
+  elementId:elementId.value,elementName:'审批通过',bpmnType:'bpmn:SequenceFlow',
+  upstreamVariables:[{name:'reviewCount',label:'接口查询'}]})})
  .use(createPinia()).use(router).use(ElementPlus).mount('#app')
 window.assignmentTest={state,processId,elementId,fields}
 `)
@@ -151,6 +155,22 @@ try {
   await result.locator('.el-select__wrapper').nth(1).click()
   const operations=await result.getByRole('combobox').nth(1).getAttribute('aria-controls')
   await page.locator('#'+operations).getByRole('option',{name:'清空',exact:true}).click()
+  const selectVariable = async row => {
+    const operation = row.getByRole('combobox', { name: '赋值方式' })
+    await row.locator('.el-select__wrapper').nth(1).click()
+    const options = page.locator('#' + await operation.getAttribute('aria-controls'))
+    await options.getByRole('option', { name: '流程变量', exact: true }).click()
+    return row.getByRole('combobox', { name: '流程变量名' })
+  }
+  const quantity = await addField('数量')
+  const quantitySource = await selectVariable(quantity)
+  await quantity.locator('.el-select__wrapper').nth(2).click()
+  await quantitySource.fill('reviewCount')
+  await page.getByRole('option', { name: '接口查询（reviewCount）', exact: true }).click()
+  const amount = await addField('金额')
+  const amountSource = await selectVariable(amount)
+  await amountSource.fill('reviewAmount')
+  await page.getByRole('option', { name: 'reviewAmount', exact: true }).click()
   await page.screenshot({path:'/private/tmp/flow-field-assignment-panel.png',fullPage:true})
   await dialog.getByRole('button',{name:'创建流程动作',exact:true}).click()
   await page.waitForFunction(()=>assignmentTest.state.saved.length===1)
@@ -161,12 +181,16 @@ try {
     {fieldCode:'note',operation:'SET',value:'<img src=x onerror=window.injected=1>'},
     {fieldCode:'flag',operation:'SET',value:false},
     {fieldCode:'serial',operation:'SET',value:'9223372036854775807'},
-    {fieldCode:'result',operation:'CLEAR'}]
+    {fieldCode:'result',operation:'CLEAR'},
+    {fieldCode:'quantity',operation:'VARIABLE',variableName:'reviewCount'},
+    {fieldCode:'amount',operation:'VARIABLE',variableName:'reviewAmount'}]
   assert.deepEqual(JSON.parse(saved.paramsJson).assignments,expected)
   assert.equal(await page.evaluate(()=>window.injected),undefined)
   await page.locator('.action-ops').getByRole('button',{name:'编辑',exact:true}).click()
   await dialog.locator('.assignment-row').nth(3).waitFor()
   assert.equal(await dialog.locator('.assignment-row').nth(2).getByRole('textbox').last().inputValue(),'9223372036854775807')
+  await dialog.locator('.assignment-row').nth(4).getByText('接口查询（reviewCount）', { exact: true }).waitFor()
+  await dialog.locator('.assignment-row').nth(5).getByText('reviewAmount', { exact: true }).waitFor()
   await dialog.getByRole('button', { name: new RegExp(handler.displayName) }).click()
   await row.getByRole('radio', { checked: true }).waitFor()
   await picker.getByRole('button', { name: '确认选择', exact: true }).click()
@@ -204,7 +228,7 @@ try {
   await addField('说明')
   await dialog.getByRole('button',{name:'取消',exact:true}).click()
   assert.deepEqual(errors,[])
-  console.log('字段赋值浏览器测试通过：处理器分页、翻页保留选择、修改每页条数、搜索、详情和回显，字段选择、多字段保存、布尔/长整数/清空、非法配置保护、空候选禁用和错误响应重试。')
+  console.log('字段赋值浏览器测试通过：处理器选择、上游和自定义变量、固定值与清空、保存回显及候选加载异常重试。')
 } finally {
   await browser?.close(); await server?.close(); rmSync(fixture,{recursive:true,force:true})
 }

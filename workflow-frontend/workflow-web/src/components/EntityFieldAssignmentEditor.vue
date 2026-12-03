@@ -1,6 +1,6 @@
 <template>
   <SettingsSection title="实体字段赋值" description="实际经过当前连线时，更新当前实体。保存后需要发布流程。" :collapsible="false" primary>
-    <p class="assignment-note">支持已发布的普通文本、数字、布尔、日期及单选字段。清空会写入空值；固定值中的 ${...} 按原文保存。字段更新不会自动同步流程变量。</p>
+    <p class="assignment-note">流程变量在经过连线时取值，缺值或校验失败会回滚。固定值中的 ${...} 按原文保存。字段更新不会自动同步流程变量。</p>
     <el-alert v-if="parseError || loadError" :title="parseError || loadError" type="error" :closable="false" show-icon />
     <el-button v-if="loadError" link type="primary" @click="loadFields">重新加载字段</el-button>
     <el-button v-if="parseError" link type="primary" @click="resetRows">重新配置字段赋值</el-button>
@@ -13,11 +13,20 @@
         </el-select>
         <el-select v-model="row.operation" aria-label="赋值方式" @change="changeOperation(row)">
           <el-option value="SET" label="固定值" />
+          <el-option value="VARIABLE" label="流程变量" />
           <el-option value="CLEAR" label="清空" :disabled="findField(row)?.required" />
         </el-select>
         <div class="assignment-value">
           <span v-if="!findField(row)">{{ loading ? '正在加载字段' : '字段当前不可用' }}</span>
           <span v-else-if="row.operation === 'CLEAR'">写入空值</span>
+          <el-select v-else-if="row.operation === 'VARIABLE'" v-model="row.variableName" filterable clearable allow-create
+            default-first-option aria-label="流程变量名" placeholder="选择或输入变量名">
+            <el-option-group v-for="group in assignmentVariableGroups(findField(row).fieldType, upstreamVariables)"
+              :key="group.label" :label="group.label">
+              <el-option v-for="variable in group.options" :key="variable.name" :value="variable.name"
+                :label="`${variable.label}（${variable.name}）`" />
+            </el-option-group>
+          </el-select>
           <el-select v-else-if="findField(row)?.fieldType === 'BOOLEAN'" v-model="row.value" aria-label="固定布尔值">
             <el-option :value="true" label="是" /><el-option :value="false" label="否" />
           </el-select>
@@ -42,9 +51,13 @@
 import { ref, watch } from 'vue'
 import { processActionApi } from '@/api/processAction'
 import SettingsSection from '@/components/SettingsSection.vue'
-import { parseFieldAssignments, buildFieldAssignments, initialAssignmentValue } from '@/shared/entity-field-assignment'
+import { assignmentVariableGroups, parseFieldAssignments, buildFieldAssignments, initialAssignmentValue } from '@/shared/entity-field-assignment'
 
-const props = defineProps({ processId: { type: String, required: true }, paramsJson: { type: String, default: '' } })
+const props = defineProps({
+  processId: { type: String, required: true },
+  paramsJson: { type: String, default: '' },
+  upstreamVariables: { type: Array, default: () => [] }
+})
 const rows = ref([])
 const fields = ref([])
 const loading = ref(false)
@@ -75,10 +88,13 @@ async function loadFields() {
   } finally { if (current === requestId) loading.value = false }
 }
 function findField(row) { return fields.value.find(field => field.fieldCode === row.fieldCode) }
-function changeField(row) { row.operation = 'SET'; row.value = initialAssignmentValue(findField(row)) }
+function changeField(row) { row.operation = 'SET'; changeOperation(row) }
+
+/** 只保存当前赋值方式的配置，避免切换后提交之前的固定值或参数。 */
 function changeOperation(row) {
-  if (row.operation === 'CLEAR') delete row.value
-  else row.value = initialAssignmentValue(findField(row))
+  delete row.variableName
+  delete row.value
+  if (row.operation === 'SET') row.value = initialAssignmentValue(findField(row))
 }
 function resetRows() { rows.value = []; parseError.value = '' }
 
@@ -94,7 +110,7 @@ defineExpose({ paramsJson })
 <style scoped>
 .assignment-note { color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; }
 .assignment-list { margin-top: 12px; }
-.assignment-row { display: grid; grid-template-columns: minmax(120px, 1fr) 95px minmax(150px, 1.4fr) 40px; gap: 8px; align-items: center; margin-bottom: 10px; }
+.assignment-row { display: grid; grid-template-columns: minmax(120px, 1fr) 106px minmax(150px, 1.4fr) 40px; gap: 8px; align-items: center; margin-bottom: 10px; }
 .assignment-value { min-width: 0; }
 .assignment-value :deep(.el-input-number), .assignment-value :deep(.el-select), .assignment-value :deep(.el-date-editor) { width: 100%; }
 </style>

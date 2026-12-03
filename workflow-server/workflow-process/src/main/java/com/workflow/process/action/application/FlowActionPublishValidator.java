@@ -1,7 +1,8 @@
 package com.workflow.process.action.application;
 
 import com.workflow.process.action.infrastructure.persistence.record.FlowAction;
-import com.workflow.process.action.application.FlowActionService;
+import com.workflow.process.definition.application.EntityTransitionStateValidator;
+import com.workflow.process.definition.application.EntityTransitionStateValidator.FieldWrite;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -52,13 +53,17 @@ public class FlowActionPublishValidator {
         var assignments = actions.stream().filter(action -> Boolean.TRUE.equals(action.getEnabled()))
                 .filter(action -> EntityFieldAssignmentFlowActionHandler.BEAN_NAME.equals(action.getInterfaceName())).toList();
         if (assignments.isEmpty()) return;
-        Map<String, Map<String, Set<String>>> writes = new HashMap<>();
+        Map<String, Map<String, Set<FieldWrite>>> writes = new HashMap<>();
         for (FlowAction action : assignments) {
-            Map<String, Set<String>> flow = writes.computeIfAbsent(action.getElementId(), ignored -> new HashMap<>());
+            Map<String, Set<FieldWrite>> flow = writes.computeIfAbsent(action.getElementId(), ignored -> new HashMap<>());
             fieldAssignment.validateConfiguration(action).forEach((code, value) -> {
                 // 数值按实际值比较，1.0 与 1.00 等价；JSON 编码区分字符串 "null" 和清空。
+                // 变量值要等到各分支触发时才确定，不能按变量名判断实际写入是否一致。
                 Object normalized = value instanceof java.math.BigDecimal number ? number.stripTrailingZeros() : value;
-                flow.computeIfAbsent(code, ignored -> new HashSet<>()).add(objectMapper.valueToTree(normalized).toString());
+                var write = value instanceof EntityFieldAssignmentFlowActionHandler.VariableReference
+                        ? new FieldWrite(null, true)
+                        : new FieldWrite(objectMapper.valueToTree(normalized).toString(), false);
+                flow.computeIfAbsent(code, ignored -> new HashSet<>()).add(write);
             });
         }
         var config = processConfigs.selectById(processId);
@@ -71,7 +76,7 @@ public class FlowActionPublishValidator {
             factory.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_DTD, "");
             factory.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
             var document = factory.newDocumentBuilder().parse(new org.xml.sax.InputSource(new java.io.StringReader(config.getBpmnXml())));
-            com.workflow.process.definition.application.EntityTransitionStateValidator.validateFieldAssignments(document, writes);
+            EntityTransitionStateValidator.validateFieldAssignments(document, writes);
         } catch (IllegalArgumentException error) {
             throw error;
         } catch (Exception error) {
