@@ -71,7 +71,7 @@
             >
               系统字段 {{ systemFieldCount }}
             </el-checkbox>
-            <el-button v-if="!isSystemEntity" type="primary" size="small" @click="handleAddField()">
+            <el-button v-if="!isSystemEntity" type="primary" size="small" :disabled="isFieldWritePending" @click="handleAddField()">
               <el-icon><Plus /></el-icon>添加
             </el-button>
             <el-tooltip
@@ -87,7 +87,7 @@
             </el-tooltip>
           </div>
         </div>
-        <div class="fields-list">
+        <div ref="fieldList" class="fields-list">
           <template
             v-for="(field, index) in displayFields"
             :key="field.id || index"
@@ -116,12 +116,14 @@
               </div>
               <div v-if="!isSystemEntity && !field.isSystem" class="field-actions">
                 <el-tooltip content="上移字段" placement="top">
-                  <el-button class="action-btn" text circle aria-label="上移字段" @click.stop="moveField(field, -1)">
+                  <el-button class="action-btn" text circle aria-label="上移字段"
+                    :disabled="isFieldWritePending || index === 0" @click.stop="moveField(field, -1)">
                     <el-icon><ArrowUp /></el-icon>
                   </el-button>
                 </el-tooltip>
                 <el-tooltip content="下移字段" placement="top">
-                  <el-button class="action-btn" text circle aria-label="下移字段" @click.stop="moveField(field, 1)">
+                  <el-button class="action-btn" text circle aria-label="下移字段"
+                    :disabled="isFieldWritePending || index === businessFieldCount - 1" @click.stop="moveField(field, 1)">
                     <el-icon><ArrowDown /></el-icon>
                   </el-button>
                 </el-tooltip>
@@ -538,7 +540,7 @@
         <div v-else class="empty-guide">
           <h3>{{ entityData.entityName || '实体结构' }}</h3>
           <p>{{ businessFieldCount }} 个业务字段，{{ systemFieldCount }} 个系统字段</p>
-          <el-button v-if="!isSystemEntity" type="primary" @click="handleAddField()">
+          <el-button v-if="!isSystemEntity" type="primary" :disabled="isFieldWritePending" @click="handleAddField()">
             <el-icon><Plus /></el-icon>添加业务字段
           </el-button>
           <el-button v-if="!isSystemEntity" @click="activeDesignTab = 'permissions'">
@@ -1064,6 +1066,8 @@ const fieldTypes = ENTITY_DESIGN_FIELD_TYPES
 
 const entityData = ref({})
 const fields = ref([])
+const fieldList = ref(null)
+let nextFieldDraftId = 0
 const loadError = ref('')
 const showSystemFields = ref(true)
 const entityBaseline = ref('')
@@ -1120,8 +1124,10 @@ useUnsavedChangesGuard(isDirty, {
 })
 
 const isWorkflowEntityMode = computed(() => entityData.value?.lifecycleMode === 'WORKFLOW')
+// 设计页倒序展示业务字段，让末尾追加的字段出现在顶部，同时沿用引用方读取的存储顺序。
+const businessFields = computed(() => fields.value.filter(field => !field.isSystem).reverse())
 // 实体设计展示完整字段结构，独立实体也可以查看数据库已有的流程系统列。
-const businessFieldCount = computed(() => fields.value.filter(field => !field.isSystem).length)
+const businessFieldCount = computed(() => businessFields.value.length)
 const systemFieldCount = computed(() => fields.value.filter(field => field.isSystem).length)
 // 事件绑定独立保存，只提供服务端已保存字段，避免把尚未保存的字段编码写入执行链。
 const entityEventFieldOptions = computed(() => filterEntityFieldsByLifecycle(
@@ -1134,11 +1140,9 @@ const entityEventFieldOptions = computed(() => filterEntityFieldsByLifecycle(
     value: field.fieldCode
   })))
 const displayFields = computed(() => {
-  const businessFields = fields.value.filter(field => !field.isSystem)
-  const systemFields = fields.value.filter(field => field.isSystem)
   return isSystemEntity.value || showSystemFields.value
-    ? [...businessFields, ...systemFields]
-    : businessFields
+    ? [...businessFields.value, ...fields.value.filter(field => field.isSystem)]
+    : businessFields.value
 })
 const isSelectedFieldStructureLocked = computed(() => Boolean(
   selectedField.value
@@ -1307,20 +1311,24 @@ const initializeEntityDesign = async () => {
   await loadEntity()
 }
 
-// 添加字段
-const handleAddField = (type) => {
+/** 追加业务字段并选中它，滚动到列表顶部即可看到新字段。 */
+const handleAddField = async (type) => {
+  if (isFieldWritePending.value) return
   const newField = {
-    id: 'temp_' + Date.now(),
+    id: `temp_${++nextFieldDraftId}`,
     fieldName: '',
     fieldCode: '',
     fieldType: type?.value || 'STRING',
     isRequired: false,
     isUnique: false,
-    sortOrder: fields.value.length,
+    // 删除字段会留下排序空档，按最大序号追加可避免保存后插入已有字段之间。
+    sortOrder: Math.max(-1, ...fields.value.map(field => field.sortOrder ?? -1)) + 1,
     dictType: ''
   }
   fields.value.push(newField)
   selectField(newField)
+  await nextTick()
+  if (fieldList.value) fieldList.value.scrollTop = 0
 }
 
 // 选择字段
@@ -1380,16 +1388,18 @@ const openBoundDict = (manage) => {
   boundDictVisible.value = true
 }
 
-// 移动字段
+/** 按页面上的方向移动业务字段，系统字段保留原有位置。 */
 const moveField = (field, direction) => {
+  if (isFieldWritePending.value) return
+  const displayIndex = businessFields.value.indexOf(field)
+  const adjacentField = businessFields.value[displayIndex + direction]
+  if (displayIndex < 0 || !adjacentField) return
+
+  // 展示顺序与存储顺序相反，先定位可见的业务邻项，再交换对应的存储位置。
   const index = fields.value.indexOf(field)
-  if (index < 0) return
-  const newIndex = index + direction
-  if (newIndex < 0 || newIndex >= fields.value.length) return
-  const temp = fields.value[index]
-  fields.value[index] = fields.value[newIndex]
-  fields.value[newIndex] = temp
-  // 更新排序
+  const adjacentIndex = fields.value.indexOf(adjacentField)
+  fields.value[index] = adjacentField
+  fields.value[adjacentIndex] = field
   fields.value.forEach((f, i) => f.sortOrder = i)
 }
 
