@@ -337,14 +337,17 @@
           />
         </el-form-item>
         <el-form-item label="目标列表" required>
-          <el-select v-model="openListForm.targetListKey" @change="loadListParameterSchema" placeholder="选择 listKey" style="width: 100%">
-            <el-option
-              v-for="list in targetListOptions"
-              :key="list.listKey"
-              :label="`${list.listName || list.listKey} (${list.listKey})`"
-              :value="list.listKey"
-            />
-          </el-select>
+          <ListEntryScopeSettings owner-type="LIST_BUTTON" :owner-id="ownerId"
+            :entry-key="openListTargetButton?.key" :entity-code="openListForm.targetEntityCode" :list-key="openListForm.targetListKey">
+            <el-select v-model="openListForm.targetListKey" @change="loadListParameterSchema" placeholder="选择 listKey" style="width: 100%">
+              <el-option
+                v-for="list in targetListOptions"
+                :key="list.listKey"
+                :label="`${list.listName || list.listKey} (${list.listKey})`"
+                :value="list.listKey"
+              />
+            </el-select>
+          </ListEntryScopeSettings>
         </el-form-item>
         <PageParameterMappingEditor v-model="openListForm.parameterMappings" :schema="listParameterSchema" :source-fields="entityFields" />
         <el-form-item label="打开方式">
@@ -425,6 +428,7 @@ import PageParameterMappingEditor from '@/components/page-parameters/PageParamet
 import { getFormsByEntity, getFormRuntimeRelease } from '@/api/entityForm'
 import { entityListConfigApi } from '@/api/entityListConfig'
 import ActionRuleEditorDialog from '@/components/ActionRuleEditorDialog.vue'
+import ListEntryScopeSettings from './ListEntryScopeSettings.vue'
 import EntityDefinitionPicker from '@/components/EntityDefinitionPicker.vue'
 import SettingsSection from '@/components/SettingsSection.vue'
 import EventBindingEditor from '@/components/ui-config/EventBindingEditor.vue'

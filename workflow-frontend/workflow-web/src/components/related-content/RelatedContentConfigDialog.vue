@@ -38,6 +38,7 @@
           :targetContentOptions="targetContentOptions"
           :positionOptions="positionOptions"
           :ownerType="ownerType"
+          :owner-id="ownerId"
           :availableAnchorOptions="availableAnchorOptions"
           :target-parameter-schema="targetParameterSchema"
           :source-readable-field-options="sourceReadableFieldOptions"

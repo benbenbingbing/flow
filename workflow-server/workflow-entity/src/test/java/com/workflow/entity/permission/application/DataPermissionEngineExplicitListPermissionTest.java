@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -100,6 +101,52 @@ class DataPermissionEngineExplicitListPermissionTest {
 
         assertTrue(result.permission().isHasPermission());
         assertTrue(result.explicitAllowMatched());
+    }
+
+    @Test
+    void entryScopeReplacesDefaultsAndRemainsLocalToItsTargetAndOperation() {
+        var snapshot = snapshotWithBinding("ALLOW");
+        var defaultFilter = snapshot.getPolicies().get(0).getFilterConfig();
+        var entryPolicy = new EntityListScopePolicyDTO();
+        entryPolicy.setId("override-policy");
+        entryPolicy.setPolicyKey("team");
+        entryPolicy.setEnabled(1);
+        var entryFilter = new FilterConfigDTO();
+        entryFilter.setAudience(new PermissionMatchConfig());
+        entryPolicy.setFilterConfig(entryFilter);
+        snapshot.setPolicies(List.of(snapshot.getPolicies().get(0), entryPolicy));
+        when(scopeService.getActiveSnapshot(ENTITY_CODE)).thenReturn(snapshot);
+        when(ruleMatcher.matches(any(), eq(user))).thenReturn(true);
+        when(sqlBuilder.buildFilterSql(eq(ENTITY_CODE), eq(defaultFilter), eq(user), any()))
+                .thenReturn("owner_id = 'u-1'");
+        when(sqlBuilder.buildFilterSql(eq(ENTITY_CODE), eq(entryFilter), eq(user), any()))
+                .thenReturn("team_id = 'team-1'");
+
+        try (var ignored = new EntityListScopeOverride(ENTITY_CODE, INTERNAL_KEY, List.of("team")).open()) {
+            var scoped = engine.calculatePermission(ENTITY_CODE, INTERNAL_KEY, user);
+            assertEquals("ENTRY_OVERRIDE", scoped.getDataScopeMode());
+            assertTrue(scoped.getSqlCondition().contains("team_id"));
+            assertFalse(scoped.getSqlCondition().contains("owner_id"));
+            assertFalse("ENTRY_OVERRIDE".equals(engine.calculatePermission(ENTITY_CODE, "other", user).getDataScopeMode()));
+        }
+        assertTrue(engine.calculatePermission(ENTITY_CODE, INTERNAL_KEY, user).getSqlCondition().contains("owner_id"));
+    }
+
+    @Test
+    void missingOrUnmatchedEntryRulesDoNotUseListFallback() {
+        var snapshot = snapshotWithBinding("ALLOW");
+        var policy = snapshot.getPolicies().get(0);
+        policy.getFilterConfig().setAudience(new PermissionMatchConfig());
+        when(scopeService.getActiveSnapshot(ENTITY_CODE)).thenReturn(snapshot);
+        when(ruleMatcher.matches(any(), eq(user))).thenReturn(false);
+
+        for (String policyKey : List.of(policy.getPolicyKey(), "withdrawn")) {
+            try (var ignored = new EntityListScopeOverride(ENTITY_CODE, INTERNAL_KEY, List.of(policyKey)).open()) {
+                var scoped = engine.calculatePermission(ENTITY_CODE, INTERNAL_KEY, user);
+                assertFalse(scoped.isHasPermission());
+                assertEquals("ENTRY_OVERRIDE", scoped.getDataScopeMode());
+            }
+        }
     }
 
     private EntityListScopeSnapshotDTO snapshotWithBinding(String effect) {

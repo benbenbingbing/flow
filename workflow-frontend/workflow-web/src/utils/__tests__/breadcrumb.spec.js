@@ -99,4 +99,13 @@ assert.equal(
   '/entity'
 )
 
+const listPath = '/entity-data/expense/main'
+const menuEntries = [
+  { id: 'team', menuName: '团队记录', path: `${listPath}?listEntryMenu=team` },
+  { id: 'mine', menuName: '我的记录', path: `${listPath}?listEntryMenu=mine` }
+]
+const teamRoute = { path: listPath, fullPath: menuEntries[0].path, query: { listEntryMenu: 'team' } }
+assert.equal(getActiveMenuPath(teamRoute), menuEntries[0].path)
+assert.equal(buildBreadcrumb(menuEntries, teamRoute).at(-1).id, 'team')
+
 console.log('breadcrumb tests passed')

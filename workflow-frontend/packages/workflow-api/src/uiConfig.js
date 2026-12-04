@@ -1,3 +1,4 @@
+import { listScopeEntryOptions } from './listScopeEntry.js'
 import {
   buildUiEventExecutionPayload
 } from '@flow/workflow-core/ui-event-request'
@@ -91,6 +92,8 @@ const uiEventBindingApi = {
     })
   },
   execute(eventCode, data, options) {
+    const scope = listScopeEntryOptions(data)
+    if (scope.headers) options = { ...options, headers: { ...options?.headers, ...scope.headers } }
     return request.post(
       `/ui-runtime/events/${eventCode}/execute`,
       buildUiEventExecutionPayload(runtimeRequest(data), eventCode),

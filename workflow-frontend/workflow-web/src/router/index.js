@@ -491,6 +491,12 @@ router.beforeEach(async (to, from, next) => {
     const disabledPaths = JSON.parse(localStorage.getItem('disabled_menu_paths') || '[]')
     const isDisabled = disabledPaths.some(path => {
       // 支持精确匹配和子路径匹配（如 /entity 匹配 /entity/list/project_nitiation）
+      if (path.includes('?')) {
+        const menu = router.resolve(path)
+        return menu.query.listEntryMenu
+          ? to.path === menu.path && to.query.listEntryMenu === menu.query.listEntryMenu
+          : to.fullPath === path
+      }
       return to.path === path || to.path.startsWith(path + '/')
     })
     if (isDisabled) {

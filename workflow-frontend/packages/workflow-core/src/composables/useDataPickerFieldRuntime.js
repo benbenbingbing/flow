@@ -5,6 +5,7 @@ import { createDataPickerRuntime, createDictionaryPickerLoader, createEntityList
   DICTIONARY_PICKER_SCHEMA, isEntityListPicker, pickerNativeComponent,
   pickerNumericValue, pickerSchemaSource, preparePickerPatch } from '../shared/data-picker.js'
 import { referenceListParameterState } from '../shared/page-parameters.js'
+import { formFieldListScopeContext } from '../shared/form-runtime/context.js'
 import { formRuleContext } from '../utils/linkageEngine.js'
 
 /**
@@ -48,7 +49,7 @@ export function useDataPickerFieldRuntime(props, emit, confirmOverwrite, getList
     const dictionary = schemaMode === 'DICTIONARY'
       ? createDictionaryPickerLoader(getDictionaryLoader?.(), settings.pickerDict?.dictCode) : null
     const list = isList && createEntityListPickerSource(getListApi?.(), settings, () => sourceParameters.value,
-      () => props.context?.runtimeContext || {})
+      () => formFieldListScopeContext(props.context, props.field))
     runtime.configure({
       schema: dictionary ? DICTIONARY_PICKER_SCHEMA : schemaMode === 'DEFAULT' && !isList ? DEFAULT_PICKER_SCHEMA : settings.pickerSchema,
       pageSize: settings.pickerPageSize || 10, dynamicSchema: schemaMode === 'INTERFACE', list,

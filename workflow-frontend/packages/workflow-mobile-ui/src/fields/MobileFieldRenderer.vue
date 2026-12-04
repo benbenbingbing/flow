@@ -190,14 +190,14 @@ function normalizeNumber(value) {
   return Math.min(max, Math.max(min, Number(number.toFixed(Math.min(20, Math.max(0, precision))))))
 }
 let selectionGeneration = 0
-watch(() => [props.modelValue, props.field.refEntityId], async () => {
+watch(() => [props.modelValue, props.field.refEntityId, pickerParameterKey.value], async () => {
   const version = ++selectionGeneration
   // 审计回显由只读字段负责，主控件无需重复查询同一个用户。
   if (auditUserReferenceFallback(props.field, props.modelValue) !== undefined
       || !entityType.value || !props.services.resolveEntitySelection) return
   const values = (Array.isArray(props.modelValue) ? props.modelValue : [props.modelValue]).filter(value => value != null && value !== '')
   if (!values.length) { selectedRecords.value = []; return }
-  try { const records = await props.services.resolveEntitySelection(props.field, values); if (version === selectionGeneration) selectedRecords.value = Array.isArray(records) ? records : [] }
+  try { const records = await props.services.resolveEntitySelection(props.field, values, props.context, pickerParameters.value?.parameters); if (version === selectionGeneration) selectedRecords.value = Array.isArray(records) ? records : [] }
   catch { /* 已保存值仍显示原 ID；查询失败不能清除记录。 */ }
 }, { immediate: true })
 async function blur() {

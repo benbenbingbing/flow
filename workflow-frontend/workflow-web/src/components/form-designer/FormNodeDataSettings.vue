@@ -191,23 +191,26 @@
       </div>
 
       <el-form-item label="目标列表">
-        <el-select
-          :model-value="selectedField.refListKey" @update:model-value="isSubListField(selectedField) && (selectedField.refListKey = $event)"
-          placeholder="选择已发布列表"
-          filterable
-          style="width: 100%"
-          :disabled="!selectedField.refEntityId"
-          @change="handleSubListChange"
-        >
-          <el-option
-            v-for="list in subListOptions"
-            :key="list.listKey"
-            :label="`${list.listName || list.listKey} (${list.listKey})`"
-            :value="list.listKey"
-          />
-        </el-select>
+        <ListEntryScopeSettings owner-type="FORM_FIELD" :owner-id="form.id" :entry-key="String(selectedField.id || '')"
+          :entity-code="selectedField.refEntityCode" :list-key="selectedField.refListKey">
+          <el-select
+            :model-value="selectedField.refListKey" @update:model-value="isSubListField(selectedField) && (selectedField.refListKey = $event)"
+            placeholder="选择已发布列表"
+            filterable
+            style="width: 100%"
+            :disabled="!selectedField.refEntityId"
+            @change="handleSubListChange"
+          >
+            <el-option
+              v-for="list in subListOptions"
+              :key="list.listKey"
+              :label="`${list.listName || list.listKey} (${list.listKey})`"
+              :value="list.listKey"
+            />
+          </el-select>
+        </ListEntryScopeSettings>
         <div class="form-tip">
-          仅可选择允许“嵌入”场景的已发布列表。运行时复用其字段、排序、数据范围和访问权限，不向父表单写入列表数据。
+          选择已发布列表，复用其字段、排序和访问权限。子列表默认继承该列表的数据范围，也可以单独配置。
         </div>
       </el-form-item>
       <el-form-item label="参数传递" class="sub-list-parameter-item">
@@ -261,6 +264,7 @@
 
 <script setup>
 import { computed, inject } from 'vue'
+import ListEntryScopeSettings from '@/components/ListEntryScopeSettings.vue'
 import ConfigHelpLabel from '@/components/ConfigHelpLabel.vue'
 import FormNodeDataSourceBindingEditor from './FormNodeDataSourceBindingEditor.vue'
 import SettingsSection from '@/components/SettingsSection.vue'

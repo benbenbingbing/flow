@@ -33,6 +33,7 @@ import { computed } from 'vue'
 import EntitySelector from '@/components/EntitySelector.vue'
 import { referenceListParameterState } from '@flow/workflow-core/page-parameters'
 import { auditUserReferenceFallback } from '@flow/workflow-core/form-runtime'
+import { formFieldListScopeContext } from '@flow/workflow-core/form-runtime/context'
 import { useFormField } from '@flow/workflow-core/vue/useFormField'
 
 const props = defineProps({
@@ -105,7 +106,8 @@ const listKey = computed(() => {
 })
 
 const pickerContext = computed(() => {
-  return parsedComponentProps.value.refConfig?.context || {}
+  return { ...parsedComponentProps.value.refConfig?.context,
+    runtimeContext: formFieldListScopeContext(props.context, props.field) }
 })
 
 const pickerParameters = computed(() => entityType.value === 'CUSTOM'

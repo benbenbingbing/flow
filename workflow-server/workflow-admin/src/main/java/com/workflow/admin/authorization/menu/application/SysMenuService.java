@@ -261,6 +261,12 @@ public class SysMenuService {
         List<SysMenu> validMenus = allMenus.stream()
                 .filter(menu -> !isMissingEntityListMenu(menu, entityCodes))
                 .collect(Collectors.toList());
+        // 同一个列表可由多个菜单引用；导航地址必须标识所点击入口。
+        validMenus.stream().filter(menu -> "ENTITY_LIST".equals(menu.getResourceType())
+                && "C".equals(menu.getMenuType()) && StringUtils.hasText(menu.getPath()))
+                .forEach(menu -> menu.setPath(org.springframework.web.util.UriComponentsBuilder
+                        .fromUriString(menu.getPath()).replaceQueryParam("listEntryMenu", menu.getId())
+                        .build().toUriString()));
         if (isSuperAdministrator(userId)) {
             return buildTree(validMenus);
         }

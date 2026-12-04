@@ -260,6 +260,8 @@ import {
   removeRecordSelection
 } from '@flow/workflow-core/entity-record-selection'
 import request from '@/utils/request'
+import { entityListRuntimeApi } from '@/api/entityListRuntime'
+import { resolveListFilterParameters } from '@flow/workflow-core/page-parameters'
 
 const props = defineProps({
   // 实体类型：CUSTOM(用户实体)/USER/DEPT/ROLE/GROUP；POSITION 由流程设计数据源提供。
@@ -407,7 +409,7 @@ let selectionRestoreId = 0
 
 // 监听值变化
 watch(() => [props.modelValue, props.dataSource, props.valueKey, props.entityType,
-  effectiveEntityCode.value, effectiveRefEntityId.value], ([val]) => {
+  effectiveEntityCode.value, effectiveRefEntityId.value, pickerParameterKey.value, props.context?.runtimeContext], ([val]) => {
   const hasValue = Array.isArray(val)
     ? val.length > 0
     : val !== null && val !== undefined && val !== ''
@@ -450,13 +452,29 @@ watch(dialogVisible, (visible) => {
   }
 })
 
+/** 用候选列表校验回显记录，列表固定条件与字段映射都继续生效。 */
+async function resolvePublishedSelections(values) {
+  const entityCode = effectiveEntityCode.value
+  const listKey = props.listKey
+  const scene = 'FORM_PICKER'
+  const runtimeContext = listContext.value.runtimeContext
+  const schema = await entityListRuntimeApi.getSchema(entityCode, listKey, scene, { runtimeContext })
+  const parameters = resolveListFilterParameters(schema.viewConfig,
+    listContext.value.params || listContext.value.parameters, mappedFilterParameters.value)
+  const pages = await Promise.all(values.map(value => entityListRuntimeApi.query(entityCode, listKey, {
+    scene, runtimeContext, configHash: schema.configHash, context: { parameters },
+    selectionRecordId: String(selectionValue(value) ?? value)
+  })))
+  return pages.flatMap(page => Array.isArray(page) ? page : page.records || page.list || page.rows || [])
+}
+
 // 加载已选择的数据（用于回显）
 async function loadSelectedData() {
   const requestId = ++selectedRequestId
   if (!props.entityType) return
 
   // 多选模式：如果 modelValue 已经是对象数组（含 name），直接回显，不去后台
-  if (props.multiple && Array.isArray(props.modelValue) && props.modelValue.length > 0) {
+  if (!useUnifiedList.value && props.multiple && Array.isArray(props.modelValue) && props.modelValue.length > 0) {
     const first = props.modelValue[0]
     if (first && typeof first === 'object' && (first.name || first.code)) {
       selectedList.value = props.modelValue.map(item => ({
@@ -471,7 +489,7 @@ async function loadSelectedData() {
   }
 
   // 单选模式：如果 modelValue 已经是对象（含 name），直接回显
-  if (!props.multiple && props.modelValue && typeof props.modelValue === 'object') {
+  if (!useUnifiedList.value && !props.multiple && props.modelValue && typeof props.modelValue === 'object') {
     selectedData.value = {
       ...props.modelValue,
       id: props.modelValue.id,
@@ -513,7 +531,9 @@ async function loadSelectedData() {
 
     // 传入专用数据源后不得再回退通用目录，否则离职、禁用等来源身份会被错误过滤。
     let records
-    if (props.dataSource) {
+    if (useUnifiedList.value) {
+      records = await resolvePublishedSelections(values)
+    } else if (props.dataSource) {
       records = await props.dataSource.batch(values, props.valueKey)
     } else {
       records = []
@@ -528,10 +548,10 @@ async function loadSelectedData() {
     }
     if (requestId !== selectedRequestId) return
 
-    if (props.enabledOnly || props.ordered) {
-      // 批量回显可能缺少已删除记录。补占位项，避免翻页增选时悄悄覆盖旧配置。
+    if (props.enabledOnly || props.ordered || useUnifiedList.value) {
+      // 回显可能缺少已删除或已经不可见的记录。保留原值占位，避免增选时悄悄覆盖旧配置。
       const recordsByValue = new Map((records || []).map(row => [selectionValue(row), row]))
-      records = values.map(value => recordsByValue.get(String(value)) || {
+      records = values.map(value => selectionValue(value) ?? value).map(value => recordsByValue.get(String(value)) || {
         id: props.valueKey === 'id' ? String(value) : `unavailable:${value}`,
         code: String(value),
         name: `${value}（已不可用）`,

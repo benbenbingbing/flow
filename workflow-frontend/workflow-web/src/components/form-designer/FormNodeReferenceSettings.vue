@@ -40,20 +40,23 @@
       disabled-reason="仅用户自定义实体引用支持此配置"
       label="选择列表"
     >
-      <el-select
-        :model-value="field.refListKey"
-        clearable
-        placeholder="留空使用默认选择器"
-        style="width: 100%"
-        @update:model-value="changeList"
-      >
-        <el-option
-          v-for="list in lists"
-          :key="list.listKey"
-          :label="`${list.listName || list.listKey} (${list.listKey})`"
-          :value="list.listKey"
-        />
-      </el-select>
+      <ListEntryScopeSettings owner-type="FORM_FIELD" :owner-id="canMapParameters ? formId : undefined"
+        :entry-key="String(field.id || '')" :entity-code="field.refEntityCode" :list-key="field.refListKey">
+        <el-select
+          :model-value="field.refListKey"
+          clearable
+          placeholder="留空使用默认选择器"
+          style="width: 100%"
+          @update:model-value="changeList"
+        >
+          <el-option
+            v-for="list in lists"
+            :key="list.listKey"
+            :label="`${list.listName || list.listKey} (${list.listKey})`"
+            :value="list.listKey"
+          />
+        </el-select>
+      </ListEntryScopeSettings>
       <div class="form-tip">选中列表后，选择器使用该列表的列、查询范围、排序和选择配置。</div>
     </SettingsFormItem>
     <el-form-item
@@ -78,12 +81,14 @@
 
 <script setup>
 import EntityDefinitionPicker from '@/components/EntityDefinitionPicker.vue'
+import ListEntryScopeSettings from '@/components/ListEntryScopeSettings.vue'
 import PageParameterMappingEditor from '@/components/page-parameters/PageParameterMappingEditor.vue'
 import SettingsFormItem from '@/components/SettingsFormItem.vue'
 
 const props = defineProps({
   field: { type: Object, required: true },
-  settings: { type: Object, required: true }
+  settings: { type: Object, required: true },
+  formId: { type: [String, Number], default: '' }
 })
 
 const {

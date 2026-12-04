@@ -38,6 +38,12 @@ public class DataPermissionEngine {
     private final PermissionSqlBuilder sqlBuilder;
     private final SysUserService sysUserService;
     private final EntityListScopeAuditService auditService;
+    private EntityListEntryScopeAccess entryScopeAccess;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setEntryScopeAccess(EntityListEntryScopeAccess entryScopeAccess) {
+        this.entryScopeAccess = entryScopeAccess;
+    }
 
     /**
      * 计算实体级数据权限结果（不区分列表）。
@@ -135,11 +141,15 @@ public class DataPermissionEngine {
             return denied("当前用户不存在", null, List.of());
         }
 
-        // 检查是否拥有绕过数据范围的显式权限
+        EntityListScopeOverride entry = EntityListScopeOverride.current(entityCode, listKey);
+        if (entry == null && entryScopeAccess != null) {
+            entry = entryScopeAccess.resolve(entityCode, listKey, user.getId());
+        }
+        // 入口显式选择的规则是该入口的授权边界。默认列表仍保留既有绕过与委托行为。
         String bypassPermission = "entity:"
                 + EntityPermissionAction.normalizeEntityCode(entityCode)
                 + ":scope:bypass";
-        if (hasBypass(user.getId(), bypassPermission)) {
+        if (entry == null && hasBypass(user.getId(), bypassPermission)) {
             auditService.record(
                     entityCode,
                     listKey,
@@ -172,7 +182,7 @@ public class DataPermissionEngine {
             }
         }
 
-        String mode = StringUtils.hasText(listKey)
+        String mode = entry != null ? "ENTRY_OVERRIDE" : StringUtils.hasText(listKey)
                 ? normalized(snapshot.getListModes().get(listKey), "INHERIT")
                 : "INHERIT";
         List<PermissionPreviewDTO.MatchedRuleDTO> matched = new ArrayList<>();
@@ -183,7 +193,29 @@ public class DataPermissionEngine {
         LocalDateTime now = LocalDateTime.now();
         boolean hasAllowBinding = false;
 
-        for (EntityListScopeBindingDTO binding : snapshot.getBindings()) {
+        List<EntityListScopeBindingDTO> bindings = snapshot.getBindings();
+        if (entry != null) {
+            Map<String, EntityListScopePolicyDTO> byKey = new HashMap<>();
+            policyMap.values().forEach(policy -> byKey.put(policy.getPolicyKey(), policy));
+            bindings = new ArrayList<>();
+            for (String key : entry.policyKeys()) {
+                EntityListScopePolicyDTO policy = byKey.get(key);
+                FilterConfigDTO filter = policy == null ? null : policy.getFilterConfig();
+                if (filter == null || filter.getAudience() == null) {
+                    return denied("入口引用的数据权限规则不可用", snapshot.getVersion(), matched, mode);
+                }
+                EntityListScopeBindingDTO binding = new EntityListScopeBindingDTO();
+                binding.setPolicyId(policy.getId());
+                binding.setEntityCode(entityCode);
+                binding.setListKey(listKey);
+                binding.setEnabled(1);
+                binding.setMatchConfig(filter.getAudience());
+                binding.setRuleEffect(normalized(filter.getRuleEffect(), "ALLOW"));
+                bindings.add(binding);
+            }
+        }
+
+        for (EntityListScopeBindingDTO binding : bindings) {
             if (binding == null || !Integer.valueOf(1).equals(binding.getEnabled())
                     || !isEffective(binding, now)
                     || !StringUtils.hasText(binding.getListKey())
@@ -192,7 +224,7 @@ public class DataPermissionEngine {
             }
             EntityListScopePolicyDTO policy = policyMap.get(binding.getPolicyId());
             if (policy == null) {
-                if ("DENY".equalsIgnoreCase(binding.getRuleEffect())) {
+                if (entry != null || "DENY".equalsIgnoreCase(binding.getRuleEffect())) {
                     return denied(
                             "拒绝规则引用的方案不存在",
                             snapshot.getVersion(),
@@ -224,27 +256,29 @@ public class DataPermissionEngine {
                     listAllows.add(sql);
                 }
             } catch (RuntimeException exception) {
-                if ("DENY".equalsIgnoreCase(binding.getRuleEffect())) {
+                if (entry != null || "DENY".equalsIgnoreCase(binding.getRuleEffect())) {
                     log.error("DENY 数据范围方案无效，按拒绝全部处理: policyKey={}, failureType={}",
                             LogValue.safe(policy.getPolicyKey()), LogValue.failureType(exception));
                     return denied(
                             "拒绝方案配置损坏: " + policy.getPolicyName(),
                             snapshot.getVersion(),
-                            matched);
+                            matched, mode);
                 }
                 log.error("ALLOW 数据范围方案无效，按不授权处理: policyKey={}, failureType={}",
                         LogValue.safe(policy.getPolicyKey()), LogValue.failureType(exception));
             }
         }
 
-        boolean unboundAllow = !hasAllowBinding;
+        // 已选入口规则即使没有匹配 ALLOW 也不触发列表的 PERSONAL、OBSERVE 或 EXPLICIT_ALL。
+        boolean unboundAllow = entry == null && !hasAllowBinding;
         UnboundDecision unboundDecision = unboundAllow
                 ? resolveUnboundDecision(entityCode, listKey, snapshot, user, sqlParameters)
                 : null;
         String allow = unboundAllow ? unboundDecision.sql() : or(listAllows);
-        String delegatedAllow = buildDelegatedAllow(
-                entityCode, snapshot, policyMap, user, sqlParameters);
-        allow = orNonNull(allow, delegatedAllow);
+        if (entry == null) {
+            allow = orNonNull(allow, buildDelegatedAllow(
+                    entityCode, snapshot, policyMap, user, sqlParameters));
+        }
         if (!StringUtils.hasText(allow)) {
             return denied(
                     unboundAllow

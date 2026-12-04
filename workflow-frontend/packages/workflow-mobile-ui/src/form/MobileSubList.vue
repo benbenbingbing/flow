@@ -7,7 +7,7 @@
   </section>
 </template>
 <script setup>
-import { childFormRuntimeContext } from '@flow/workflow-core/form-runtime/context'
+import { childFormRuntimeContext, formFieldListScopeContext } from '@flow/workflow-core/form-runtime/context'
 import { computed } from 'vue'
 import { safeParseConfig } from '@flow/workflow-core/config-runtime'
 import { normalizeSubListDisplayConfig, normalizeSubListParameterContract, resolveSubListParameterContract } from '@flow/workflow-core/sub-list'
@@ -22,7 +22,10 @@ const queryContext = computed(() => ({ ...config.value.context, ...props.context
 const identity = computed(() => JSON.stringify([entityCode.value, listKey.value, resolution.value.queryFilters, queryContext.value]))
 function loadPage(pagination) {
   if (missing.value.length || !props.services?.loadPublishedList) throw new Error('子列表参数或查询能力尚未就绪')
-  return props.services.loadPublishedList({ entityCode: entityCode.value, listKey: listKey.value, scene: 'EMBEDDED', runtimeContext: childFormRuntimeContext(props.context, props.field), context: queryContext.value, filters: resolution.value.queryFilters, ...pagination })
+  return props.services.loadPublishedList({ entityCode: entityCode.value, listKey: listKey.value, scene: 'EMBEDDED', runtimeContext: {
+      ...childFormRuntimeContext(props.context, props.field),
+      listScopeEntry: formFieldListScopeContext(props.context, props.field).listScopeEntry
+    }, context: queryContext.value, filters: resolution.value.queryFilters, ...pagination })
 }
 </script>
 <style scoped>.mobile-sublist h3 { font-size: 15px; margin: 12px 0; }.sublist-message { color: var(--flow-mobile-muted); font-size: 12px; line-height: 1.6; }</style>

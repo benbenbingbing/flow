@@ -255,6 +255,7 @@ const userStore = useUserStore()
 const router = useRouter()
 const launchRuntimeContext = ref<Record<string, any>>({})
 const listReleaseContext = computed(() => ({
+  listScopeEntry: launchRuntimeContext.value.listScopeEntry,
   configHash:
     props.listConfigHash || undefined,
   compositionContext:

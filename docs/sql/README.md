@@ -6,6 +6,12 @@
 
 `sys_user` 的认证模式和密码列注释反映当前应用行为。外部账号初始使用 `EXTERNAL_ONLY`，有权限的重置将认证模式切换为 `EXTERNAL_AND_LOCAL_PASSWORD`。现有列可保存新增模式值，本次只更新空库列用途注释。
 
+## 2026-12-03 同步 V151 列表入口数据权限
+
+同时核对 SQL 和 Java 迁移。原最高版本为 V150。本次仅新增 [V151__entity_list_entry_scope.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V151__entity_list_entry_scope.sql)，增加一张 7 列的入口覆盖表，无新增种子。七份脚本均为 **203 张表、2,823 个字段**。
+
+逐方言核对了新表的字段名称、类型与长度、非空约束、默认值、主键及表和列注释，并对比了原有表字段清单与系统种子。增量迁移在 H2 的 MySQL 兼容模式执行，Flyway 校验和再次执行通过，原列表配置仍可读取，入口主键拒绝重复写入。MySQL、PostgreSQL、Oracle、达梦、人大金仓、OceanBase MySQL 和 OceanBase Oracle 的实体数据库验证待部署环境执行。
+
 ## 2026-12-03 同步 V150 动态实体审计用户关系
 
 同时核对 SQL 和 Java 迁移，变更前最高版本为 V149。新增 [V150__entity_audit_user_references.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V150__entity_audit_user_references.sql)，将有效动态实体 `entity_field` 中的系统创建人和更新人升级为引用 `sys_user` 的只读单选字段。业务表仍用原有的可空 `varchar(64)` 审计列，已有用户 ID、`system`、历史身份值及发布快照原文继续保留。

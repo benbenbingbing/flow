@@ -53,13 +53,28 @@ const findLongestPrefixMenuChain = (menus, targetPath, parents = []) => {
 }
 
 export const getActiveMenuPath = route =>
-  normalizePath(route?.meta?.activeMenu || route?.path)
+  route?.query?.listEntryMenu && !route?.meta?.activeMenu
+    ? route.fullPath
+    : normalizePath(route?.meta?.activeMenu || route?.path)
+
+function findMenuChainById(menus, id, parents = []) {
+  for (const menu of menus || []) {
+    const chain = [...parents, menu]
+    if (String(menu.id) === id) return chain
+    const match = findMenuChainById(menu.children, id, chain)
+    if (match) return match
+  }
+  return null
+}
 
 /** 将菜单层级、页面提供的中间父级和当前路由标题组合为完整导航。 */
 export const buildBreadcrumb = (menus, route, parents = []) => {
   const currentPath = normalizePath(route?.path)
   if (!currentPath) return []
 
+  const entryMenuId = route?.query?.listEntryMenu
+  const entryChain = typeof entryMenuId === 'string' ? findMenuChainById(menus, entryMenuId) : null
+  if (entryChain && menuPath(entryChain.at(-1)) === currentPath) return entryChain
   const exactChain = findDeepestMenuChain(menus, currentPath)
   if (exactChain) return exactChain
 

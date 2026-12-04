@@ -24,7 +24,7 @@
     </template>
     <section v-if="requiresSelection && !job" class="export-selection">
       <el-alert :title="action.dataScope === 'SELECTED' ? '请在指定列表中勾选需要导出的记录。' : '请在指定列表中设置筛选，导出全部匹配记录（不限当前页）。'" type="info" :closable="false" />
-      <EntityDataList v-if="visible" ref="selectionList" :entity-code="action.selectionSource.entityCode" :list-key="action.selectionSource.listKey" :release-id="action.selectionSource.releaseId" :release-version="action.selectionSource.releaseVersion" :config-hash="action.selectionSource.configHash" scene="FORM_PICKER" selection-mode="MULTIPLE" embedded :show-selection-footer="false" :show-toolbar="false" :show-row-actions="false" :max-height="360" @selection-change="rows => selectionRows = rows" />
+      <EntityDataList v-if="visible" ref="selectionList" :context="exportListContext" :entity-code="action.selectionSource.entityCode" :list-key="action.selectionSource.listKey" :release-id="action.selectionSource.releaseId" :release-version="action.selectionSource.releaseVersion" :config-hash="action.selectionSource.configHash" scene="FORM_PICKER" selection-mode="MULTIPLE" embedded :show-selection-footer="false" :show-toolbar="false" :show-row-actions="false" :max-height="360" @selection-change="rows => selectionRows = rows" />
     </section>
     <el-alert v-if="action.operation === 'EXPORT' && !job && !requiresSelection" title="点击“确认导出”生成文件，完成后可下载 Excel。" type="info" :closable="false" />
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
@@ -57,6 +57,12 @@ const EntityDataList = defineAsyncComponent(() => import('@/views/entity/EntityD
 const selectionList = ref(null), selectionRows = ref([])
 const requiresSelection = computed(() => action.value.operation === 'EXPORT' && action.value.selectionSource?.type === 'LIST_DIALOG')
 const visible = ref(false), busy = ref(false), error = ref(''), action = ref({}), file = ref(null), job = ref(null), errors = ref([]), errorPage = ref(1), errorTotal = ref(0), imported = ref(false)
+const exportListContext = computed(() => {
+  const entry = action.value.selectionSource?.entry
+  return entry ? { runtimeContext: { listScopeEntry: {
+    entry, context: { actionContextToken: action.value.actionContextToken }
+  } } } : {}
+})
 const upload = ref(null), uploadFiles = ref([]), showDiagnostics = ref(false)
 // 使用准备接口返回的已发布方案限制；旧接口未提供该字段时保持 10 MB 的默认值。
 const maxFileSizeMb = computed(() => {

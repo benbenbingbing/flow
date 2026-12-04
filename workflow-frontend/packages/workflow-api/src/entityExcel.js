@@ -1,3 +1,5 @@
+import { listScopeEntryOptions } from './listScopeEntry.js'
+
 /** 宿主注入请求实例；所有接口仅使用 GET/POST，执行令牌不出现在 URL。 */
 export function createEntityExcelApi(request) {
   const base = code => `/entities/${encodeURIComponent(code)}`
@@ -31,7 +33,11 @@ export function createEntityExcelApi(request) {
     status: (code, key, data) => request.post(`${scheme(code, key)}/status`, data),
     references: (code, key) => request.get(`${scheme(code, key)}/references`),
     remove: (code, key, data) => request.post(`${scheme(code, key)}/delete`, data),
-    prepare: data => request.post('/entity-excel/actions/prepare', data),
+    prepare(data) {
+      const options = listScopeEntryOptions(data)
+      return options.headers ? request.post('/entity-excel/actions/prepare', data, options)
+        : request.post('/entity-excel/actions/prepare', data)
+    },
     template: data => fileRequest(() => request.post('/entity-excel/templates/download', data, { responseType: 'blob', silentError: true })),
     /** 网络重试复用 requestId；选择新文件或改变校验/保存操作后生成新标识。 */
     importFile(file, actionContextToken, requestId, checkOnly = false) {

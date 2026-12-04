@@ -1,4 +1,5 @@
 -- OceanBase 4.x Oracle 模式 平台基础表空库初始化脚本。
+-- 2026-12-03 同步至 V151，新增实体列表入口数据权限配置表。
 -- 2026-11-25 同步至 V146，动态实体提交人字段升级为用户单选关系；空库结构及种子不变。
 -- 2026-11-26 同步至 V147，新增供通用下拉使用的实体状态只读接口种子。
 -- 2026-12-03 同步至 V150，动态实体创建人和更新人升级为只读用户单选；空库表结构及种子不变。
@@ -1927,6 +1928,25 @@ CREATE TABLE "ENTITY_LIST_SCOPE_AUDIT_LOG" (
   "CREATE_TIME" timestamp DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "PK_ENTITY_LIST_SCOPE__2643CDEC" PRIMARY KEY ("ID")
 );
+
+CREATE TABLE "ENTITY_LIST_ENTRY_SCOPE" (
+  "ID" varchar2(64) NOT NULL,
+  "OWNER_TYPE" varchar2(24) NOT NULL,
+  "OWNER_ID" varchar2(64) NOT NULL,
+  "ENTRY_KEY" varchar2(100) NOT NULL,
+  "ENTITY_CODE" varchar2(100) NOT NULL,
+  "LIST_KEY" varchar2(100) NOT NULL,
+  "POLICY_KEYS" varchar2(2000) NOT NULL,
+  PRIMARY KEY ("ID")
+);
+COMMENT ON TABLE "ENTITY_LIST_ENTRY_SCOPE" IS '实体列表入口数据权限配置';
+COMMENT ON COLUMN "ENTITY_LIST_ENTRY_SCOPE"."ID" IS '入口坐标的摘要，用于并发保存和按入口读取。';
+COMMENT ON COLUMN "ENTITY_LIST_ENTRY_SCOPE"."OWNER_TYPE" IS '引用列表的配置类型，用于选择对应的运行时授权路径。';
+COMMENT ON COLUMN "ENTITY_LIST_ENTRY_SCOPE"."OWNER_ID" IS '入口所属配置的稳定标识。';
+COMMENT ON COLUMN "ENTITY_LIST_ENTRY_SCOPE"."ENTRY_KEY" IS '配置内的节点、按钮或关系标识。';
+COMMENT ON COLUMN "ENTITY_LIST_ENTRY_SCOPE"."ENTITY_CODE" IS '规则所属实体编码，也是授权结果的目标实体。';
+COMMENT ON COLUMN "ENTITY_LIST_ENTRY_SCOPE"."LIST_KEY" IS '入口选择的目标列表，防止范围应用到其他列表。';
+COMMENT ON COLUMN "ENTITY_LIST_ENTRY_SCOPE"."POLICY_KEYS" IS '入口覆盖用的 JSON 规则编码数组；不存在入口记录则使用列表默认规则。';
 
 CREATE TABLE "ENTITY_LIST_SCOPE_BINDING" (
   "ID" varchar2(64) NOT NULL,

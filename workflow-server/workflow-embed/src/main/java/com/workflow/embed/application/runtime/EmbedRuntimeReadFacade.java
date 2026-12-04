@@ -353,6 +353,8 @@ public class EmbedRuntimeReadFacade {
      */
     public EmbedRuntimeViews.ListResult query(EmbedRuntimeListQueryRequest request) {
         RuntimeTarget target = requireListTarget();
+        com.workflow.port.embed.context.runtime.EmbedDelegatedRequestContext.bindRootListEntry(
+                target.session().viewId(), target.release().entityCode(), target.release().listKey());
         ListSchema source = loadSchema(target.release());
         ProjectionPolicy policy = projectionPolicy(target.release());
         UiPolicy ui = uiPolicy(target.release());

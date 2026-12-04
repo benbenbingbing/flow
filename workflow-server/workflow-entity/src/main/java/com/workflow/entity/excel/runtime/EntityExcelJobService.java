@@ -545,6 +545,13 @@ public class EntityExcelJobService {
 
     /** 以游标惰性读取并写入临时文件；完整成功后才发布可下载文件。 */
     public Map<String, Object> export(String token, String requestId, List<String> recordIds, Map<String, Object> filters) throws IOException {
+        try (var ignored = resolver.openExportScope(token)) {
+            return exportAuthorized(token, requestId, recordIds, filters);
+        }
+    }
+
+    private Map<String, Object> exportAuthorized(String token, String requestId, List<String> recordIds,
+            Map<String, Object> filters) throws IOException {
         var prepared = resolver.resolve(token, "EXPORT");
         var plan = resolver.withExportSelection(prepared, recordIds, filters);
         // 点击时的选择集及条件已签名；提交不能趁机更换成另一个数据范围。

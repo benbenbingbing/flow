@@ -32,6 +32,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import com.workflow.entity.permission.application.EntityListEntryScopeAccess;
+import com.workflow.entity.permission.application.EntityListEntryScopeService;
+import com.workflow.entity.permission.application.EntityListScopeOverride;
+
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -57,6 +61,11 @@ public class EntityExcelRuntimeResolver {
     private final ObjectProvider<UiConfigReleaseService> releases;
     private final ObjectProvider<UiInterfaceExtensionService> interfaces;
     private final ObjectMapper mapper;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private EntityListEntryScopeAccess entryAccess;
+    @org.springframework.beans.factory.annotation.Autowired
+    private EntityListEntryScopeService entryScopes;
 
     /** 默认入口只允许平台已知动作，不能由客户端选择另一套方案。 */
     public Map<String, Object> prepare(ExcelPrepareRequest request) {
@@ -134,6 +143,8 @@ public class EntityExcelRuntimeResolver {
             selectionSource.put("listKey", list.getListKey()); selectionSource.put("listId", list.getId());
             selectionSource.put("configHash", list.getConfigHash()); selectionSource.put("runtimeContext", list.getRuntimeContext());
             selectionSource.put("sourceHash", tokens.hash(list));
+            selectionSource.put("entry", new EntityListEntryScopeService.Entry(EntityListEntryScopeService.Type.EXCEL,
+                    request.getConfigId(), request.getTargetKey()));
             if ("FILTERED".equals(scope)) requireDatabaseList(list);
         }
         return issue(request, "CUSTOM", chainHash(current.chain()), operation, scope, mode,
@@ -216,6 +227,22 @@ public class EntityExcelRuntimeResolver {
             if ("FILTERED".equals(claims.dataScope())) requireDatabaseList(list);
         } else if ("EXPORT".equals(operation)) requireExportRange(origin, claims.dataScope());
         return new Plan(claims, scheme, list, entity, form);
+    }
+
+    /** 签名上下文固定导出入口，导出校验及游标批次统一沿用当前入口权限。 */
+    public EntityListScopeOverride.Scope openExportScope(String token) {
+        var claims = tokens.verify(token, "EXPORT");
+        var origin = claims.origin();
+        EntityListScopeOverride scope = null;
+        if (hasSelectionDialog(claims) && entryScopes != null) {
+            scope = entryScopes.resolveAuthorized(new EntityListEntryScopeService.Entry(EntityListEntryScopeService.Type.EXCEL,
+                    origin.getConfigId(), origin.getTargetKey()), origin.getEntityCode(),
+                    text(claims.selectionSource().get("listKey")));
+        } else if (entryAccess != null && origin.getRuntimeContext() != null) {
+            scope = entryAccess.resolveSavedSource(origin.getEntityCode(), origin.getListKey(),
+                    origin.getRuntimeContext().get("listScopeEntry"));
+        }
+        return scope == null ? () -> { } : scope.open();
     }
 
     private EntityListConfig authorizeDefault(UiEventExecuteRequest origin) {

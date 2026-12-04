@@ -40,7 +40,7 @@
 defineOptions({ scriptEvents: [
 
 ] })
-import { childFormRuntimeContext } from '@flow/workflow-core/form-runtime/context'
+import { childFormRuntimeContext, formFieldListScopeContext } from '@flow/workflow-core/form-runtime/context'
 import { computed } from 'vue'
 import EntityDataList from '@/views/entity/EntityDataList.vue'
 import { safeParseConfig } from '@flow/workflow-core/config-runtime'
@@ -113,7 +113,10 @@ const runtimeContext = computed(() => {
     : record
   return {
     ...(config.value.context || {}),
-    runtimeContext: childFormRuntimeContext(props.context, props.field),
+    runtimeContext: {
+      ...childFormRuntimeContext(props.context, props.field),
+      listScopeEntry: formFieldListScopeContext(props.context, props.field).listScopeEntry
+    },
     ...(props.context?.listContext || {}),
     sourceEntityCode: props.context?.entityCode || '',
     sourceRecordId:

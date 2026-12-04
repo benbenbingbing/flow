@@ -5,6 +5,7 @@ import { safeParseConfig } from '@flow/workflow-core/config-runtime'
 import { buildFieldEventPayload, applyRuntimeFieldEffects } from '@flow/workflow-core/form-runtime/fieldEvents'
 import { createEntityListRuntimeApi } from '@flow/workflow-api/entityListRuntime'
 import { assertRelatedContentResolveContract } from '@flow/workflow-core/related-content-runtime'
+import { formFieldListScopeContext } from '@flow/workflow-core/form-runtime/context'
 import { normalizeRuntimeFormRelease } from '@flow/workflow-core/form-runtime/release'
 import { normalizeEntityRecordForForm } from '@flow/workflow-core/form-runtime'
 import { resolveListFilterParameters, resolvePageParameters } from '@flow/workflow-core/page-parameters'
@@ -50,6 +51,7 @@ export const formServices = {
       const listContext = runtimeContext.listContext || {}
       return formServices.loadPublishedList({
         entityCode, listKey, scene: 'FORM_PICKER', ...query,
+        runtimeContext: formFieldListScopeContext(runtimeContext, field),
         filters: query.keyword ? { keyword: query.keyword } : {},
         context: mappedFilterParameters.length
           ? { ...listContext, parameters: { ...(listContext.params || listContext.parameters), ...mappedParameters } }
@@ -60,8 +62,15 @@ export const formServices = {
     if (mappedFilterParameters.length) throw new Error('列表参数映射需要有效的已发布选择列表')
     return forms.getEntityOptions(type, { ...query, ...context })
   },
-  async resolveEntitySelection(field, values) {
+  async resolveEntitySelection(field, values, runtimeContext = {}, mappedParameters = {}) {
     const { type, ...context } = selectorContext(field)
+    const ref = safeParseConfig(field.componentProps).refConfig || {}
+    if (type === 'CUSTOM' && (ref.listKey || field.refListKey || ref.refListKey)) {
+      // 回显按候选列表重新定位已选值，保留列表固定条件及参数映射。
+      const pages = await Promise.all(values.map(value =>
+        formServices.loadEntityOptions(field, { selectionRecordId: String(value) }, runtimeContext, mappedParameters)))
+      return pages.flatMap(page => page.records)
+    }
     return request.get(`/entity-selector/${type}/batch`, { params: { ...context, ids: values.join(',') } })
   },
   async loadPublishedList({ entityCode, listKey, scene, pageNum = 1, pageSize = 20, filters = {}, context = {}, mappedFilterParameters = [], ...release }) {

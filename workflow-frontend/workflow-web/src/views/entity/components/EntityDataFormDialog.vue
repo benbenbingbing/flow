@@ -252,6 +252,7 @@ let launchSequence = 0
 const runtimeForm = computed(() => activeForm.value || props.defaultForm)
 // 列表发布身份用于校验入口权限；表单发布身份用于提交字段及绑定，不能相互代替。
 const listReleaseContext = computed(() => ({
+  listScopeEntry: launchRuntimeContext.value.listScopeEntry,
   configHash:
     props.listConfigHash || undefined,
   compositionContext:

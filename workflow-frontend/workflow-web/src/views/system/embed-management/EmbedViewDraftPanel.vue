@@ -73,21 +73,24 @@
             <template #label>
               <ConfigHelpLabel label="列表" help-key="embed.view.listKey" />
             </template>
-            <el-select
-              v-model="editor.listKey"
-              filterable
-              :loading="targetOptionsLoading"
-              placeholder="选择该实体的已发布列表"
-              style="width: 100%"
-              @change="loadPublishedContextTargets"
-            >
-              <el-option
-                v-for="item in activeLists"
-                :key="item.listKey"
-                :label="item.listName || '未命名列表'"
-                :value="item.listKey"
-              />
-            </el-select>
+            <ListEntryScopeSettings owner-type="EMBED" :owner-id="canManage ? view.id : undefined" entry-key="main"
+              :entity-code="editor.entityCode" :list-key="editor.listKey">
+              <el-select
+                v-model="editor.listKey"
+                filterable
+                :loading="targetOptionsLoading"
+                placeholder="选择该实体的已发布列表"
+                style="width: 100%"
+                @change="loadPublishedContextTargets"
+              >
+                <el-option
+                  v-for="item in activeLists"
+                  :key="item.listKey"
+                  :label="item.listName || '未命名列表'"
+                  :value="item.listKey"
+                />
+              </el-select>
+            </ListEntryScopeSettings>
           </el-form-item>
           <el-form-item
             v-if="!isList"
@@ -399,6 +402,7 @@ import { entityApi } from '@/api/entity'
 import { entityListConfigApi } from '@/api/entityListConfig'
 import { getFormRuntimeRelease, getFormsByEntity } from '@/api/entityForm'
 import { getFormForNewData } from '@/api/entityFormResolve'
+import ListEntryScopeSettings from '@/components/ListEntryScopeSettings.vue'
 import ConfigHelpLabel from '@/components/ConfigHelpLabel.vue'
 import EntityDefinitionPicker from '@/components/EntityDefinitionPicker.vue'
 import { useUserStore } from '@/stores/user'

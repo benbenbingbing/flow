@@ -299,43 +299,53 @@
           <el-col :span="24">
             <el-divider>实体数据配置</el-divider>
           </el-col>
-          <el-col :span="12">
+          <el-col :span="24">
             <el-form-item label="关联实体">
-              <EntityDefinitionPicker
-                v-model="formData.entityCode" 
-                placeholder="选择关联实体（可选）"
-                clearable
-                value-key="entityCode"
-                title="选择菜单关联实体"
-                @selected="handleEntitySelected"
-              />
-              <div class="form-tip">选择实体后，点击菜单将直接显示该实体的数据列表</div>
-            </el-form-item>
-          </el-col>
-          <el-col :span="12" v-if="formData.entityCode">
-            <el-form-item label="关联列表">
-              <el-select
-                v-model="formData.listKey"
-                placeholder="请选择已配置列表"
-                style="width: 100%"
-                @change="autoSetEntityPath"
-              >
-                <el-option
-                  v-for="list in entityListConfigs"
-                  :key="list.listKey"
-                  :label="`${list.listName} (${list.listKey})`"
-                  :value="list.listKey"
+              <template #label>
+                <ConfigHelpLabel label="关联实体" content="选择实体后，点击菜单将直接显示该实体的数据列表" />
+              </template>
+              <div class="entity-picker-field">
+                <EntityDefinitionPicker
+                  v-model="formData.entityCode"
+                  placeholder="选择关联实体（可选）"
+                  clearable
+                  value-key="entityCode"
+                  title="选择菜单关联实体"
+                  @selected="handleEntitySelected"
                 />
-              </el-select>
-              <div class="form-tip">同一实体可由不同菜单展示不同列表和数据范围</div>
+                <el-button
+                  v-if="isEntityListMenu"
+                  type="primary"
+                  link
+                  title="根据关联实体和列表填充路由地址及组件路径"
+                  @click="autoSetEntityPath()"
+                >
+                  自动设置路由
+                </el-button>
+              </div>
             </el-form-item>
           </el-col>
-          <el-col :span="12" v-if="formData.entityCode && formData.listKey">
-            <el-form-item label="自动设置">
-              <el-button type="primary" link @click="autoSetEntityPath">
-                自动设置路由和组件
-              </el-button>
-              <div class="form-tip">根据实体自动填充路由地址和组件路径</div>
+          <el-col :span="24" v-if="formData.entityCode">
+            <el-form-item label="关联列表">
+              <template #label>
+                <ConfigHelpLabel label="关联列表" content="不同菜单可以共用列表，并分别设置数据权限。" />
+              </template>
+              <ListEntryScopeSettings owner-type="MENU" :owner-id="isEntityListMenu ? formData.id : undefined" entry-key="main"
+                :entity-code="formData.entityCode" :list-key="formData.listKey">
+                <el-select
+                  v-model="formData.listKey"
+                  placeholder="请选择已配置列表"
+                  style="width: 100%"
+                  @change="autoSetEntityPath"
+                >
+                  <el-option
+                    v-for="list in entityListConfigs"
+                    :key="list.listKey"
+                    :label="`${list.listName} (${list.listKey})`"
+                    :value="list.listKey"
+                  />
+                </el-select>
+              </ListEntryScopeSettings>
             </el-form-item>
           </el-col>
         </el-row>
@@ -372,6 +382,7 @@
 import { ref, reactive, onMounted, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
+import ConfigHelpLabel from '@/components/ConfigHelpLabel.vue'
 import IconPicker from '@/components/IconPicker.vue'
 import EntityDefinitionPicker from '@/components/EntityDefinitionPicker.vue'
 import PageState from '@/components/PageState.vue'
@@ -381,6 +392,7 @@ import { getMenuManagementPage, getMenuAncestors, getMenuById, createMenu, updat
 import { entityApi } from '@/api/entity'
 import { entityListConfigApi } from '@/api/entityListConfig'
 import { normalizeMenuIconName, resolveMenuIcon } from '@/utils/menuIcons'
+import ListEntryScopeSettings from '@/components/ListEntryScopeSettings.vue'
 import { notifySidebarMenuChanged } from '@/utils/menuRefresh'
 
 const loading = ref(false)
@@ -839,6 +851,18 @@ onMounted(() => {
   display: flex;
   gap: 8px;
   width: 100%;
+}
+
+.entity-picker-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.entity-picker-field > .el-button {
+  flex-shrink: 0;
 }
 
 .menu-icon {

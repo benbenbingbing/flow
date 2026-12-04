@@ -9,7 +9,14 @@
       <el-form-item v-if="config.schemeRef.mode === 'EXPLICIT'" label="指定方案" required><el-select v-model="config.schemeRef.schemeCode" filterable><el-option v-for="s in availableSchemes" :key="s.schemeCode" :value="s.schemeCode" :label="s.name" /></el-select></el-form-item>
       <el-form-item v-if="config.operation === 'EXPORT'" label="数据范围"><el-select v-model="config.dataScope" @change="changeScope"><el-option v-if="ownerType === 'FORM' || eventCode === 'ROW_BUTTON_CLICK'" label="当前已保存记录" value="CURRENT_RECORD" /><template v-if="eventCode !== 'ROW_BUTTON_CLICK'"><el-option label="选中记录" value="SELECTED" /><el-option label="当前筛选结果" value="FILTERED" /></template></el-select></el-form-item>
       <template v-if="ownerType === 'FORM' && config.operation === 'EXPORT' && config.dataScope !== 'CURRENT_RECORD'">
-        <el-form-item label="来源列表" required><el-select v-model="config.listKey" filterable placeholder="选择同实体已发布列表"><el-option v-for="list in lists" :key="list.id" :value="list.listKey" :label="list.listName || list.configName || list.listKey" /></el-select></el-form-item>
+        <el-form-item label="来源列表" required>
+          <ListEntryScopeSettings owner-type="EXCEL" :owner-id="ownerId" :entry-key="bindingKey"
+            :entity-code="entityCode" :list-key="config.listKey">
+            <el-select v-model="config.listKey" filterable placeholder="选择同实体已发布列表">
+              <el-option v-for="list in lists" :key="list.id" :value="list.listKey" :label="list.listName || list.configName || list.listKey" />
+            </el-select>
+          </ListEntryScopeSettings>
+        </el-form-item>
         <el-form-item label="选择来源"><el-tag>点击按钮后打开此列表，选择记录或设置筛选</el-tag></el-form-item>
       </template>
       <el-form-item><el-button type="primary" :loading="saving" :disabled="!bindingKey || !entityCode || Boolean(loadError)" @click="save">保存 Excel 事件绑定</el-button></el-form-item>
@@ -19,6 +26,7 @@
   </el-collapse-item></el-collapse>
 </template>
 <script setup>
+import ListEntryScopeSettings from '../ListEntryScopeSettings.vue'
 import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { entityExcelApi } from '@/api/entityExcel'

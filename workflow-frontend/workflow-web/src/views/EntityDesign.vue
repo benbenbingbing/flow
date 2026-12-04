@@ -598,7 +598,7 @@
       <div v-loading="permissionLoading" class="permission-panel-card">
         <h2 id="entity-permission-title">数据权限</h2>
         <el-alert type="info" :closable="false" style="margin-bottom: 16px">
-          这里只维护规则目录。把规则绑到哪个列表，请到该列表的「访问范围」中设置。列表绑定保存后立即生效。列表未绑定任何允许规则时，将执行该列表配置的安全默认策略；新列表默认拒绝全部数据。
+          在这里维护规则目录，在列表的「访问范围」中设置默认规则。菜单、表单字段等引用列表的入口可以单独选择规则。入口使用列表默认且列表未绑定任何允许规则时，执行该列表的安全默认策略。
         </el-alert>
         <el-alert type="warning" :closable="false" style="margin-bottom: 16px">
           相关人只认 team 表已发生的参与；存在待办只认 process_task 未完成待办。列表分别绑定。尚未生成任务的下一审批人不会进入这两条规则。

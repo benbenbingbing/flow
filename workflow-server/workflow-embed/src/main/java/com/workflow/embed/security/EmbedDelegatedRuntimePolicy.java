@@ -133,6 +133,9 @@ public class EmbedDelegatedRuntimePolicy {
         // 即使开发者误把无坐标的只读 binding 标到写接口，也必须失败关闭。
         requireDeclarationContract(request, declaration);
         EmbedNativeFormTarget root = targetResolver.resolveRoot(session);
+        if ("LIST".equals(root.entryMode())) {
+            EmbedDelegatedRequestContext.bindRootListEntry(session.viewId(), root.entityCode(), root.listKey());
+        }
 
         return switch (declaration.targetBinding()) {
             case NONE -> root;

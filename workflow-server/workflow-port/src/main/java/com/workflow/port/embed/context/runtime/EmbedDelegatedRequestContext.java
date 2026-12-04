@@ -12,6 +12,21 @@ public final class EmbedDelegatedRequestContext {
     private static final ThreadLocal<SessionCoordinates> CURRENT_SESSION =
             new ThreadLocal<>();
 
+    private static final ThreadLocal<RootListEntry> ROOT_LIST_ENTRY = new ThreadLocal<>();
+
+    /** 只由已验证会话设置；同一视图的其他依赖列表使用自己的入口。 */
+    public record RootListEntry(String viewId, String entityCode, String listKey) {}
+
+    public static void bindRootListEntry(String viewId, String entityCode, String listKey) {
+        if (CURRENT_SESSION.get() != null && viewId != null && entityCode != null && listKey != null) {
+            ROOT_LIST_ENTRY.set(new RootListEntry(viewId, entityCode, listKey));
+        }
+    }
+
+    public static Optional<RootListEntry> rootListEntry() {
+        return Optional.ofNullable(ROOT_LIST_ENTRY.get());
+    }
+
     private static final ThreadLocal<AuthorizedListTarget> CURRENT_LIST = new ThreadLocal<>();
 
     /** 仅由认证后的 Embed 策略保存服务端固定列表；客户端 runtimeContext 无法设置此值。 */
@@ -81,10 +96,13 @@ public final class EmbedDelegatedRequestContext {
             String viewReleaseId) {
         SessionCoordinates previous = CURRENT_SESSION.get();
         AuthorizedListTarget previousList = CURRENT_LIST.get();
+        RootListEntry previousRoot = ROOT_LIST_ENTRY.get();
+        ROOT_LIST_ENTRY.remove();
         CURRENT_LIST.remove();
         CURRENT_SESSION.set(new SessionCoordinates(
                 sessionId, viewReleaseId));
         return () -> {
+            if (previousRoot == null) ROOT_LIST_ENTRY.remove(); else ROOT_LIST_ENTRY.set(previousRoot);
             if (previousList == null) CURRENT_LIST.remove(); else CURRENT_LIST.set(previousList);
             if (previous == null) {
                 CURRENT_SESSION.remove();

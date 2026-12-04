@@ -381,7 +381,7 @@
           <header class="advanced-section-heading">
             <h3>基础设置</h3>
             <p>设置按钮的视觉样式和执行前交互。</p>
-          <FormButtonExecutionSettings :button="advancedButton" :fields="entityFields" :related-contents="relatedContents" />
+          <FormButtonExecutionSettings :form-id="formId" :button="advancedButton" :fields="entityFields" :related-contents="relatedContents" />
           </header>
           <el-form label-width="110px" class="advanced-settings-form">
             <el-form-item label="图标">

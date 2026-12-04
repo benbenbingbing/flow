@@ -70,7 +70,7 @@
 <script setup>
 import BuiltInActionButton from '@/components/BuiltInActionButton.vue'
 import { builtInActionBarHasPosition, builtInActionBarStyle, resolveBuiltInButton } from '@flow/workflow-core/builtin-button-appearance'
-import { buildRuntimeContext } from '@flow/workflow-core/form-runtime/context'
+import { buildRuntimeContext, compositionListScopeEntry } from '@flow/workflow-core/form-runtime/context'
 import { uiEventBindingApi, uiExtensionRuntimeApi } from '@/api/uiConfig'
 import { applyFormEffects } from '@/shared/form-event-effects'
 import { useRouter } from 'vue-router'
@@ -762,6 +762,7 @@ async function queryTarget(input = {}) {
       pageNum: Number(input.pageNum || 1),
       pageSize: Number(input.pageSize || 20),
       scene: 'EMBEDDED',
+      listScopeEntry: compositionListScopeEntry(value),
       compositionContext: value.compositionContext,
       context: { parameters: targetParameters.value },
       filters: input.filters || {}
@@ -844,7 +845,11 @@ const RuntimeBody = defineComponent({
       }
       if (resolved.value.targetContentType === 'LIST') {
         return h(AsyncEntityDataList, {
-          context: { params: targetParameters.value, parameters: targetParameters.value },
+          context: {
+            params: targetParameters.value,
+            parameters: targetParameters.value,
+            runtimeContext: { listScopeEntry: compositionListScopeEntry(resolved.value) }
+          },
           entityCode: resolved.value.targetEntityCode,
           listKey: resolved.value.targetContentKey,
           compositionContext: resolved.value.compositionContext,

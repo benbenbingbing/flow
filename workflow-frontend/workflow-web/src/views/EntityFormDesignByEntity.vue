@@ -979,6 +979,7 @@
           v-if="isReferenceFieldNode"
           :field="componentConfigDraft"
           :settings="referenceListSettings"
+          :form-id="form.id"
         />
       </div>
       <el-alert v-if="componentConfigError" class="component-config-error" :title="componentConfigError" type="error" :closable="false" show-icon />

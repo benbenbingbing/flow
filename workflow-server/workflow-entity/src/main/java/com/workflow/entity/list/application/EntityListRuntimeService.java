@@ -42,6 +42,9 @@ import com.workflow.entity.definition.infrastructure.persistence.mapper.EntityFi
 import com.workflow.entity.list.infrastructure.persistence.mapper.EntityListFieldMapper;
 import com.workflow.entity.list.infrastructure.persistence.mapper.EntityListConfigMapper;
 import com.workflow.entity.permission.application.DataPermissionEngine;
+import com.workflow.entity.permission.application.EntityListEntryScopeAccess;
+import com.workflow.entity.permission.application.EntityListEntryScopeService;
+import com.workflow.entity.permission.application.EntityListScopeOverride;
 import com.workflow.entity.permission.application.EntityActionCapabilityService;
 import com.workflow.entity.permission.application.EntityListScopeAuditService;
 import lombok.RequiredArgsConstructor;
@@ -82,6 +85,11 @@ public class EntityListRuntimeService {
     private final List<EntityListContextResolverProvider> contextResolvers;
     private final List<EntityListDataProvider> dataProviders;
     private final List<EntityListSchemaProvider> schemaProviders;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private EntityListEntryScopeAccess entryScopeAccess;
+    @org.springframework.beans.factory.annotation.Autowired
+    private EntityListEntryScopeService entryScopeService;
 
     /** 加载普通列表或关联列表；来源仅用于定位，固定范围由服务端重新计算。 */
     @Transactional(readOnly = true)
@@ -335,8 +343,30 @@ public class EntityListRuntimeService {
             EntityListConfig config,
             Map<String, Object> trustedContextFilters,
             boolean serverPinnedEntry) {
-        String scene = normalized(safeRequest.getScene(), "PAGE");
         requireListAccess(config);
+        EntityListScopeOverride override = null;
+        if (compositionContext != null && entryScopeService != null) {
+            // 关联路径与目标列表在 requireList 中核验过，直接使用服务端坐标。
+            override = entryScopeService.resolveAuthorized(new EntityListEntryScopeService.Entry(
+                    EntityListEntryScopeService.Type.COMPOSITION, compositionContext.ownerId(),
+                    compositionContext.compositionKey()), entityCode, listKey);
+        } else if (entryScopeAccess != null) {
+            override = entryScopeAccess.resolve(entityCode, listKey, UserContext.getUserId());
+        }
+        if (override == null) {
+            return queryAuthorized(entityCode, listKey, safeRequest, compositionContext, config, trustedContextFilters,
+                    serverPinnedEntry, false);
+        }
+        try (var ignored = override.open()) {
+            return queryAuthorized(entityCode, listKey, safeRequest, compositionContext, config, trustedContextFilters,
+                    serverPinnedEntry, true);
+        }
+    }
+
+    private Object queryAuthorized(String entityCode, String listKey, EntityListQueryRequest safeRequest,
+            UiViewCompositionActionService.ResolvedListContext compositionContext, EntityListConfig config,
+            Map<String, Object> trustedContextFilters, boolean serverPinnedEntry, boolean entryOverride) {
+        String scene = normalized(safeRequest.getScene(), "PAGE");
         validateRequestedSort(config, safeRequest.getSortField(), safeRequest.getSortDirection());
         Map<String, Object> parameterConfig = readObject(config.getViewConfig(), "列表视图配置");
         Map<String, Object> parameters = com.workflow.entity.ui.application.PageParameterPolicy.resolve(
@@ -446,7 +476,7 @@ public class EntityListRuntimeService {
             return normalizedResult;
         }
         boolean customQuery = replacedByPublishedEvent || usesCustomRecordQuery(config);
-        if (customQuery && (compositionContext != null || !requiredFilters.isEmpty())) {
+        if (customQuery && (entryOverride || compositionContext != null || !requiredFilters.isEmpty())) {
             // 自定义接口只能返回候选 ID。再次通过固定条件、关联条件和 DataScope 查询验证，
             // 防止接口忽略 filters，或 AFTER 步骤替换结果后绕过访问范围。
             return secureCompositionCustomQueryPage(config, entityCode, listKey, filters, normalizedResult,

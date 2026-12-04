@@ -5,6 +5,7 @@ import RelatedContentVisibilitySettings from './RelatedContentVisibilitySettings
 import SettingsSection from '../SettingsSection.vue'
 import StepHeading from './RelatedContentStepHeading.vue'
 import FormContentDisplaySettings from '../form-designer/FormContentDisplaySettings.vue'
+import ListEntryScopeSettings from '../ListEntryScopeSettings.vue'
 import ConfigHelpLabel from '../ConfigHelpLabel.vue'
 // 仅编辑父级唯一草稿；切换目标需要父级加载目录和规范化关联，不在子组件自动保存。
 defineProps({
@@ -17,6 +18,7 @@ defineProps({
   targetCatalogLoading: Boolean,
   targetContentOptions: { type: Array, default: () => [] },
   positionOptions: { type: Array, default: () => [] },
+  ownerId: { type: [String, Number], required: true },
   ownerType: { type: String, required: true },
   availableAnchorOptions: { type: Array, default: () => [] },
   targetParameterSchema: { type: Object, default: () => ({}) },
@@ -65,9 +67,13 @@ const emit = defineEmits(['handleContentTypeChange', 'handleTargetContentChange'
           </template>
           <div class="target-content-control">
             <el-segmented v-if="!isRelationBound" v-model="editor.config.target.contentType" :options="contentTypeOptions" @change="emit('handleContentTypeChange', $event)" />
-            <el-select v-model="editor.config.target.contentId" class="target-content-select" filterable :loading="targetCatalogLoading" :placeholder="editor.config.target.contentType === 'FORM' ? '选择已发布表单' : '选择已发布列表'" @change="emit('handleTargetContentChange', $event)">
-              <el-option v-for="option in targetContentOptions" :key="option.id" :label="option.displayName" :value="option.id" :disabled="option.published === false" />
-            </el-select>
+            <ListEntryScopeSettings class="target-content-select" owner-type="COMPOSITION"
+              :owner-id="editor.config.target.contentType === 'LIST' ? ownerId : undefined" :entry-key="editor.compositionKey"
+              :entity-code="editor.config.target.entityCode" :list-key="editor.config.target.contentKey">
+              <el-select v-model="editor.config.target.contentId" filterable :loading="targetCatalogLoading" :placeholder="editor.config.target.contentType === 'FORM' ? '选择已发布表单' : '选择已发布列表'" @change="emit('handleTargetContentChange', $event)">
+                <el-option v-for="option in targetContentOptions" :key="option.id" :label="option.displayName" :value="option.id" :disabled="option.published === false" />
+              </el-select>
+            </ListEntryScopeSettings>
           </div>
         </el-form-item>
       </template>

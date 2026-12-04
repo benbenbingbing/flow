@@ -15,10 +15,13 @@
             :query="{ status: 'PUBLISHED' }" @selected="selectEntity" />
         </el-form-item>
         <el-form-item label="选择列表">
-          <el-select :model-value="listConfig.listKey" :loading="listLoading" :disabled="!listConfig.entityId"
-            placeholder="选择已发布列表" filterable @update:model-value="changeList">
-            <el-option v-for="list in lists" :key="list.listKey" :label="list.listName || list.listKey" :value="list.listKey" />
-          </el-select>
+          <ListEntryScopeSettings owner-type="FORM_FIELD" :owner-id="formId" :entry-key="String(field.id || '')"
+            :entity-code="listConfig.entityCode" :list-key="listConfig.listKey">
+            <el-select :model-value="listConfig.listKey" :loading="listLoading" :disabled="!listConfig.entityId"
+              placeholder="选择已发布列表" filterable @update:model-value="changeList">
+              <el-option v-for="list in lists" :key="list.listKey" :label="list.listName || list.listKey" :value="list.listKey" />
+            </el-select>
+          </ListEntryScopeSettings>
         </el-form-item>
         <el-form-item v-if="listConfig.listKey || listError" label="列表参数映射">
           <el-alert v-if="listError" :title="listError" type="warning" :closable="false" />
@@ -182,6 +185,7 @@ import { getDictList } from '@/api/system/dict'
 import { parseJsonConfig } from '@/utils/jsonConfig'
 import { normalizeRows } from '@/components/related-content/relatedContentOptions.js'
 import { loadPublishedListSettings } from '@/views/form-designer/useReferenceListSettings'
+import ListEntryScopeSettings from '@/components/ListEntryScopeSettings.vue'
 import ConfigHelpLabel from '@/components/ConfigHelpLabel.vue'
 import DictDefinitionPicker from '@/components/DictDefinitionPicker.vue'
 import EntityDefinitionPicker from '@/components/EntityDefinitionPicker.vue'

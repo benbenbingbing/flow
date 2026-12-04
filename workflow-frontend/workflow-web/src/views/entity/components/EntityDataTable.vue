@@ -708,6 +708,12 @@ async function openConfiguredList(button: any, row?: any) {
   openListState.title = button.openListTitle || button.label || '选择数据'
   openListState.context = {
     ...(props.runtimeContext || {}),
+    runtimeContext: props.listOwnerId ? {
+      listScopeEntry: {
+        entry: { ownerType: 'LIST_BUTTON', ownerId: props.listOwnerId, entryKey: button.key },
+        context: { recordId: row?.id }
+      }
+    } : {},
     sourceEntityCode: props.entityCode,
     sourceRecordId: row?.id || null,
     relationKey:

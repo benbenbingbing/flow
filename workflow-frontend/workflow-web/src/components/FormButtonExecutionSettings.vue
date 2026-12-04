@@ -22,9 +22,12 @@
         <el-select v-if="button.customMode === 'open-form'" v-model="button.execution.formId" filterable :loading="loading">
           <el-option v-for="item in options" :key="item.id" :value="String(item.id)" :label="item.formName || item.name" />
         </el-select>
-        <el-select v-else v-model="button.execution.listKey" filterable :loading="loading">
-          <el-option v-for="item in options" :key="item.id" :value="item.listKey || item.configKey" :label="item.configName || item.listName || item.name" />
-        </el-select>
+        <ListEntryScopeSettings v-else owner-type="FORM_BUTTON"
+          :owner-id="formId" :entry-key="String(button.key || '')" :entity-code="button.execution.entityCode" :list-key="button.execution.listKey">
+          <el-select v-model="button.execution.listKey" filterable :loading="loading">
+            <el-option v-for="item in options" :key="item.id" :value="item.listKey || item.configKey" :label="item.configName || item.listName || item.name" />
+          </el-select>
+        </ListEntryScopeSettings>
       </el-form-item>
     </template>
     <template v-if="button.customMode === 'open-form'">
@@ -56,12 +59,13 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import ListEntryScopeSettings from './ListEntryScopeSettings.vue'
 import EntityDefinitionPicker from './EntityDefinitionPicker.vue'
 import { FORM_CUSTOM_ACTION_MODES } from '@flow/workflow-core/form-actions'
 import { getFormsByEntity } from '@/api/entityForm'
 import { entityListConfigApi } from '@/api/entityListConfig'
 import { getCustomFormComponentOptions } from '@/extensions/core/registries/customComponentRegistry'
-const props = defineProps({ button: { type: Object, required: true }, fields: { type: Array, default: () => [] }, relatedContents: { type: Array, default: () => [] } })
+const props = defineProps({ formId: { type: [String, Number], default: '' }, button: { type: Object, required: true }, fields: { type: Array, default: () => [] }, relatedContents: { type: Array, default: () => [] } })
 const components = getCustomFormComponentOptions()
 const options = ref([]), loading = ref(false)
 const overlayContents = computed(() => props.relatedContents.filter(item => item.config?.enabled !== false && ['DIALOG','DRAWER','PAGE'].includes(item.config?.presentation?.position)))

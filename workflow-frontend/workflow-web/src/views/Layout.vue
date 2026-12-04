@@ -73,7 +73,7 @@
             <el-breadcrumb-item
               v-for="item in breadcrumb"
               :key="item.id"
-              :to="item.path ? { path: item.path } : undefined"
+              :to="item.path || undefined"
             >
               {{ item.menuName }}
             </el-breadcrumb-item>

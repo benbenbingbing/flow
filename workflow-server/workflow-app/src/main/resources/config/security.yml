@@ -7,7 +7,7 @@ cors:
   # 允许跨域调用的 HTTP 方法列表，覆盖查询、写入和预检请求。
   allowed-methods: ${CORS_ALLOWED_METHODS:GET,POST,PUT,PATCH,DELETE,OPTIONS}
   # 允许前端跨域发送的请求头，包含认证、幂等和业务追踪信息。
-  allowed-headers: ${CORS_ALLOWED_HEADERS:Authorization,Content-Type,Idempotency-Key,X-Flow-Embed-Protocol,X-Trace-Id,X-Business-Trace-Key}
+  allowed-headers: ${CORS_ALLOWED_HEADERS:Authorization,Content-Type,Idempotency-Key,X-Flow-Embed-Protocol,X-List-Scope-Entry,X-Trace-Id,X-Business-Trace-Key}
   # 是否允许跨域携带 Cookie 等凭据，需配合明确的允许来源。
   allow-credentials: ${CORS_ALLOW_CREDENTIALS:true}
   # 浏览器缓存预检结果的时长，减少重复 OPTIONS 请求。

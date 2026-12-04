@@ -370,6 +370,14 @@ const runtimeListKey = computed(() =>
 const runtimeScene = computed(() =>
   (props.scene || route.query.scene as string || 'PAGE').toUpperCase()
 )
+const scopeRuntimeContext = computed(() => {
+  const runtimeContext = { ...(props.context?.runtimeContext || {}) }
+  const menuId = route.query.listEntryMenu
+  if (!props.entityCode && typeof menuId === 'string' && menuId && !runtimeContext.listScopeEntry) {
+    runtimeContext.listScopeEntry = { entry: { ownerType: 'MENU', ownerId: menuId, entryKey: 'main' } }
+  }
+  return runtimeContext
+})
 const hasRelatedContentActionScope = computed(() =>
   Array.isArray(props.relatedContentActions)
 )
@@ -399,6 +407,8 @@ const compositionContext = computed(() => (
 const resolvedInputParameters = ref({})
 const relatedContentRuntimeContext = computed(() => ({
   ...props.context,
+  runtimeContext: scopeRuntimeContext.value,
+  listScopeEntry: scopeRuntimeContext.value.listScopeEntry,
   params: resolvedInputParameters.value,
   parameters: resolvedInputParameters.value,
   compositionContext:
@@ -624,7 +634,7 @@ const customListRuntime = computed(() => ({
 }))
 const listReleaseContext = computed(() => ({
   configHash: listConfig.value?.configHash || props.configHash || undefined,
-  runtimeContext: props.context?.runtimeContext || {},
+  runtimeContext: scopeRuntimeContext.value,
   compositionContext: compositionContext.value || undefined,
 }))
 function buttonOrder(button: any) {
@@ -921,7 +931,7 @@ const loadListConfig = async (options: { refreshConfig?: boolean } = {}) => {
       {
         // 初始化和用户显式刷新先读取当前配置；普通操作仍校验页面已加载的摘要。
         configHash: options.refreshConfig ? undefined : listConfig.value?.configHash || props.configHash,
-        runtimeContext: props.context?.runtimeContext || {},
+        runtimeContext: scopeRuntimeContext.value,
         compositionContext: props.compositionContext,
       }
     )
@@ -1004,7 +1014,7 @@ const loadDataList = async (options: { throwOnError?: boolean } = {}) => {
         pageSize: pageSize.value,
         scene: runtimeScene.value,
         configHash: listConfig.value?.configHash || props.configHash,
-        runtimeContext: props.context?.runtimeContext || {},
+        runtimeContext: scopeRuntimeContext.value,
         compositionContext: props.compositionContext,
         ...(sortState.value || {}),
         filters: params,
@@ -1183,7 +1193,7 @@ const handleEventAction = async ({
       configType: 'LIST',
       configId: String(listConfig.value.id),
       configHash: listConfig.value?.configHash || props.configHash,
-      runtimeContext: props.context?.runtimeContext || {},
+      runtimeContext: scopeRuntimeContext.value,
       compositionContext:
         compositionContext.value || undefined,
       entityCode: entityCode.value,
@@ -1347,8 +1357,10 @@ const confirmSelection = () => {
 watch(() => [
   entityCode.value,
   runtimeListKey.value,
-  props.configHash
-], () => {
+  props.configHash,
+  props.entityCode ? undefined : route.query.listEntryMenu
+], (_current, previous) => {
+  if (previous?.length) selectedRows.value = []
   if (entityCode.value && runtimeListKey.value) {
     loadEntityDefinition()
   } else {

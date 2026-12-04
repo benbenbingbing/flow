@@ -14,7 +14,7 @@
 <script setup>
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { Cell as VanCell, Loading as VanLoading, Empty as VanEmpty, Button as VanButton } from 'vant'
-import { buildRuntimeContext } from '@flow/workflow-core/form-runtime/context'
+import { buildRuntimeContext, compositionListScopeEntry } from '@flow/workflow-core/form-runtime/context'
 import { buildRelatedContentResolveInput } from '@flow/workflow-core/related-content-runtime'
 import { mapPageParameters } from '@flow/workflow-core/page-parameters'
 import MobileFormRenderer from './MobileFormRenderer.vue'
@@ -44,7 +44,7 @@ async function load() {
 }
 function loadList(pagination) {
   const resolved = result.value.resolved
-  return props.services.loadPublishedList({ entityCode: resolved.targetEntityCode, listKey: resolved.targetContentKey, compositionContext: resolved.compositionContext, scene: 'EMBEDDED', context: { parameters: parameters.value }, ...pagination })
+  return props.services.loadPublishedList({ entityCode: resolved.targetEntityCode, listKey: resolved.targetContentKey, listScopeEntry: compositionListScopeEntry(resolved), compositionContext: resolved.compositionContext, scene: 'EMBEDDED', context: { parameters: parameters.value }, ...pagination })
 }
 watch(() => [opened.value, identity.value], load)
 onBeforeUnmount(() => revision++)

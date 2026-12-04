@@ -35,3 +35,26 @@ export function childFormRuntimeContext(context = {}, field = {}) {
     recordId: parent.recordId || context.record?.id || context.recordId
   }
 }
+
+/** 列表选择器附带表单字段坐标，候选查询和回显使用相同入口。 */
+export function formFieldListScopeContext(context = {}, field = {}) {
+  const runtimeContext = buildRuntimeContext(context)
+  const formId = context.form?.id || context.form?.formId
+  if (!formId || !field.id) return runtimeContext
+  return {
+    ...runtimeContext,
+    listScopeEntry: {
+      entry: { ownerType: 'FORM_FIELD', ownerId: String(formId), entryKey: String(field.id) },
+      context: { configHash: context.form?.configHash, runtimeContext }
+    }
+  }
+}
+
+/** 使用已解析的关联入口坐标；运行时服务重新核对来源记录和关系。 */
+export function compositionListScopeEntry(resolved) {
+  if (resolved?.targetContentType !== 'LIST' || !resolved.ownerId || !resolved.compositionKey || !resolved.compositionContext) return undefined
+  return {
+    entry: { ownerType: 'COMPOSITION', ownerId: String(resolved.ownerId), entryKey: resolved.compositionKey },
+    context: { compositionContext: resolved.compositionContext }
+  }
+}

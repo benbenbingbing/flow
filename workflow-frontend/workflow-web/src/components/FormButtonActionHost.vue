@@ -5,7 +5,7 @@
     :source-data="state.context.formData" :source-parameters="state.context.parameters || {}" :mode="state.context.mode"
     :composition-context="state.context.compositionContext" :show-trigger="false" />
   <EntityListLauncher v-if="state.kind === 'list'" :key="sequence" ref="listRef" :entity-code="state.config.entityCode" :list-key="state.config.listKey"
-    :presentation="state.config.presentation || 'DIALOG'" :context="{sourceFormData: state.context.formData, sourceRecordId: state.context.recordId}" :title="state.label">
+    :presentation="state.config.presentation || 'DIALOG'" :context="state.listContext" :title="state.label">
     <template #default></template>
   </EntityListLauncher>
   <EntityDataFormDialog v-if="state.kind === 'form' && state.config.formMode !== 'view'" :key="sequence" ref="formRef"
@@ -29,6 +29,7 @@ import { defineAsyncComponent, markRaw, nextTick, ref, shallowRef } from 'vue'
 import { ElMessage } from 'element-plus'
 import { entityApi } from '@/api/entity'
 import { getFormRuntimeRelease } from '@/api/entityForm'
+import { buildRuntimeContext } from '@flow/workflow-core/form-runtime/context'
 import { normalizeRuntimeFormRelease } from '@flow/workflow-core/form-runtime/release'
 import { relatedContentIsVisible } from '@/shared/related-content-presentation'
 import { getListRowAction, getListToolbarAction } from '@/extensions/core/registries/listActionRegistry'
@@ -86,6 +87,24 @@ async function execute(action, owner, context) {
     next = { ...next, kind: 'related', composition }
   } else if (action.customMode === 'open-list') {
     next.kind = 'list'
+    next.listContext = {
+      sourceFormData: context.formData,
+      sourceRecordId: context.recordId,
+      runtimeContext: {
+        listScopeEntry: {
+          entry: { ownerType: 'FORM_BUTTON', ownerId: String(owner.id), entryKey: action.key },
+          context: {
+            configHash: owner.configHash,
+            runtimeContext: buildRuntimeContext(context, owner),
+            entityCode: context.entityCode,
+            listKey: context.listKey,
+            mode: context.mode,
+            recordId: context.recordId,
+            taskId: context.taskId
+          }
+        }
+      }
+    }
   } else if (action.customMode === 'open-form') {
     const mode = config.formMode || 'create'
     if (mode !== 'create') {

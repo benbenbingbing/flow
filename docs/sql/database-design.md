@@ -16,6 +16,8 @@
 
 “兼容使用中”表示字段仍保留读写或迁移路径；历史保留表的来源和使用情况在相应章节说明。
 
+2026-12-03 补录 V151。七份空库初始化脚本新增入口数据权限配置表，最终包含 203 张平台及 Flowable 表、2,823 个字段。新表字段和权限优先级见第 3.6 节。
+
 ## 目录
 
 - [1. 实体配置](#1-实体配置)
@@ -46,6 +48,7 @@
   - [3.3 entity_list_scope_delegation 列表数据范围委派表](#33-entity_list_scope_delegation-列表数据范围委派表)
   - [3.4 entity_list_scope_release 列表数据范围发布表](#34-entity_list_scope_release-列表数据范围发布表)
   - [3.5 entity_list_scope_audit_log 列表数据范围审计表](#35-entity_list_scope_audit_log-列表数据范围审计表)
+  - [3.6 entity_list_entry_scope 实体列表入口数据权限配置表](#36-entity_list_entry_scope-实体列表入口数据权限配置表)
 - [4. 实体数据版本与写入](#4-实体数据版本与写入)
   - [4.1 entity_version_config 实体数据版本策略表](#41-entity_version_config-实体数据版本策略表)
   - [4.2 entity_version_config_release 实体版本策略发布兼容表](#42-entity_version_config_release-实体版本策略发布兼容表)
@@ -1673,6 +1676,24 @@ active_composition_key varchar(100) GENERATED ALWAYS AS ( CASE WHEN deleted = 0 
 结构依据：[V001__business_schema.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V001__business_schema.sql)。
 
 实现定位：[EntityListScopeAuditLogMapper.java](../../workflow-server/workflow-entity/src/main/java/com/workflow/entity/permission/infrastructure/persistence/mapper/EntityListScopeAuditLogMapper.java)、[EntityListScopeAuditLog.java](../../workflow-server/workflow-entity/src/main/java/com/workflow/entity/permission/infrastructure/persistence/record/EntityListScopeAuditLog.java)、[EntityListScopeAuditService.java](../../workflow-server/workflow-entity/src/main/java/com/workflow/entity/permission/application/EntityListScopeAuditService.java)。
+
+### 3.6 entity_list_entry_scope 实体列表入口数据权限配置表
+
+同一实体列表可被多个入口引用。入口有选择时按选中的已发布规则及其适用对象计算实际范围。没有入口配置时使用该列表绑定的规则和默认策略。
+
+| 字段名 | 类型 | 允许空 | 用途 |
+| --- | --- | --- | --- |
+| `id` | `varchar(64)` | 否 | 主键。对入口类型、所有者、入口键及目标列表坐标计算 SHA-256，用于按入口和目标寻址。 |
+| `owner_type` | `varchar(24)` | 否 | 所有者类型，决定运行时如何核验菜单、表单字段、按钮、关联内容、Excel 或嵌入视图的来源。 |
+| `owner_id` | `varchar(64)` | 否 | 所属配置的稳定 ID，与入口键共同定位具体引用。 |
+| `entry_key` | `varchar(100)` | 否 | 节点、按钮、关联内容键，或单一入口的固定键。 |
+| `entity_code` | `varchar(100)` | 否 | 目标实体编码，用于定位已发布的数据权限规则。 |
+| `list_key` | `varchar(100)` | 否 | 目标列表编码。切换目标后按新坐标读取覆盖配置。 |
+| `policy_keys` | `varchar(2000)` | 否 | JSON 数组，存储规则稳定编码，运行时从实体的有效发布快照解析。 |
+
+七列无默认值。主键为 `id`，无额外索引和物理外键。`entity_code` 与 `list_key` 对应实体列表配置，`policy_keys` 对应本实体的 `entity_list_scope_policy.policy_key`。入口改动记入 `entity_list_scope_audit_log`。恢复默认时删除入口与目标组合的覆盖记录。被引用规则不可用或适用对象未命中允许规则时，入口返回空数据范围。
+
+结构依据。[V151__entity_list_entry_scope.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V151__entity_list_entry_scope.sql)
 
 ## 4. 实体数据版本与写入
 

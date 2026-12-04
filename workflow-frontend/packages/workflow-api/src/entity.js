@@ -1,3 +1,5 @@
+import { listScopeEntryOptions } from './listScopeEntry.js'
+
 /** 普通数据 API 用同一业务来源对象定位权限；浏览器不再指定发布版本。 */
 function runtimeConfigContext(source = {}) {
   const runtimeContext = { ...(source.runtimeContext || {}) }
@@ -189,6 +191,7 @@ const entityDataApi = {
     if (listKey) params.listKey = listKey
     if (formId) params.formId = formId
     return request.post(`/entity-data/entity/${entityCode}/detail/${id}/load`, {}, {
+      ...listScopeEntryOptions(releaseContext),
       params
     })
   },
@@ -216,6 +219,7 @@ const entityDataApi = {
     return request.post(`/entity-data/entity/${entityCode}/detail/${id}/update`,
       { ...data, startProcess },
       {
+        ...listScopeEntryOptions(releaseContext),
         params: {
           ...(listKey ? { listKey } : {}),
           ...runtimeConfigContext(releaseContext)
@@ -232,6 +236,7 @@ const entityDataApi = {
       `/entity-data/entity/${entityCode}/detail/${id}/delete`,
       {},
       {
+        ...listScopeEntryOptions(releaseContext),
         params: {
           ...(listKey ? { listKey } : {}),
           ...runtimeConfigContext(releaseContext)
@@ -245,7 +250,7 @@ const entityDataApi = {
       ids,
       listKey,
       ...releaseContext
-    })
+    }, listScopeEntryOptions(releaseContext))
   },
 
   /**
@@ -253,6 +258,7 @@ const entityDataApi = {
    */
   exportData(entityCode, data) {
     return request.post(`/entity-data/entity/${entityCode}/export`, data, {
+      ...listScopeEntryOptions(data),
       responseType: 'blob'
     })
   }

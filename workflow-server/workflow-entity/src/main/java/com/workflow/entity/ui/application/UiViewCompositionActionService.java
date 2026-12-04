@@ -32,6 +32,8 @@ import com.workflow.entity.definition.infrastructure.persistence.mapper.EntityDe
 import com.workflow.entity.definition.infrastructure.persistence.record.EntityDefinition;
 import com.workflow.entity.definition.infrastructure.persistence.record.EntityField;
 import com.workflow.entity.permission.application.EntityActionCapabilityService;
+import com.workflow.entity.permission.application.EntityListEntryScopeService;
+import com.workflow.entity.permission.application.EntityListScopeOverride;
 import com.workflow.entity.permission.application.EntityPermissionAction;
 import com.workflow.entity.ui.api.request.UiViewCompositionActionCapabilitiesRequest;
 import com.workflow.entity.ui.api.request.UiViewCompositionActionRequest;
@@ -93,6 +95,8 @@ public class UiViewCompositionActionService {
     private final UiViewCompositionActionReceiptService actionReceiptService;
     private final UiInterfaceExtensionService dataSourceService;
     private final ObjectMapper objectMapper;
+    @org.springframework.beans.factory.annotation.Autowired
+    private EntityListEntryScopeService entryScopeService;
 
     /**
      * 计算当前业务上下文下的权威动作能力。
@@ -219,11 +223,22 @@ public class UiViewCompositionActionService {
         Map<String, UiViewCompositionActionCapabilityDTO> capabilities =
                 capabilities(context);
         requireAvailable(capabilities, action.action());
-        return executeInterfaceAction(
-                action,
-                context,
-                requireActionService(context, action.action()),
-                capabilities);
+        try (var ignored = openTargetListScope(context.resolved())) {
+            return executeInterfaceAction(
+                    action,
+                    context,
+                    requireActionService(context, action.action()),
+                    capabilities);
+        }
+    }
+
+    /** 权威关联坐标覆盖列表默认范围；目标记录仍需满足本次关系和操作权限。 */
+    private EntityListScopeOverride.Scope openTargetListScope(UiViewCompositionResolveResponse target) {
+        if (entryScopeService == null || !LIST.equals(target.getTargetContentType())) return () -> { };
+        var scope = entryScopeService.resolveAuthorized(new EntityListEntryScopeService.Entry(
+                EntityListEntryScopeService.Type.COMPOSITION, target.getOwnerId(), target.getCompositionKey()),
+                target.getTargetEntityCode(), target.getTargetContentKey());
+        return scope == null ? () -> { } : scope.open();
     }
 
     /**
