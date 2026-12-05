@@ -6,66 +6,6 @@ import java.time.LocalDateTime;
 final class ManagementPersistenceRows {
 
     /**
-     * 初始化管理持久化行，保存构造参数供后续方法使用。
-     */
-    private ManagementPersistenceRows() {
-    }
-
-    /**
-     * 封装应用选项行的不可变数据；各分量供后续校验、传递或结果展示使用。
-     *
-     * @param id 对象标识，供后续引用、更新或关联
-     * @param name 展示名称，供界面或日志识别
-     * @param clientId 客户端ID，后续用于处理应用选项行时定位或关联目标
-     * @param status 状态标识，决定后续应用选项行采用的处理分支
-     * @param expiresAt 过期时间，后续用于判断有效期或展示该事件的发生时间
-     * @param embedLaunchReady 嵌入式启动记录就绪，保存在对象中供后续校验、查询或展示
-     */
-    record ApplicationOptionRow(
-            String id, String name, String clientId, String status,
-            LocalDateTime expiresAt, boolean embedLaunchReady) {
-    }
-
-    /**
-     * 封装身份提供者选项行的不可变数据；各分量供后续校验、传递或结果展示使用。
-     *
-     * @param id 对象标识，供后续引用、更新或关联
-     * @param name 展示名称，供界面或日志识别
-     * @param type 类型标识，决定后续身份提供者选项行采用的处理分支
-     * @param status 状态标识，决定后续身份提供者选项行采用的处理分支
-     */
-    record IdentityProviderOptionRow(String id, String name, String type, String status) {
-    }
-
-    /**
-     * 封装视图行的不可变数据；各分量供后续校验、传递或结果展示使用。
-     *
-     * @param id 对象标识，供后续引用、更新或关联
-     * @param viewKey 视图键，后续用于授权校验、关联或幂等去重
-     * @param name 展示名称，供界面或日志识别
-     * @param description 描述，保存在对象中供后续校验、查询或展示
-     * @param surfaceType 界面类型标识，决定后续视图行采用的处理分支
-     * @param status 状态标识，决定后续视图行采用的处理分支
-     * @param draftConfigJson 草稿配置JSON，保存在对象中供后续校验、查询或展示
-     * @param draftRevision 草稿修订版本，保存在对象中供后续校验、查询或展示
-     * @param publishedReleaseId 已发布发布版本ID，后续用于处理视图行时定位或关联目标
-     * @param publishedRevision 已发布修订版本，保存在对象中供后续校验、查询或展示
-     * @param lockVersion 锁定版本，保存在对象中供后续校验、查询或展示
-     * @param securityVersion 安全版本，保存在对象中供后续校验、查询或展示
-     * @param createBy 创建，保存在对象中供后续校验、查询或展示
-     * @param createTime 创建时间，后续用于判断有效期或展示该事件的发生时间
-     * @param updateBy 更新，保存在对象中供后续校验、查询或展示
-     * @param updateTime 更新时间，后续用于判断有效期或展示该事件的发生时间
-     */
-    record ViewRow(
-            String id, String viewKey, String name, String description,
-            String surfaceType, String status, String draftConfigJson,
-            long draftRevision, String publishedReleaseId, Long publishedRevision,
-            long lockVersion, long securityVersion, String createBy,
-            LocalDateTime createTime, String updateBy, LocalDateTime updateTime) {
-    }
-
-    /**
      * 封装发布版本行的不可变数据；各分量供后续校验、传递或结果展示使用。
      *
      * @param id 对象标识，供后续引用、更新或关联
@@ -88,7 +28,6 @@ final class ManagementPersistenceRows {
      * @param uiConfigJson 界面配置JSON，保存在对象中供后续校验、查询或展示
      * @param configJson 配置JSON，保存在对象中供后续校验、查询或展示
      * @param configHash 配置哈希，保存在对象中供后续校验、查询或展示
-     * @param releaseNote 发布版本{@code note}，保存在对象中供后续校验、查询或展示
      * @param publishedBy 已发布，保存在对象中供后续校验、查询或展示
      * @param publishedAt 已发布时间，后续用于判断有效期或展示该事件的发生时间
      */
@@ -100,118 +39,8 @@ final class ManagementPersistenceRows {
             String entryModesJson, String capabilitiesJson, String fieldPolicyJson,
             String actionPolicyJson, String contextSchemaJson,
             String contextBindingsJson, String uiConfigJson, String configJson,
-            String configHash, String releaseNote, String publishedBy,
+            String configHash, String publishedBy,
             LocalDateTime publishedAt) {
-    }
-
-    /**
-     * 封装授权行的不可变数据；各分量供后续校验、传递或结果展示使用。
-     *
-     * @param id 对象标识，供后续引用、更新或关联
-     * @param applicationId 应用ID，后续用于处理授权行时定位或关联目标
-     * @param viewId 视图ID，后续用于处理授权行时定位或关联目标
-     * @param identityProviderId 身份提供者ID，后续用于处理授权行时定位或关联目标
-     * @param status 状态标识，决定后续授权行采用的处理分支
-     * @param trustedSubjectAssertion 可信主体断言，保存在对象中供后续校验、查询或展示
-     * @param revisionMode 修订版本模式标识，决定后续授权行采用的处理分支
-     * @param pinnedRevision 固定修订版本，保存在对象中供后续校验、查询或展示
-     * @param capabilityCeilingJson 能力{@code ceiling}JSON，保存在对象中供后续校验、查询或展示
-     * @param maxActiveSessionsPerUser 最大活动会话每用户，保存在对象中供后续校验、查询或展示
-     * @param maxSessionSeconds 最大会话秒数，保存在对象中供后续校验、查询或展示
-     * @param launchLimitPerMinute 启动记录上限每分钟，保存在对象中供后续校验、查询或展示
-     * @param runtimeLimitPerMinute 运行时上限每分钟，保存在对象中供后续校验、查询或展示
-     * @param maxConcurrency 最大{@code concurrency}，保存在对象中供后续校验、查询或展示
-     * @param expiresAt 过期时间，后续用于判断有效期或展示该事件的发生时间
-     * @param lockVersion 锁定版本，保存在对象中供后续校验、查询或展示
-     * @param securityVersion 安全版本，保存在对象中供后续校验、查询或展示
-     * @param createBy 创建，保存在对象中供后续校验、查询或展示
-     * @param createTime 创建时间，后续用于判断有效期或展示该事件的发生时间
-     * @param updateBy 更新，保存在对象中供后续校验、查询或展示
-     * @param updateTime 更新时间，后续用于判断有效期或展示该事件的发生时间
-     * @param revokedBy 已撤销，保存在对象中供后续校验、查询或展示
-     * @param revokedAt 已撤销时间，后续用于判断有效期或展示该事件的发生时间
-     */
-    record GrantRow(
-            String id, String applicationId, String viewId,
-            String identityProviderId, String status,
-            boolean trustedSubjectAssertion, String revisionMode,
-            Long pinnedRevision, String capabilityCeilingJson,
-            int maxActiveSessionsPerUser, int maxSessionSeconds,
-            int launchLimitPerMinute, int runtimeLimitPerMinute,
-            int maxConcurrency, LocalDateTime expiresAt,
-            long lockVersion, long securityVersion,
-            String createBy, LocalDateTime createTime,
-            String updateBy, LocalDateTime updateTime,
-            String revokedBy, LocalDateTime revokedAt) {
-    }
-
-    /**
-     * 封装提供者行的不可变数据；各分量供后续校验、传递或结果展示使用。
-     *
-     * @param id 对象标识，供后续引用、更新或关联
-     * @param name 展示名称，供界面或日志识别
-     * @param type 类型标识，决定后续提供者行采用的处理分支
-     * @param status 状态标识，决定后续提供者行采用的处理分支
-     * @param issuer 签发方，保存在对象中供后续校验、查询或展示
-     * @param subjectNamespace 主体命名空间，保存在对象中供后续校验、查询或展示
-     * @param audiencesJson {@code audiences}JSON，保存在对象中供后续校验、查询或展示
-     * @param algorithmsJson {@code algorithms}JSON，保存在对象中供后续校验、查询或展示
-     * @param jwksMode JWKS模式标识，决定后续提供者行采用的处理分支
-     * @param jwksJson JWKSJSON，保存在对象中供后续校验、查询或展示
-     * @param jwksUrl JWKSURL，保存在对象中供后续校验、查询或展示
-     * @param clockSkewSeconds 时钟{@code skew}秒数，保存在对象中供后续校验、查询或展示
-     * @param maxAssertionLifetimeSeconds 最大断言{@code lifetime}秒数，保存在对象中供后续校验、查询或展示
-     * @param keyVersion 键版本，保存在对象中供后续校验、查询或展示
-     * @param lockVersion 锁定版本，保存在对象中供后续校验、查询或展示
-     * @param securityVersion 安全版本，保存在对象中供后续校验、查询或展示
-     * @param createBy 创建，保存在对象中供后续校验、查询或展示
-     * @param createTime 创建时间，后续用于判断有效期或展示该事件的发生时间
-     * @param updateBy 更新，保存在对象中供后续校验、查询或展示
-     * @param updateTime 更新时间，后续用于判断有效期或展示该事件的发生时间
-     * @param revokedBy 已撤销，保存在对象中供后续校验、查询或展示
-     * @param revokedAt 已撤销时间，后续用于判断有效期或展示该事件的发生时间
-     */
-    record ProviderRow(
-            String id, String name, String type, String status, String issuer,
-            String subjectNamespace, String audiencesJson, String algorithmsJson,
-            String jwksMode, String jwksJson, String jwksUrl,
-            int clockSkewSeconds, int maxAssertionLifetimeSeconds,
-            long keyVersion, long lockVersion, long securityVersion,
-            String createBy, LocalDateTime createTime,
-            String updateBy, LocalDateTime updateTime,
-            String revokedBy, LocalDateTime revokedAt) {
-    }
-
-    /**
-     * 封装绑定行的不可变数据；各分量供后续校验、传递或结果展示使用。
-     *
-     * @param id 对象标识，供后续引用、更新或关联
-     * @param applicationId 应用ID，后续用于处理绑定行时定位或关联目标
-     * @param identityProviderId 身份提供者ID，后续用于处理绑定行时定位或关联目标
-     * @param subjectDigest 主体摘要，保存在对象中供后续校验、查询或展示
-     * @param subjectDigestKeyVersion 主体摘要键版本，保存在对象中供后续校验、查询或展示
-     * @param subjectHint 主体{@code hint}，保存在对象中供后续校验、查询或展示
-     * @param flowUserId 流程用户ID，后续用于处理绑定行时定位或关联目标
-     * @param flowUserReady 流程用户就绪，保存在对象中供后续校验、查询或展示
-     * @param status 状态标识，决定后续绑定行采用的处理分支
-     * @param bindingVersion 绑定版本，保存在对象中供后续校验、查询或展示
-     * @param effectiveAt 有效时间，后续用于判断有效期或展示该事件的发生时间
-     * @param expiresAt 过期时间，后续用于判断有效期或展示该事件的发生时间
-     * @param createBy 创建，保存在对象中供后续校验、查询或展示
-     * @param createTime 创建时间，后续用于判断有效期或展示该事件的发生时间
-     * @param updateBy 更新，保存在对象中供后续校验、查询或展示
-     * @param updateTime 更新时间，后续用于判断有效期或展示该事件的发生时间
-     * @param revokedBy 已撤销，保存在对象中供后续校验、查询或展示
-     * @param revokedAt 已撤销时间，后续用于判断有效期或展示该事件的发生时间
-     */
-    record BindingRow(
-            String id, String applicationId, String identityProviderId,
-            String subjectDigest, String subjectDigestKeyVersion,
-            String subjectHint, String flowUserId, boolean flowUserReady, String status,
-            long bindingVersion, LocalDateTime effectiveAt, LocalDateTime expiresAt,
-            String createBy, LocalDateTime createTime,
-            String updateBy, LocalDateTime updateTime,
-            String revokedBy, LocalDateTime revokedAt) {
     }
 
     /**

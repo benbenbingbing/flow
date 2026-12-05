@@ -98,6 +98,7 @@ class EntityFormCandidateApprovalActionTest {
                 formMapper, mock(EntityFormNodeMapper.class), definitionMapper,
                 dataService, capabilityService, new EntityFormActionConfigPolicy(),
                 releaseService, mock(ProcessDefinitionConfigPort.class), processReadAccess,
+                mock(EntityListActionConfigService.class),
                 new JsonDocumentCodec(objectMapper), objectMapper);
         definition = new EntityDefinition();
         definition.setId("entity-1");

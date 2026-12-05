@@ -103,14 +103,14 @@
           >
             <EntityProcessRoundHistory v-loading="progressLoading" view="diagram" :bpmn-xml="bpmnXml" :progress-data="progressData"
               :process-instance-id="currentTask?.processInstanceId || ''" :process-history="processHistory"
-              :archive-rounds="archiveRounds" />
+              :archive-rounds="archiveRounds" :archive-form-context="archiveFormContext" />
           </el-tab-pane>
 
           <!-- 原生实例和迁入档案共用查看页签，没有流程历史的普通记录不显示。 -->
           <el-tab-pane v-if="hasProcessHistory" label="审批历史" name="history" lazy>
             <EntityProcessRoundHistory v-loading="progressLoading" view="history" :bpmn-xml="bpmnXml" :progress-data="progressData"
               :process-instance-id="currentTask?.processInstanceId || ''" :process-history="processHistory"
-              :archive-rounds="archiveRounds" />
+              :archive-rounds="archiveRounds" :archive-form-context="archiveFormContext" />
           </el-tab-pane>
 
           <el-tab-pane
@@ -293,7 +293,7 @@ function resetArchiveRounds() {
 async function loadArchiveRounds(entityCode: string, recordId: string, session: number) {
   if (!entityCode || !recordId || session !== archiveSession) return
   try {
-    const rounds = await historyImportApi.archives(entityCode, recordId)
+    const rounds = await historyImportApi.archives(entityCode, recordId, archiveFormContext.value)
     if (session === archiveSession) archiveRounds.value = rounds
   } catch {
     if (session === archiveSession) archiveLoadError.value = '流程历史加载失败，请重新打开查看'
@@ -309,6 +309,19 @@ const formReleaseContext = computed(() => ({
   compositionContext:
     launchRuntimeContext.value?.compositionContext || undefined
 }))
+// 迁入档案复用当前详情的表单入口，服务端按同一个用户和记录重新校验。
+const archiveFormContext = computed(() => {
+  const form = overrideForm.value || formConfig.value
+  return {
+    entityCode: effectiveEntityCode.value,
+    recordId: entityData.value?.id,
+    formId: form?.id || form?.formId,
+    listKey: launchRuntimeContext.value.sourceListKey,
+    listConfigHash: launchRuntimeContext.value.sourceListConfigHash,
+    listScopeEntry: listReleaseContext.value.listScopeEntry,
+    runtimeContext: buildRuntimeContext(launchRuntimeContext.value, form || {})
+  }
+})
 const basicInfoRef = ref<any>()
 const nodeTabRefs = ref<Record<string, any>>({})
 const approvalDecisionRef = ref<any>()
@@ -820,7 +833,11 @@ const openView = async (row: any, options: OpenViewOptions = {}) => {
   resetNextApproverPreview()
   overrideForm.value = null
   formActions.value = []
-  launchRuntimeContext.value = { ...(options.context || {}) }
+  launchRuntimeContext.value = {
+    ...(options.context || {}),
+    sourceListKey: props.listKey || undefined,
+    sourceListConfigHash: props.listConfigHash || undefined
+  }
   isViewMode.value = true
   currentTask.value = {
     processInstanceId: row.processInstanceId, name: row.name || row.currentTaskName || '数据详情',

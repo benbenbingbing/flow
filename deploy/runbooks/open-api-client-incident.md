@@ -2,7 +2,7 @@
 
 ## 适用范围
 
-本文处理 Client Credentials 签发和 `/api/open/v1/embed-launches` 调用异常。先记录时间窗口、应用 ID、
+本文处理 Client Credentials 签发和 `/api/open/v1/embed-account-launches` 调用异常。先记录时间窗口、应用 ID、
 HTTP 状态、`errorCode` 和 `traceId`。不得收集 Client Secret、Access Token、完整
 Authorization Header 或未经脱敏的业务变量。
 
@@ -23,10 +23,10 @@ Authorization Header 或未经脱敏的业务变量。
 CIDR。Ingress 后的来源地址异常时核对可信代理配置，
 不能盲目信任客户端提供的转发头。
 
-## 429、5xx 与延迟升高
+## 5xx 与延迟升高
 
-1. 429 按 `Retry-After` 加随机抖动退避，限制总尝试次数和整体时长。
-2. 查看应用级请求量、令牌端点限流、HTTP 延迟和数据库连接池等待。
+1. 对可重试的 5xx 加随机抖动退避，限制总尝试次数和整体时长。
+2. 查看应用级请求量、HTTP 延迟和数据库连接池等待。
 3. 5xx 先用 `traceId` 定位服务端日志，再根据 Embed launch 契约判断是否可重试。
-4. 单一应用造成资源压力时，先降低该应用配额或暂停应用，不影响其他接入方。
+4. 单一应用造成资源压力时，评估暂停该应用，不影响其他接入方。
 5. 恢复后执行 Embed launch 冒烟验证，并观察错误率和 p95 至少 15 分钟。

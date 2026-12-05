@@ -2,10 +2,7 @@
   <div class="integration-page">
     <div class="page-toolbar">
       <div>
-        <h2>开放集成</h2>
-        <div class="page-meta">
-          {{ applications.length }} 个接入应用
-        </div>
+        <h2>接入系统列表</h2>
       </div>
       <div class="toolbar-actions">
         <el-button :loading="loading" @click="loadApplications">
@@ -14,7 +11,7 @@
         </el-button>
         <el-button v-if="canManage" type="primary" @click="openCreate">
           <el-icon><Plus /></el-icon>
-          新建应用
+          新建系统
         </el-button>
       </div>
     </div>
@@ -28,67 +25,44 @@
       @retry="loadApplications"
     />
 
-    <div v-else class="workspace">
-      <section class="application-list" aria-label="接入应用列表">
-        <el-input
-          v-model="keyword"
-          clearable
-          placeholder="搜索名称、Application ID 或 Client ID"
-          class="application-search"
-        >
-          <template #prefix>
-            <el-icon><Search /></el-icon>
+    <template v-else>
+      <el-input v-model="keyword" clearable class="system-search"
+                placeholder="搜索系统名称、Application ID 或 Client ID">
+        <template #prefix><el-icon><Search /></el-icon></template>
+      </el-input>
+      <el-table v-loading="loading" :data="filteredApplications" row-key="id" border empty-text="暂无接入系统">
+        <el-table-column prop="applicationName" label="系统名称" min-width="180" />
+        <el-table-column label="状态" width="100">
+          <template #default="{ row }">
+            <el-tag :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
           </template>
-        </el-input>
-        <div v-loading="loading" class="application-scroll">
-          <button
-            v-for="application in filteredApplications"
-            :key="application.id"
-            type="button"
-            class="application-item"
-            :class="{ active: application.id === selectedId }"
-            :aria-pressed="application.id === selectedId"
-            @click="selectedId = application.id"
-          >
-            <span class="application-heading">
-              <span>{{ application.applicationName }}</span>
-              <el-tag
-                size="small"
-                :type="statusType(application.status)"
-                effect="plain"
-              >
-                {{ statusLabel(application.status) }}
-              </el-tag>
-            </span>
-            <span class="application-client">{{ application.clientId }}</span>
-            <span class="application-time">
-              最近使用 {{ formatTime(application.activeCredentialLastUsedAt) }}
-            </span>
-          </button>
-          <el-empty
-            v-if="!loading && filteredApplications.length === 0"
-            description="暂无接入应用"
-            :image-size="72"
-          />
-        </div>
-      </section>
+        </el-table-column>
+        <el-table-column prop="clientId" label="Client ID" min-width="180" show-overflow-tooltip />
+        <el-table-column label="最近使用" min-width="165">
+          <template #default="{ row }">{{ formatTime(row.activeCredentialLastUsedAt) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="176">
+          <template #default="{ row }">
+            <div class="integration-row-actions">
+              <el-button link type="primary" @click="openDetails(row)">查看</el-button>
+              <el-button v-if="canManageEmbed && row.status !== 'REVOKED'" link type="primary" @click="openResources(row)">嵌入资源</el-button>
+              <IntegrationApplicationActions :application="row"
+                @refresh="loadApplications" @secret-issued="showSecret" />
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+    </template>
 
-      <section class="application-detail" aria-label="接入应用详情">
-        <IntegrationApplicationPanel
-          v-if="selectedApplication"
-          :application="selectedApplication"
-          :permissions="userStore.permissions"
-          :super-admin="userStore.isSuperAdmin"
-          @refresh="loadApplications(true)"
-          @secret-issued="showSecret"
-        />
-        <el-empty
-          v-else
-          description="请选择一个接入应用"
-          :image-size="96"
-        />
-      </section>
-    </div>
+    <el-drawer v-model="detailsVisible" title="接入系统详情" size="min(640px, 96vw)" destroy-on-close>
+      <IntegrationApplicationPanel v-if="selectedApplication" :application="selectedApplication" />
+    </el-drawer>
+
+    <el-drawer v-model="resourcesVisible" :title="`${selectedApplication?.applicationName || ''} · 嵌入资源`"
+               size="min(680px, 96vw)" destroy-on-close>
+      <IntegrationEmbedResources v-if="selectedApplication" :key="selectedApplication.id"
+                                 :application-id="selectedApplication.id" />
+    </el-drawer>
 
     <el-dialog
       v-model="createVisible"
@@ -122,22 +96,8 @@
           />
         </el-form-item>
         <div class="form-grid">
-          <el-form-item label="每分钟请求上限">
-            <el-input-number
-              v-model="createForm.rateLimitPerMinute"
-              :min="1"
-              :max="10000"
-              controls-position="right"
-            />
-          </el-form-item>
-          <el-form-item label="并发上限">
-            <el-input-number
-              v-model="createForm.maxConcurrency"
-              :min="1"
-              :max="1000"
-              controls-position="right"
-            />
-          </el-form-item>
+
+
         </div>
         <el-form-item label="来源 CIDR">
           <el-input
@@ -173,6 +133,8 @@ import PageState from '@/components/PageState.vue'
 import { useUserStore } from '@/stores/user'
 import { integrationApplicationApi } from '@/api/system/openIntegration'
 import IntegrationApplicationPanel from './open-integration/IntegrationApplicationPanel.vue'
+import IntegrationApplicationActions from './open-integration/IntegrationApplicationActions.vue'
+import IntegrationEmbedResources from './open-integration/IntegrationEmbedResources.vue'
 import OneTimeSecretDialog from './open-integration/OneTimeSecretDialog.vue'
 
 const userStore = useUserStore()
@@ -183,6 +145,8 @@ const loading = ref(false)
 const saving = ref(false)
 const loadError = ref('')
 const createVisible = ref(false)
+const detailsVisible = ref(false)
+const resourcesVisible = ref(false)
 const createFormRef = ref()
 const secretVisible = ref(false)
 const secretTitle = ref('')
@@ -193,6 +157,7 @@ const createRules = {
 }
 
 const canManage = computed(() => hasPermission('system:integration:manage'))
+const canManageEmbed = computed(() => hasPermission('system:embed:manage'))
 const selectedApplication = computed(() =>
   applications.value.find(item => item.id === selectedId.value)
 )
@@ -217,21 +182,16 @@ function defaultCreateForm() {
     applicationName: '',
     description: '',
     ownerOrganizationId: '',
-    rateLimitPerMinute: 60,
-    maxConcurrency: 10,
     allowedSourceCidrs: ''
   }
 }
 
-async function loadApplications(preserveSelection = false) {
+async function loadApplications() {
   loading.value = true
   loadError.value = ''
   try {
     const applicationRows = await integrationApplicationApi.list()
     applications.value = applicationRows || []
-    if (!preserveSelection || !applications.value.some(item => item.id === selectedId.value)) {
-      selectedId.value = applications.value[0]?.id || ''
-    }
   } catch (error) {
     loadError.value = error.message || '请求失败'
   } finally {
@@ -242,6 +202,16 @@ async function loadApplications(preserveSelection = false) {
 function openCreate() {
   Object.assign(createForm, defaultCreateForm())
   createVisible.value = true
+}
+
+function openDetails(application) {
+  selectedId.value = application.id
+  detailsVisible.value = true
+}
+
+function openResources(application) {
+  selectedId.value = application.id
+  resourcesVisible.value = true
 }
 
 async function createApplication() {
@@ -259,7 +229,6 @@ async function createApplication() {
     })
     createVisible.value = false
     await loadApplications()
-    selectedId.value = issued.application.id
     showSecret({
       title: '应用凭据',
       fields: [
@@ -304,7 +273,6 @@ function formatTime(value) {
 }
 
 .page-toolbar,
-.application-heading,
 .toolbar-actions {
   display: flex;
   align-items: center;
@@ -322,106 +290,25 @@ function formatTime(value) {
   letter-spacing: 0;
 }
 
-.page-meta,
-.application-client,
-.application-time {
-  color: #737985;
-  font-size: 12px;
+.toolbar-actions { gap: 8px; }
+
+.integration-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
 }
 
-.toolbar-actions {
-  gap: 8px;
-}
+.integration-row-actions :deep(.el-button + .el-button) { margin-left: 0; }
 
-.workspace {
-  display: grid;
-  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
-  min-height: calc(100vh - 150px);
-  border: 1px solid #dfe3e8;
-  background: #fff;
-}
-
-.application-list {
-  min-width: 0;
-  border-right: 1px solid #dfe3e8;
-}
-
-.application-search {
-  padding: 12px;
-  box-sizing: border-box;
-}
-
-.application-scroll {
-  min-height: 240px;
-  max-height: calc(100vh - 215px);
-  overflow: auto;
-}
-
-.application-item {
-  display: block;
-  width: 100%;
-  padding: 13px 14px;
-  border: 0;
-  border-top: 1px solid #eef0f2;
-  background: #fff;
-  text-align: left;
-  cursor: pointer;
-}
-
-.application-item:hover {
-  background: #f7f9fb;
-}
-
-.application-item.active {
-  background: #ecf5ff;
-  box-shadow: inset 3px 0 #409eff;
-}
-
-.application-heading {
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 7px;
-  color: #20242a;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.application-client,
-.application-time {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.application-time {
-  margin-top: 4px;
-}
-
-.application-detail {
-  min-width: 0;
-  padding: 18px;
+.system-search {
+  max-width: 360px;
+  margin-bottom: 12px;
 }
 
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
-}
-
-@media (max-width: 900px) {
-  .workspace {
-    grid-template-columns: 1fr;
-  }
-
-  .application-list {
-    border-right: 0;
-    border-bottom: 1px solid #dfe3e8;
-  }
-
-  .application-scroll {
-    max-height: 260px;
-  }
 }
 
 @media (max-width: 600px) {
@@ -433,10 +320,6 @@ function formatTime(value) {
   .toolbar-actions,
   .toolbar-actions :deep(.el-button) {
     width: 100%;
-  }
-
-  .application-detail {
-    padding: 12px;
   }
 
   .form-grid {

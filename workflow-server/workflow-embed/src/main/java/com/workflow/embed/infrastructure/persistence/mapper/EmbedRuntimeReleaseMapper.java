@@ -10,9 +10,29 @@ import org.apache.ibatis.annotations.Select;
 /** Reads only the exact release coordinates already pinned into the authenticated session. */
 @Mapper
 public interface EmbedRuntimeReleaseMapper {
-    /** 已发布视图和现存会话仍可按该稳定表单打开，删除前必须保护。 */
-    @Select("SELECT DISTINCT view_id FROM embed_view_release WHERE default_form_id = #{formId}")
-    List<String> findFormReferences(String formId);
+    /**
+     * 保护已明确授权的表单和正在使用的发布版本。已移除授权的历史快照不会阻止删除表单。
+     */
+    @Select("""
+            SELECT DISTINCT g.application_id
+              FROM embed_application_grant g
+             WHERE g.status = 'ACTIVE'
+               AND (g.resource_target = #{target}
+                    OR EXISTS (
+                        SELECT 1 FROM embed_view_release r
+                         WHERE r.view_id = g.view_id AND r.default_form_id = #{formId}
+                           AND (EXISTS (SELECT 1 FROM embed_launch l
+                                         WHERE l.view_release_id = r.id AND l.status = 'ISSUED'
+                                           AND l.expires_at > CURRENT_TIMESTAMP
+                                           AND l.grant_security_version = g.security_version)
+                               OR EXISTS (SELECT 1 FROM embed_session s
+                                           WHERE s.view_release_id = r.id AND s.status = 'ACTIVE'
+                                             AND s.idle_expires_at > CURRENT_TIMESTAMP
+                                             AND s.absolute_expires_at > CURRENT_TIMESTAMP
+                                             AND s.grant_security_version = g.security_version))
+                    ))
+            """)
+    List<String> findFormReferences(@Param("formId") String formId, @Param("target") String target);
 
 
     /**
@@ -39,7 +59,7 @@ public interface EmbedRuntimeReleaseMapper {
     @Select("""
             <script>
             SELECT r.id AS release_id, r.view_id,
-                   v.view_key, v.name AS view_name,
+                   v.view_key, COALESCE(l.list_name, f.form_name, v.view_key) AS view_name,
                    r.revision, r.surface_type, r.entity_code, r.list_key,
                    r.list_release_id, r.list_release_version,
                    r.form_release_id, r.form_release_version,
@@ -54,6 +74,9 @@ public interface EmbedRuntimeReleaseMapper {
                AND r.view_id = s.view_id
               JOIN embed_view v ON v.id = r.view_id
               JOIN sys_user u ON u.id = s.flow_user_id
+              LEFT JOIN ui_config_release lr ON lr.id = r.list_release_id AND lr.config_type = 'LIST'
+              LEFT JOIN entity_list_config l ON l.id = lr.config_id
+              LEFT JOIN entity_form f ON f.id = r.default_form_id
              WHERE s.id = #{sessionId}
                AND s.view_id = #{viewId}
                AND s.view_release_id = #{releaseId}

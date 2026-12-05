@@ -5,12 +5,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workflow.admin.authorization.application.PermissionUtil;
 import com.workflow.contracts.entity.ui.model.UiDataSourceUsages;
 import com.workflow.port.entity.context.ui.UiRuntimeResolutionContext;
+import com.workflow.port.embed.context.runtime.EmbedDelegatedRequestContext;
 import com.workflow.core.error.BusinessConflictException;
 import com.workflow.core.error.BusinessForbiddenException;
 import com.workflow.core.error.ForbiddenException;
 import com.workflow.core.result.PageResult;
 import com.workflow.core.serialization.JsonDocumentCodec;
 import com.workflow.entity.data.api.response.EntityDataDTO;
+import com.workflow.entity.data.application.EntityDataActionService;
 import com.workflow.entity.data.application.EntityDataDynamicService;
 import com.workflow.entity.data.application.SystemEntityReadService;
 import com.workflow.entity.data.infrastructure.persistence.record.EntityRelation;
@@ -24,7 +26,9 @@ import com.workflow.entity.form.infrastructure.persistence.mapper.EntityFormMapp
 import com.workflow.entity.form.infrastructure.persistence.record.EntityForm;
 import com.workflow.entity.list.infrastructure.persistence.mapper.EntityListConfigMapper;
 import com.workflow.entity.list.infrastructure.persistence.record.EntityListConfig;
+import com.workflow.entity.list.application.EntityListRuntimeContext;
 import com.workflow.entity.permission.application.EntityActionCapabilityService;
+import com.workflow.entity.permission.application.EntityListEntryScopeAccess;
 import com.workflow.entity.permission.application.EntityPermissionAction;
 import com.workflow.entity.ui.api.request.UiExtensionExecuteRequest;
 import com.workflow.entity.ui.api.request.UiViewCompositionResolveRequest;
@@ -33,8 +37,11 @@ import com.workflow.entity.ui.application.validation.UiViewCompositionExtensionP
 import com.workflow.entity.ui.infrastructure.persistence.mapper.UiConfigReleaseMapper;
 import com.workflow.entity.ui.infrastructure.persistence.record.UiConfigRelease;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -89,6 +96,8 @@ public class UiViewCompositionRuntimeService {
     private final UiInterfaceExtensionService dataSourceService;
     private final JsonDocumentCodec codec;
     private final ObjectMapper objectMapper;
+    private final ObjectProvider<EntityDataActionService> recordDetails;
+    private final ObjectProvider<EntityListEntryScopeAccess> entryScopes;
 
     /**
      * 解析指定关联内容。
@@ -200,11 +209,7 @@ public class UiViewCompositionRuntimeService {
             throw new BusinessForbiddenException("VIEW_COMPOSITION_ROW_OUT_OF_SCOPE", "关联来源记录与当前任务不一致");
         if (!delegatedRecord) requireOwnerRuntimeAccess(validated.ownerType(), owner.snapshot(), sourceEntity);
         // 流程参与人可能没有独立实体权限；只有已复核任务/实例且精确绑定的来源行使用流程读取权。
-        EntityDataDTO sourceRecord = delegatedRecord && sourceEntity.getStorageMode() == EntityDefinition.StorageMode.DYNAMIC
-                ? dynamicDataService.findById(sourceEntity.getEntityCode(), validated.recordId())
-                : LIST.equals(validated.ownerType()) && sourceEntity.getStorageMode()==EntityDefinition.StorageMode.DYNAMIC
-                ? dynamicDataService.findAccessibleById(sourceEntity.getEntityCode(),validated.recordId(),text(map(owner.snapshot().get("list")).get("listKey")))
-                : readAccessibleRecord(sourceEntity, validated.recordId());
+        EntityDataDTO sourceRecord = readCompositionSource(validated, owner, sourceEntity, delegatedRecord, request.getRuntimeContext());
         if (sourceRecord == null || !Objects.equals(sourceRecord.getId(), validated.recordId()))
             throw new BusinessForbiddenException("VIEW_COMPOSITION_ROW_OUT_OF_SCOPE", "关联来源记录不可访问");
         if (LIST.equals(validated.ownerType()) && !matchesFilters(sourceRecord, publishedFilters(map(owner.snapshot().get("list")).get("fixedFilterConfig"))))
@@ -276,6 +281,60 @@ public class UiViewCompositionRuntimeService {
                 .build();
     }
 
+    /** 关联区块用宿主记录计算关系，重新读取时沿用已复核的详情入口。 */
+    private EntityDataDTO readCompositionSource(ValidatedRequest request, OwnerRelease owner,
+            EntityDefinition entity, boolean delegatedRecord, Map<String, Object> runtimeContext) {
+        if (entity.getStorageMode() != EntityDefinition.StorageMode.DYNAMIC) {
+            return readAccessibleRecord(entity, request.recordId());
+        }
+        if (delegatedRecord) {
+            return dynamicDataService.findById(entity.getEntityCode(), request.recordId());
+        }
+        Map<String, Object> context = runtimeContext == null ? Map.of() : runtimeContext;
+        String entityCode = entity.getEntityCode();
+        if (LIST.equals(request.ownerType())) {
+            String listKey = text(map(owner.snapshot().get("list")).get("listKey"));
+            var entryScope = entryScopes.getObject().resolveSavedSource(entityCode, listKey, context.get("listScopeEntry"));
+            try (var ignored = entryScope == null ? null : entryScope.open()) {
+                return dynamicDataService.findAccessibleById(entityCode, request.recordId(), listKey);
+            }
+        }
+        var embedSource = EmbedDelegatedRequestContext.compositionRoot()
+                .filter(target -> matchesSource(target, request, entity))
+                .orElseGet(() -> sourceFromRequestTarget(request, entity));
+        if (embedSource != null) {
+            return dynamicDataService.findAccessibleById(entityCode, request.recordId(), embedSource.listKey());
+        }
+        String sourceListKey = text(context.get("sourceListKey"));
+        if (!StringUtils.hasText(sourceListKey)) {
+            return dynamicDataService.findAccessibleById(entityCode, request.recordId(), null);
+        }
+        // 根关联会在动作和子列表查询中重算。保存入口坐标，由权限服务逐次复核，不依赖后续请求的目标列表头。
+        var entryScope = entryScopes.getObject().resolveSavedSource(entityCode, sourceListKey, context.get("listScopeEntry"));
+        try (var ignored = entryScope == null ? null : entryScope.open()) {
+            return recordDetails.getObject().getDetailReadOnlyFromList(entityCode, request.recordId(), sourceListKey,
+                    new EntityListRuntimeContext(text(context.get("sourceListConfigHash")), Map.of()));
+        }
+    }
+
+    /** 同一请求可以读取多个宿主，其中只有已复核的精确来源行能继承列表范围。 */
+    private static boolean matchesSource(EmbedDelegatedRequestContext.AuthorizedTarget target,
+            ValidatedRequest request, EntityDefinition entity) {
+        return request.ownerId().equals(target.formId())
+                && target.matchesViewRecord(entity.getEntityCode(), request.recordId());
+    }
+
+    private static EmbedDelegatedRequestContext.AuthorizedTarget sourceFromRequestTarget(
+            ValidatedRequest request, EntityDefinition entity) {
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
+                && attributes.getRequest().getAttribute(EmbedDelegatedRequestContext.TARGET_ATTRIBUTE)
+                        instanceof EmbedDelegatedRequestContext.AuthorizedTarget target
+                && matchesSource(target, request, entity)) {
+            return target;
+        }
+        return null;
+    }
+
     /** 校验根定位参数；不接受客户端指定的发布版本或授权结论。 */
     private ValidatedRequest validateRequest(UiViewCompositionResolveRequest request) {
         if (request == null || !OWNER_TYPES.contains(normalize(request.getOwnerType()))
@@ -286,7 +345,7 @@ public class UiViewCompositionRuntimeService {
 
     /** 根列表可使用已认证 Embed 会话的固定配置；其余根使用当前发布，子层只接受已验证父配置。 */
     private OwnerRelease resolveOwnerRelease(ValidatedRequest request, UiConfigRelease inheritedRelease) {
-        var embedList = com.workflow.port.embed.context.runtime.EmbedDelegatedRequestContext.authorizedListTarget().orElse(null);
+        var embedList = EmbedDelegatedRequestContext.authorizedListTarget().orElse(null);
         UiConfigRelease release = FORM.equals(request.ownerType())
                 ? currentFormRelease(request.ownerId())
                 : inheritedRelease != null ? inheritedRelease

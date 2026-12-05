@@ -13,12 +13,12 @@ import com.workflow.port.embed.EmbedPublishedListDependencyPort.ResolvedList;
 import com.workflow.port.embed.EmbedPublishedListDependencyPort;
 import com.workflow.port.entity.EntityFormPort.ResolvedForm;
 import com.workflow.port.entity.EntityFormPort;
-import com.workflow.embed.application.port.EmbedRuntimeSnapshotMaterializationPort;
 import com.workflow.embed.application.runtime.EmbedNativeListDependencyClosureCodec;
 import com.workflow.embed.domain.EmbedErrorCode;
 import com.workflow.embed.domain.EmbedException;
 import com.workflow.embed.domain.EmbedReleaseSnapshot;
 import com.workflow.embed.management.domain.EmbedManagementModel.ReleaseState;
+import com.workflow.embed.management.domain.EmbedManagementModel.ResolvedResource;
 import com.workflow.embed.management.domain.EmbedManagementModel.SurfaceType;
 import com.workflow.embed.management.domain.EmbedManagementModel.ValidationResult;
 import com.workflow.embed.management.application.port.EmbedManagementRepository;
@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Queue;
+import java.util.function.Consumer;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,8 +48,7 @@ import org.springframework.util.StringUtils;
  * Session 外键，不更新 {@code published_release_id}，也不向产品暴露 revision。</p>
  */
 @Component
-public class EmbedLaunchRuntimeSnapshotMaterializer
-        implements EmbedRuntimeSnapshotMaterializationPort {
+public class EmbedLaunchRuntimeSnapshotMaterializer {
 
     private static final int MAX_LIST_DEPENDENCY_DEPTH = 8;
     private static final int MAX_LIST_DEPENDENCY_NODES = 64;
@@ -90,29 +90,22 @@ public class EmbedLaunchRuntimeSnapshotMaterializer
     }
 
     /**
-     * 解析并持久化当前 ACTIVE 资源坐标；任一校验失败都会回滚整个 Launch 事务。
+     * 解析并固定本次发布版本。直连的授权回调在实际坐标确定之后、任何快照写入之前执行。
      *
-     * @param viewId 视图ID，后续用于处理{@code materialize}时定位或关联目标
-     * @param surfaceType 界面类型标识，决定后续{@code materialize}采用的处理分支
-     * @param currentConfigJson 当前配置JSON，作为 {@code validator.validateCurrentActive} 的输入影响后续处理
-     * @param materializedBy {@code materialized}，供本方法处理{@code materialize}时使用
-     * @param now 当前时间，作为 {@code LocalDateTime.ofInstant} 的输入影响后续处理
-     * @return 处理后的{@code materialize}结果，供调用方继续处理
+     * @param authorize 原生授权回调，对本次解析到的精确 List/Form 版本执行对象权限检查
+     * @return 与本次解析结果一致的不可变快照，校验失败时抛出 EmbedException
      */
-    @Override
     @Transactional(propagation = Propagation.MANDATORY, rollbackFor = Exception.class)
     public EmbedReleaseSnapshot materialize(
-            String viewId,
-            String surfaceType,
-            String currentConfigJson,
-            String materializedBy,
-            Instant now) {
+            String viewId, String surfaceType, String currentConfigJson,
+            String materializedBy, Instant now, Consumer<ResolvedResource> authorize) {
         SurfaceType surface = surface(surfaceType);
         ValidationResult validation = validator.validateCurrentActive(
                 surface, read(currentConfigJson));
         if (!validation.valid() || validation.resolved() == null) {
             throw unavailableConfiguration();
         }
+        authorize.accept(validation.resolved());
         MaterializedConfig materialized = materializedConfig(
                 surface, validation);
         ReleaseState existing = repository.findReleaseByConfigHash(
@@ -146,7 +139,6 @@ public class EmbedLaunchRuntimeSnapshotMaterializer
                 write(config.path("ui")),
                 materialized.canonicalConfig(),
                 materialized.configHash(),
-                null,
                 normalizedActor(materializedBy),
                 materializedAt);
         repository.insertRelease(snapshot);

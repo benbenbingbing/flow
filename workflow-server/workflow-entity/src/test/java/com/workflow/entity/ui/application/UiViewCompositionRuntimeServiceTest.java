@@ -9,6 +9,7 @@ import com.workflow.core.error.BusinessForbiddenException;
 import com.workflow.core.result.PageResult;
 import com.workflow.core.serialization.JsonDocumentCodec;
 import com.workflow.entity.data.api.response.EntityDataDTO;
+import com.workflow.entity.data.application.EntityDataActionService;
 import com.workflow.entity.data.application.EntityDataDynamicService;
 import com.workflow.entity.data.application.SystemEntityReadService;
 import com.workflow.entity.data.infrastructure.persistence.record.EntityRelation;
@@ -21,11 +22,14 @@ import com.workflow.entity.form.infrastructure.persistence.mapper.EntityFormMapp
 import com.workflow.entity.form.infrastructure.persistence.record.EntityForm;
 import com.workflow.entity.list.infrastructure.persistence.mapper.EntityListConfigMapper;
 import com.workflow.entity.list.infrastructure.persistence.record.EntityListConfig;
+import com.workflow.entity.list.application.EntityListRuntimeContext;
 import com.workflow.entity.permission.application.EntityActionCapabilityService;
+import com.workflow.entity.permission.application.EntityListEntryScopeAccess;
 import com.workflow.entity.ui.api.request.UiViewCompositionResolveRequest;
 import com.workflow.entity.ui.api.response.UiViewCompositionResolveResponse;
 import com.workflow.entity.ui.infrastructure.persistence.mapper.UiConfigReleaseMapper;
 import com.workflow.entity.ui.infrastructure.persistence.record.UiConfigRelease;
+import com.workflow.port.embed.context.runtime.EmbedDelegatedRequestContext;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterEach;
@@ -37,6 +41,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.util.List;
 import java.util.LinkedHashMap;
@@ -78,7 +86,53 @@ class UiViewCompositionRuntimeServiceTest {
     private EntityActionCapabilityService capabilityService;
     @Mock
     private UiInterfaceExtensionService dataSourceService;
+    @Mock
+    private ObjectProvider<EntityDataActionService> recordDetails;
+    @Mock
+    private ObjectProvider<EntityListEntryScopeAccess> entryScopes;
     private UiViewCompositionRuntimeService service;
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void formCompositionInheritsListScopeOnlyForTheAuthorizedRecord(boolean sameRecord) {
+        Fixture fixture = fixture("REVERSE_REFERENCE", "LIST", true);
+        when(dynamicDataService.findAccessibleById("source_entity", "source-record", "source-list"))
+                .thenReturn(record("source-record", Map.of()));
+        var request = new MockHttpServletRequest();
+        request.setAttribute(EmbedDelegatedRequestContext.TARGET_ATTRIBUTE,
+                new EmbedDelegatedRequestContext.AuthorizedTarget("source_entity", "owner-form", "release", 1,
+                        "VIEW", sameRecord ? "source-record" : "other-record", "source-list"));
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        try {
+            assertEquals(fixture.expectedFilters(), service.resolve(fixture.request()).getFixedFilters());
+            verify(dynamicDataService).findAccessibleById("source_entity", "source-record", sameRecord ? "source-list" : null);
+            verify(dynamicDataService, never()).findAccessibleById("source_entity", "source-record", sameRecord ? null : "source-list");
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
+    }
+
+    @Test
+    void formCompositionReplaysTheListEntryFromItsRootContext() {
+        Fixture fixture = fixture("REVERSE_REFERENCE", "LIST", true);
+        var details = mock(EntityDataActionService.class);
+        var scopes = mock(EntityListEntryScopeAccess.class);
+        when(recordDetails.getObject()).thenReturn(details);
+        when(entryScopes.getObject()).thenReturn(scopes);
+        var entry = Map.of("entry", Map.of("ownerType", "MENU", "ownerId", "expense-menu", "entryKey", "main"));
+        fixture.request().setRuntimeContext(Map.of("listScopeEntry", entry,
+                "sourceListKey", "source-list", "sourceListConfigHash", "current-list-hash"));
+        when(details.getDetailReadOnlyFromList("source_entity", "source-record", "source-list",
+                new EntityListRuntimeContext("current-list-hash", Map.of())))
+                .thenReturn(record("source-record", Map.of()));
+
+        var result = service.resolve(fixture.request());
+
+        assertEquals(fixture.expectedFilters(), result.getFixedFilters());
+        assertEquals(entry, result.getCompositionContext().getRuntimeContext().get("listScopeEntry"));
+        verify(scopes).resolveSavedSource("source_entity", "source-list", entry);
+        verify(dynamicDataService, never()).findAccessibleById("source_entity", "source-record", null);
+    }
 
     @Test
     void changedConfigHashRejectsOldPage() {
@@ -135,6 +189,7 @@ class UiViewCompositionRuntimeServiceTest {
                 "staticMenuMapper",
                 menuMapper);
         ObjectMapper objectMapper = new ObjectMapper();
+        when(entryScopes.getObject()).thenReturn(mock(EntityListEntryScopeAccess.class));
         service = new UiViewCompositionRuntimeService(
                 releaseMapper,
                 releaseService,
@@ -147,7 +202,7 @@ class UiViewCompositionRuntimeServiceTest {
                 capabilityService,
                 dataSourceService,
                 new JsonDocumentCodec(objectMapper),
-                objectMapper);
+                objectMapper, recordDetails, entryScopes);
     }
 
     @AfterEach

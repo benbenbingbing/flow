@@ -6,6 +6,7 @@ import {
   normalizeEmbedBootstrap,
   normalizeEmbedFormPresentation,
   normalizeEmbedExternalSchema,
+  normalizeEmbedNativeRuntimeTarget,
   projectEmbedPage,
   projectEmbedRecord,
   projectEmbedSelection
@@ -123,6 +124,28 @@ assert.deepEqual(bootstrap.target, {
 
   formConfigHash: null
 })
+
+const recordView = { surfaceType: 'FORM', entryMode: 'VIEW' }
+const formTarget = {
+  entityCode: 'work_order', formId: 'form-1', recordId: 'record-9', processInstanceId: 'process-9'
+}
+assert.equal(normalizeEmbedNativeRuntimeTarget(formTarget, recordView).formMode, undefined)
+const editTarget = normalizeEmbedNativeRuntimeTarget({
+  ...formTarget, formMode: 'EDIT', parameters: { source: 'partner' }
+}, recordView)
+assert.equal(editTarget.formMode, 'EDIT')
+assert.deepEqual(editTarget.parameters, { source: 'partner' })
+const tasks = [{ taskId: 'task-1', taskName: '复核' }, { taskId: 'task-2', taskName: '审批' }]
+const approvalTarget = normalizeEmbedNativeRuntimeTarget({
+  ...formTarget, formMode: 'APPROVE', approvalTasks: tasks
+}, recordView)
+assert.deepEqual(approvalTarget.approvalTasks, tasks)
+assert.throws(() => normalizeEmbedNativeRuntimeTarget({
+  ...formTarget, formMode: 'APPROVE', approvalTasks: []
+}, recordView), EmbedSchemaError)
+assert.throws(() => normalizeEmbedNativeRuntimeTarget({
+  ...formTarget, formMode: 'EDIT'
+}, { ...recordView, entryMode: 'CREATE' }), EmbedSchemaError)
 
 const rawSchema = {
   view: {

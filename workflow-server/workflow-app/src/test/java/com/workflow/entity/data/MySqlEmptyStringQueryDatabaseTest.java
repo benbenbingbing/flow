@@ -3,9 +3,6 @@ package com.workflow.entity.data;
 import com.workflow.admin.authorization.menu.infrastructure.persistence.mapper.SysMenuMapper;
 import com.workflow.admin.identity.position.infrastructure.persistence.mapper.SysPositionMapper;
 import com.workflow.admin.identity.user.infrastructure.persistence.record.SysUser;
-import com.workflow.embed.infrastructure.persistence.mapper.EmbedMaintenanceMapper;
-import com.workflow.embed.infrastructure.persistence.mapper.EmbedTrafficControlMapper;
-import com.workflow.embed.infrastructure.persistence.record.EmbedSessionCounterObservationRow;
 import com.workflow.entity.data.infrastructure.persistence.mapper.EntityDataDynamicMapper;
 import com.workflow.entity.definition.infrastructure.persistence.mapper.EntityDefinitionMapper;
 import com.workflow.entity.definition.infrastructure.persistence.mapper.EntityStatusMapper;
@@ -121,40 +118,6 @@ class MySqlEmptyStringQueryDatabaseTest {
             assertEquals(1, mapper.countTodoByUser("u"));
             h.jdbc.update("UPDATE sys_user SET status='1' WHERE id='u'");
             assertEquals(0, mapper.countTodoByUser("u"));
-        }
-    }
-
-    @Test void counterInspectionStartsAtEmptyCursorAndAdvancesWithinCompositeKeys() {
-        try (var f = new Fixture()) {
-            f.table("embed_session_counter", "grant_id VARCHAR(64),flow_user_id VARCHAR(64),active_count INT,PRIMARY KEY(grant_id,flow_user_id)");
-            f.table("embed_session", "id VARCHAR(64) PRIMARY KEY,grant_id VARCHAR(64),flow_user_id VARCHAR(64),status VARCHAR(32),slot_released INT");
-            var h = new Harness(f, EmbedMaintenanceMapper.class); var mapper = h.mapper(EmbedMaintenanceMapper.class);
-            h.jdbc.update("INSERT INTO embed_session_counter VALUES ('g1','u1',2),('g1','u2',9),('g3','u1',2)");
-            h.jdbc.update("INSERT INTO embed_session VALUES ('1','g1','u1','ACTIVE',0),('2','g1','u1','ACTIVE',0),('3','g1','u2','ACTIVE',0),('4','g2','u1','ACTIVE',0),('5','g0','u0','EXPIRED',0),('6','g0','u0','ACTIVE',1)");
-            for (String first : new String[]{null, ""}) {
-                assertEquals(List.of(new EmbedSessionCounterObservationRow("g1", "u1", 2, 2)), mapper.inspectStoredCounterPage(first, "", 1));
-                assertEquals(List.of(new EmbedSessionCounterObservationRow("g1", "u1", 2, 2)), mapper.inspectActiveSessionPairPage(first, "", 1));
-            }
-            assertEquals(List.of(new EmbedSessionCounterObservationRow("g1", "u2", 9, 1), new EmbedSessionCounterObservationRow("g3", "u1", 2, 0)), mapper.inspectStoredCounterPage("g1", "u1", 10));
-            assertEquals(List.of(new EmbedSessionCounterObservationRow("g1", "u2", 9, 1), new EmbedSessionCounterObservationRow("g2", "u1", null, 1)), mapper.inspectActiveSessionPairPage("g1", "u1", 10));
-            assertTrue(mapper.inspectStoredCounterPage("g3", "u1", 10).isEmpty());
-            assertTrue(mapper.inspectActiveSessionPairPage("g2", "u1", 10).isEmpty());
-            assertTrue(mapper.inspectStoredCounterPage("z' OR 1=1 --", "", 10).isEmpty());
-            assertEquals(3, h.jdbc.queryForObject("SELECT COUNT(*) FROM embed_session_counter", Integer.class));
-            assertEquals(6, h.jdbc.queryForObject("SELECT COUNT(*) FROM embed_session", Integer.class));
-        }
-    }
-
-    @Test void runtimeLeaseReleaseKeepsEmptyOpenApiScopeAndTransactionRollback() {
-        try (var f = new Fixture()) {
-            f.table("integration_api_request_lease", "lease_id VARCHAR(64) PRIMARY KEY,scope_key VARCHAR(200)");
-            var h = new Harness(f, EmbedTrafficControlMapper.class); var mapper = h.mapper(EmbedTrafficControlMapper.class);
-            h.jdbc.update("INSERT INTO integration_api_request_lease VALUES ('empty',''),('null',NULL),('spaces','   '),('embed','embed-runtime-grant-v1:g')");
-            for (String id : List.of("empty", "null", "spaces", "x' OR 1=1 --")) assertEquals(0, mapper.releaseRuntimeLease(id));
-            h.tx.executeWithoutResult(status -> { assertEquals(1, mapper.releaseRuntimeLease("embed")); status.setRollbackOnly(); });
-            assertEquals(4, h.jdbc.queryForObject("SELECT COUNT(*) FROM integration_api_request_lease", Integer.class));
-            assertEquals(1, mapper.releaseRuntimeLease("embed"));
-            assertEquals(0, mapper.releaseRuntimeLease("embed"));
         }
     }
 

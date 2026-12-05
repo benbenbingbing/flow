@@ -1,7 +1,6 @@
 package com.workflow.entity.data;
 
 import com.workflow.embed.infrastructure.persistence.mapper.EmbedMaintenanceMapper;
-import com.workflow.openapi.infrastructure.persistence.mapper.IntegrationApiRequestLeaseMapper;
 import com.workflow.outbox.infrastructure.persistence.mapper.OutboxRecordMapper;
 import com.workflow.process.action.infrastructure.persistence.mapper.FlowActionExecutionMapper;
 import com.workflow.entity.data.MySqlRuntimePaginationDatabaseTest.Fixture;
@@ -65,18 +64,19 @@ class MySqlBoundedMutationDatabaseTest {
     @Test void contextErasureAndTerminalCleanupPreserveChecksAndReferencedLaunches() {
         try (var f = new Fixture()) {
             String launch = launchTable(f);
-            f.table("embed_session", "id VARCHAR(64) PRIMARY KEY, launch_id VARCHAR(64) NOT NULL, status VARCHAR(32), slot_released INT, slot_released_at DATETIME(6), "
+            f.table("embed_session", "id VARCHAR(64) PRIMARY KEY, launch_id VARCHAR(64) NOT NULL, status VARCHAR(32), terminated_at DATETIME(6), "
                     + "context_ciphertext TEXT NOT NULL, context_cipher_key_version VARCHAR(64) NOT NULL, context_digest VARCHAR(64) NOT NULL, context_digest_key_version VARCHAR(64) NOT NULL, update_time DATETIME(6), "
-                    + "CHECK(JSON_VALID(context_ciphertext)), CHECK(CHAR_LENGTH(context_digest)=64), FOREIGN KEY(launch_id) REFERENCES " + launch + "(id), KEY(status,slot_released_at,id)");
+                    + "CHECK(JSON_VALID(context_ciphertext)), CHECK(CHAR_LENGTH(context_digest)=64), FOREIGN KEY(launch_id) REFERENCES " + launch + "(id), KEY(status,terminated_at,id)");
             var h = new Harness(f, EmbedMaintenanceMapper.class);
             var mapper = h.mapper(EmbedMaintenanceMapper.class);
             for (String id : List.of("referenced", "free-a", "free-b")) {
                 h.jdbc.update("INSERT INTO embed_launch VALUES (?,'CONSUMED',?,?)", id, NOW.minusDays(1), NOW.minusDays(1));
             }
-            for (String id : List.of("a", "b", "active", "unreleased", "recent")) {
-                h.jdbc.update("INSERT INTO embed_session VALUES (?,'referenced',?,?,?,?,'old-key',?,'old-digest-key',?)", id,
-                        id.equals("active") ? "ACTIVE" : "EXPIRED", id.equals("unreleased") ? 0 : 1,
-                        id.equals("recent") ? NOW.plusDays(1) : NOW, "{\"encrypted\":\"secret\"}", "a".repeat(64), NOW.minusDays(1));
+            for (String id : List.of("a", "b", "active", "other-active", "recent")) {
+                boolean active = id.endsWith("active");
+                h.jdbc.update("INSERT INTO embed_session VALUES (?,'referenced',?,?,?,'old-key',?,'old-digest-key',?)", id,
+                        active ? "ACTIVE" : "EXPIRED",
+                        active ? null : id.equals("recent") ? NOW.plusDays(1) : NOW, "{\"encrypted\":\"secret\"}", "a".repeat(64), NOW.minusDays(1));
             }
             assertEquals(1, mapper.eraseTerminalSessionContexts(NOW, NOW, 1));
             assertEquals("{}", h.jdbc.queryForObject("SELECT context_ciphertext FROM embed_session WHERE id='a'", String.class));
@@ -110,23 +110,6 @@ class MySqlBoundedMutationDatabaseTest {
             assertEquals(1, mapper.deleteOrphanOperationReceipts(NOW, 10));
             assertEquals(0, mapper.deleteOrphanOperationReceipts(NOW, 10));
             assertEquals(1, count(h, "integration_idempotency_record"));
-        }
-    }
-
-    @Test void requestLeaseCleanupIsLimitedStableAndRollsBackWithItsTransaction() {
-        try (var f = new Fixture()) {
-            f.table("integration_api_request_lease", "lease_id VARCHAR(64) PRIMARY KEY, expires_at DATETIME(6), KEY(expires_at,lease_id)");
-            var h = new Harness(f, IntegrationApiRequestLeaseMapper.class);
-            var mapper = h.mapper(IntegrationApiRequestLeaseMapper.class);
-            for (String id : List.of("a", "b", "c", "future")) {
-                h.jdbc.update("INSERT INTO integration_api_request_lease VALUES (?,?)", id, id.equals("future") ? NOW.plusSeconds(1) : NOW);
-            }
-            h.tx.executeWithoutResult(status -> { assertEquals(2, mapper.deleteExpired(NOW, 2)); status.setRollbackOnly(); });
-            assertEquals(4, count(h, "integration_api_request_lease"));
-            assertEquals(2, mapper.deleteExpired(NOW, 2));
-            assertEquals(List.of("c", "future"), h.jdbc.queryForList("SELECT lease_id FROM integration_api_request_lease ORDER BY lease_id", String.class));
-            assertEquals(1, mapper.deleteExpired(NOW, 2));
-            assertEquals(0, mapper.deleteExpired(NOW, 2));
         }
     }
 

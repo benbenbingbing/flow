@@ -243,14 +243,18 @@ public class EmbedRuntimeReadFacade {
         }
         // 业务来源无需签名或续期；下次访问仍由委托会话恢复并核实目标。
         Map<String, Object> runtimeContext = new java.util.LinkedHashMap<>();
-        if (StringUtils.hasText(target.formId())) runtimeContext.put("rootFormId", target.formId());
+        // 列表的默认表单供新增入口单独读取。若把它当作整张列表的根，行按钮打开指定表单时会校验错目标。
+        if (formSurface && StringUtils.hasText(target.formId())) runtimeContext.put("rootFormId", target.formId());
         if (StringUtils.hasText(target.recordId())) runtimeContext.put("recordId", target.recordId());
         if (StringUtils.hasText(target.listKey())) runtimeContext.put("listKey", target.listKey());
+        var form = formSurface ? nativeTargetResolver.resolveDirectForm(runtime.session(), target) : null;
         return new EmbedRuntimeViews.Target(
                 target.entityCode(), target.formId(), target.listKey(), target.entryMode(),
                 target.recordId(), target.processInstanceId(), formConfigHash,
                 formSurface || rootListNode.defaultFormResolved(), listConfigHash,
-                target.initialData(), target.parameters(), target.context(), runtimeContext);
+                target.initialData(), form == null ? target.parameters() : form.parameters(),
+                target.context(), runtimeContext, form == null ? null : form.mode(),
+                form == null ? List.of() : form.approvalTasks());
     }
 
     /**

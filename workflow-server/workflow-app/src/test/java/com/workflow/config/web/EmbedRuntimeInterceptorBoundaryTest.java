@@ -31,7 +31,7 @@ class EmbedRuntimeInterceptorBoundaryTest {
 
     @Test
     void managementAndUnknownEmbedRoutesStillUseOrdinaryGuards() {
-        assertFalse(excluded("/api/embed-management/v1/views"));
+        assertFalse(excluded("/api/integration-applications/test-app/embed-resources"));
         assertFalse(excluded("/api/embed/v1/admin/views"));
         assertFalse(excluded("/api/embed/v2/runtime/bootstrap"));
         assertFalse(excluded("/api/entity-data/work_order"));

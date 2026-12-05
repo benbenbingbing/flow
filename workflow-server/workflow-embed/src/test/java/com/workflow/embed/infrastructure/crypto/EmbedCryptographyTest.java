@@ -9,14 +9,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workflow.embed.domain.EmbedException;
 import com.workflow.embed.domain.ProtectedContext;
-import com.workflow.embed.domain.SubjectDigest;
-import com.workflow.embed.management.infrastructure.crypto.ConfiguredEmbedSubjectDigester;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.springframework.mock.env.MockEnvironment;
 
 class EmbedCryptographyTest {
 
@@ -32,43 +29,6 @@ class EmbedCryptographyTest {
         assertEquals(32, Base64.getUrlDecoder().decode(secret).length);
         assertTrue(secret.matches("[A-Za-z0-9_-]+"));
         assertFalse(secret.contains("="));
-    }
-
-    @Test
-    void subjectDigestIsStableButIsolatedByApplicationAndProvider() {
-        HmacEmbedSubjectDigest digest = new HmacEmbedSubjectDigest(HMAC_KEY, "subject-v1");
-
-        SubjectDigest first = digest.digest("app-a", "provider-a", "erp", "user-1");
-
-        assertEquals(first, digest.digest("app-a", "provider-a", "erp", "user-1"));
-        assertNotEquals(first.value(), digest.digest("app-b", "provider-a", "erp", "user-1").value());
-        assertNotEquals(first.value(), digest.digest("app-a", "provider-b", "erp", "user-1").value());
-        assertEquals(64, first.value().length());
-    }
-
-    @Test
-    void runtimeSubjectDigestIsByteCompatibleWithManagementBindingWriter() {
-        String encodedKey = Base64.getEncoder().encodeToString(HMAC_KEY);
-        MockEnvironment environment = new MockEnvironment()
-                .withProperty("workflow.embed.crypto.hmac-key-version", "v2")
-                .withProperty("workflow.embed.crypto.hmac-key-base64", encodedKey)
-                .withProperty("workflow.embed.crypto.accepted-hmac-key-versions", "v1")
-                .withProperty("workflow.embed.crypto.hmac-keys.v1", encodedKey);
-        ConfiguredEmbedSubjectDigester management =
-                new ConfiguredEmbedSubjectDigester(environment);
-        Map<String, byte[]> keys = new LinkedHashMap<>();
-        keys.put("v2", HMAC_KEY);
-        keys.put("v1", HMAC_KEY);
-        VersionedHmacEmbedSubjectDigest runtime =
-                new VersionedHmacEmbedSubjectDigest("v2", keys);
-
-        assertEquals(
-                management.current("app-1", "provider-1", "erp-prod", "user-1").value(),
-                runtime.digest("app-1", "provider-1", "erp-prod", "user-1").value());
-        assertEquals("v2", runtime.accepted(
-                "app-1", "provider-1", "erp-prod", "user-1").get(0).keyVersion());
-        assertEquals(2, runtime.accepted(
-                "app-1", "provider-1", "erp-prod", "user-1").size());
     }
 
     @Test

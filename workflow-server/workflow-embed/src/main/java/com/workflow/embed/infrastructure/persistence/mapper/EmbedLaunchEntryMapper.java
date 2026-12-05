@@ -42,22 +42,15 @@ public interface EmbedLaunchEntryMapper {
                    l.view_security_version,
                    v.security_version AS current_view_security_version,
                    v.status AS view_status,
-                   l.provider_security_version,
-                   p.security_version AS current_provider_security_version,
-                   p.status AS provider_status,
-                   l.binding_version,
-                   b.binding_version AS current_binding_version,
-                   b.status AS binding_status,
-                   b.effective_at AS binding_effective_at,
-                   b.expires_at AS binding_expires_at,
+                   CASE WHEN b.binding_status = 'ACTIVE' AND b.source_enabled = 1
+                         AND b.local_allowed = 1 AND b.local_id = l.flow_user_id THEN 1 ELSE 0 END AS identity_active,
                    u.status AS flow_user_status,
                    u.deleted AS flow_user_deleted
               FROM embed_launch l
               JOIN integration_application a ON a.id = l.application_id
               JOIN embed_application_grant g ON g.id = l.grant_id
               JOIN embed_view v ON v.id = l.view_id
-              JOIN embed_identity_provider p ON p.id = l.identity_provider_id
-              JOIN embed_external_identity_binding b ON b.id = l.identity_binding_id
+              LEFT JOIN sys_identity_source_binding b ON b.source_key = l.identity_source_key
               JOIN sys_user u ON u.id = l.flow_user_id
              WHERE l.id = #{launchId}
 

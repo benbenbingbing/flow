@@ -9,7 +9,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+import java.sql.Date;
 import java.sql.Timestamp;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
@@ -251,8 +253,15 @@ public class EntityRuntimeRecordMapper {
         return customData;
     }
 
-    /** JDBC 时间戳按属性定义保留数据库的本地日期/时间，避免 JSON 序列化时转成其他时区的钟表时间。 */
+    /** 保留数据库的本地日期和时间语义，供表单展示和流程变量使用。 */
     private Object readFieldValue(EntityField field, Object value) {
+        // SQL DATE 只有年月日。转成表单约定的字符串，避免按时间点序列化时产生跨日偏移。
+        if (value instanceof Date date) {
+            return date.toLocalDate().toString();
+        }
+        if (value instanceof LocalDate date) {
+            return date.toString();
+        }
         if (field != null && value instanceof Timestamp timestamp) {
             if (field.getFieldType() == EntityField.FieldType.DATE) return timestamp.toLocalDateTime().toLocalDate().toString();
             if (field.getFieldType() == EntityField.FieldType.DATETIME) {

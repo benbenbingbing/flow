@@ -9,13 +9,24 @@
       <p>{{ error }}</p>
       <el-button type="primary" @click="retryLoad">重试</el-button>
     </div>
+    <div v-else-if="mode === 'APPROVE' && !selectedTaskId" class="native-embedded-form__state">
+      <p>选择要办理的待办</p>
+      <ul class="native-embedded-form__tasks">
+        <li v-for="task in approvalTasks" :key="task.taskId">
+          <el-button type="primary" plain @click="selectTask(task.taskId)">
+            {{ task.taskName || task.taskId }}
+          </el-button>
+        </li>
+      </ul>
+      <el-button @click="handleClosed">关闭</el-button>
+    </div>
 
     <!--
       这里刻意直接挂载 Flow 管理端使用的两个原生 Dialog，而不是在 Embed 中
       逐个复刻字段。日期、下拉、弹窗以及以后注册的新组件都会自动走同一 registry。
     -->
     <EntityDataFormDialog
-      v-if="mode === 'CREATE' && runtimeReady"
+      v-if="dataFormMode && runtimeReady"
       ref="dataFormDialogRef"
       :entity-code="target.entityCode"
       :entity-definition="entityDefinition"
@@ -24,7 +35,7 @@
       :list-key="target.listKey || undefined"
       :list-config-hash="target.listConfigHash || undefined"
       :entity-status-options="entityStatusOptions"
-      :submit-transport="submitNativeRecord"
+      :submit-transport="mode === 'CREATE' ? submitNativeRecord : undefined"
       :reload-pending="loading"
       :form-presentation="formPresentation"
       @success="handleSuccess"
@@ -32,7 +43,7 @@
     />
 
     <EntityApprovalDialog
-      v-else-if="mode === 'VIEW' && runtimeReady"
+      v-else-if="runtimeReady"
       ref="approvalDialogRef"
       :entity-code="target.entityCode"
       :entity-definition="entityDefinition"
@@ -71,8 +82,11 @@ const props = defineProps({
 
 const target = props.target
 const mode = computed(() => String(
-  target.mode || props.bootstrap.view?.entryMode || ''
+  target.formMode || target.mode || props.bootstrap.view?.entryMode || ''
 ).toUpperCase())
+const dataFormMode = computed(() => ['CREATE', 'EDIT'].includes(mode.value))
+const approvalTasks = target.approvalTasks || []
+const selectedTaskId = ref(approvalTasks.length === 1 ? approvalTasks[0].taskId : '')
 const formPresentation = computed(() =>
   props.bootstrap.ui?.formPresentation === 'dialog' ? 'dialog' : 'seamless'
 )
@@ -144,65 +158,87 @@ async function loadRuntime() {
   const releaseInteraction = lockReloadInteraction()
   releaseReloadInteraction = releaseInteraction
   try {
+    const releaseContext = target.runtimeContext || {}
     const [entity, release, statuses] = await Promise.all([
-      entityApi.getByCode(target.entityCode, target.runtimeContext),
-      getFormRuntimeRelease(target.formId, target.runtimeContext || {}),
+      entityApi.getByCode(target.entityCode, releaseContext),
+      getFormRuntimeRelease(target.formId, releaseContext),
       loadEntityStatuses(
         target.entityCode,
-        target.runtimeContext
+        releaseContext
       )
     ])
     if (sequence !== loadSequence) return false
     entityDefinition.value = entity || {}
     entityFields.value = Array.isArray(entity?.fields) ? entity.fields : []
     entityStatusOptions.value = statuses
-    runtimeForm.value = normalizeRuntimeFormRelease(
+    const form = normalizeRuntimeFormRelease(
       release,
       target.formId,
       release?.configHash
         || target.formConfigHash
         || null
     )
+    // 发布接口接收根表单坐标，详情接口只有在实际携带组件路径时才需要校验子列表来源。
+    const runtimeContext = { ...releaseContext, ...form.runtimeContext }
+    if (runtimeContext.rootFormId === target.formId && !runtimeContext.componentPath?.length) {
+      delete runtimeContext.rootFormId
+    }
+    runtimeForm.value = { ...form, runtimeContext }
     await nextTick()
     if (sequence !== loadSequence) return false
 
-    const dialog = mode.value === 'CREATE' ? dataFormDialogRef.value : approvalDialogRef.value
+    const dialog = dataFormMode.value ? dataFormDialogRef.value : approvalDialogRef.value
     if (!dialog) {
       throw Object.assign(new Error('Flow 表单尚未完成加载，请稍后重试'), {
         errorCode: 'EMBED_RUNTIME_UNAVAILABLE', status: 503
       })
+    }
+    const context = {
+      ...target.context,
+      ...runtimeContext,
+      runtimeContext,
+      params: target.parameters,
+      parameters: target.parameters,
+      configHash: runtimeForm.value.configHash || undefined
     }
     if (mode.value === 'CREATE') {
       const opened = await dialog.openCreate({
         form: runtimeForm.value,
         initialData: target.initialData,
         parameters: target.parameters,
-        context: {
-          ...target.context,
-          ...target.runtimeContext,
-          runtimeContext: target.runtimeContext || {},
-          params: target.parameters,
-          parameters: target.parameters,
-          configHash:
-            runtimeForm.value.configHash || undefined
-        }
+        context
       })
       if (opened === false) throw new Error('Flow 表单初始化暂时失败，请关闭后重试')
       if (sequence !== loadSequence) return false
       loading.value = false
       return true
     }
-    const opened = await dialog.openView({
+    const row = {
       id: target.recordId,
       entityCode: target.entityCode,
       processInstanceId: target.processInstanceId || undefined,
       name: props.bootstrap.view?.name || '数据详情'
-    }, {
-      form: runtimeForm.value,
-      context: { ...target.context, ...target.runtimeContext, runtimeContext: target.runtimeContext || {} }
-    })
+    }
+    let opened
+    if (mode.value === 'EDIT') {
+      opened = await dialog.openEdit(row, { form: runtimeForm.value, context })
+    } else if (mode.value === 'APPROVE') {
+      const task = approvalTasks.find(item => item.taskId === selectedTaskId.value)
+      if (!task) {
+        loading.value = false
+        return true
+      }
+      // 使用 Flow 任务运行时选择节点表单。启动请求指定的 formId 仅参与记录入口校验。
+      opened = await dialog.openApprove({
+        ...row,
+        currentTaskName: task.taskName || undefined,
+        actionCapabilities: { approve: { actionableTaskId: task.taskId } }
+      }, { context, requireActionCapability: true })
+    } else {
+      opened = await dialog.openView(row, { form: runtimeForm.value, context })
+    }
     if (opened === false) {
-      throw new Error('Flow 记录详情暂时无法加载，请稍后重试')
+      throw new Error('Flow 记录表单暂时无法加载，请稍后重试')
     }
     if (sequence !== loadSequence) return false
     loading.value = false
@@ -231,6 +267,12 @@ function reload() {
 function retryLoad() {
   // 页面首次加载/手工重试由局部错误态承接；宿主调用 reload 保留拒绝语义。
   return reload().catch(() => {})
+}
+
+function selectTask(taskId) {
+  if (!approvalTasks.some(task => task.taskId === taskId) || loading.value) return
+  selectedTaskId.value = taskId
+  void retryLoad()
 }
 
 function submitNativeRecord(submission) {
@@ -292,6 +334,15 @@ onBeforeUnmount(() => {
   gap: 16px;
   padding: 32px;
   color: var(--el-text-color-regular, #475467);
+}
+
+.native-embedded-form__tasks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
 }
 
 .native-embedded-form__spinner {

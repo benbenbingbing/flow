@@ -56,14 +56,6 @@ class EmbedSessionRequestShapeTest {
     }
 
     @Test
-    void exchangePeerAddressUsesOnlyNormalizedSocketLiteral() {
-        assertEquals("127.0.0.1", EmbedSessionController.normalizePeerAddress("127.0.0.1"));
-        assertEquals("0:0:0:0:0:0:0:1", EmbedSessionController.normalizePeerAddress("::1"));
-        assertEquals("unknown", EmbedSessionController.normalizePeerAddress("partner.example"));
-        assertEquals("unknown", EmbedSessionController.normalizePeerAddress(null));
-    }
-
-    @Test
     void sessionHttpAdapterPassesGuardCorrelationWithoutUsingLaunchIdAsRequestId() {
         EmbedSessionExchangeService exchangeService = mock(EmbedSessionExchangeService.class);
         EmbedSessionAuthenticationService authenticationService =

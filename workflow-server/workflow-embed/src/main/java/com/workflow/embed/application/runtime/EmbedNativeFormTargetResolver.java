@@ -2,11 +2,13 @@ package com.workflow.embed.application.runtime;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.workflow.port.embed.EmbedFormPermissionPort.OperationNotAllowedException;
 import com.workflow.port.embed.EmbedFormPermissionPort.Target;
 import com.workflow.port.embed.EmbedFormPermissionPort;
 import com.workflow.embed.application.port.EmbedRuntimeReleasePort;
 import com.workflow.embed.domain.AuthenticatedEmbedSession;
+import com.workflow.embed.domain.EmbedDirectTarget;
 import com.workflow.embed.domain.EmbedErrorCode;
 import com.workflow.embed.domain.EmbedException;
 import com.workflow.embed.domain.EmbedNativeFormTarget;
@@ -14,12 +16,14 @@ import com.workflow.embed.domain.EmbedRuntimeReleaseSnapshot;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import com.workflow.port.process.ProcessTaskPermissionPort.ApprovalTask;
 
 /**
  * 原生表单 Embed 的唯一目标与访问授权入口。
@@ -47,6 +51,7 @@ public class EmbedNativeFormTargetResolver {
     private final EmbedFormPermissionPort accessPort;
     private final ObjectMapper objectMapper;
     private final com.workflow.port.embed.EmbedPublishedFormPort formRuntimePort;
+    private final EmbedDirectFormAccess directAccess;
 
     /**
      * 初始化嵌入式原生表单目标解析器，保存构造参数供后续方法使用。
@@ -60,12 +65,52 @@ public class EmbedNativeFormTargetResolver {
             EmbedRuntimeReleasePort releasePort,
             EmbedFormPermissionPort accessPort,
             com.workflow.port.embed.EmbedPublishedFormPort formRuntimePort,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper, EmbedDirectFormAccess directAccess) {
         this.releasePort = releasePort;
         this.accessPort = accessPort;
         this.formRuntimePort = formRuntimePort;
         this.objectMapper = objectMapper;
+        this.directAccess = directAccess;
     }
+
+    /**
+     * 只恢复由账号签发服务写入的模式与参数；运行时再次检查当前表单和待办，
+     * 避免授权签发后因为记录或任务流转而打开过期的操作。
+     */
+    public DirectForm resolveDirectForm(AuthenticatedEmbedSession session, EmbedNativeFormTarget target) {
+        if (!EmbedDirectTarget.isDirectView(viewKey(session)) || session.context() == null) {
+            return new DirectForm(null, target.parameters(), List.of());
+        }
+        var stored = session.context();
+        Target form = accessTarget(target);
+        Map<String, Object> parameters = target.parameters();
+        if (stored.containsKey("parameters")) {
+            Map<String, Object> supplied = objectMapper.convertValue(stored.get("parameters"),
+                    new TypeReference<Map<String, Object>>() {});
+            parameters = directAccess.resolveParameters(form, supplied);
+        }
+        Object mode = stored.get("formMode");
+        if ("VIEW".equals(session.entryMode()) && "EDIT".equals(mode)) {
+            directAccess.requireEdit(form, target.recordId());
+            return new DirectForm("EDIT", parameters, List.of());
+        }
+        if ("VIEW".equals(session.entryMode()) && "APPROVE".equals(mode)) {
+            String taskId = stored.get("taskId") instanceof String value ? value : null;
+            var tasks = directAccess.approvalTasks(session.flowUserId(), target.entityCode(), target.recordId(),
+                    target.processInstanceId(), taskId);
+            return new DirectForm("APPROVE", parameters, tasks);
+        }
+        return new DirectForm(null, parameters, List.of());
+    }
+
+    /** 仅账号签发的受保护上下文可将原生节点表单关联到直连审批记录。 */
+    public boolean isDirectApproval(AuthenticatedEmbedSession session) {
+        return session.context() != null && "APPROVE".equals(session.context().get("formMode"))
+                && "VIEW".equals(session.entryMode()) && EmbedDirectTarget.isDirectView(viewKey(session));
+    }
+
+    /** bootstrap 用的只读显示坐标，后续写操作继续走 Flow 原生授权。 */
+    public record DirectForm(String mode, Map<String, Object> parameters, List<ApprovalTask> approvalTasks) {}
 
     /**
      * 恢复并授权当前 FORM Session 的固定目标；VIEW 会执行普通 Flow 的权限与
@@ -157,16 +202,18 @@ public class EmbedNativeFormTargetResolver {
                 session, mode, requestedRecordId,
                 rootNavigation && !"LIST".equals(session.entryMode()));
         String processInstanceId = null;
+        String recordListKey = null;
         if ("VIEW".equals(mode) || "APPROVE".equals(mode)) {
             Map<String, Object> trustedFilters = Objects.equals(
                     release.entityCode(), pinned.entityCode())
                     ? fixedContextFilters(release, session.context())
                     : Map.of();
-            processInstanceId = accessPort.authorizeView(
+            var access = accessPort.authorizeView(
                             accessTarget(pinned), recordId,
                             trustedFilters)
-                    .orElseThrow(EmbedNativeFormTargetResolver::notFound)
-                    .processInstanceId();
+                    .orElseThrow(EmbedNativeFormTargetResolver::notFound);
+            processInstanceId = access.processInstanceId();
+            recordListKey = access.recordListKey();
         }
         return new EmbedNativeFormTarget(
                 pinned.entityCode(), pinned.formId(),
@@ -174,7 +221,7 @@ public class EmbedNativeFormTargetResolver {
                 pinned.listKey(), pinned.listReleaseId(),
                 pinned.listReleaseVersion(), mode, recordId,
                 processInstanceId, pinned.initialData(),
-                pinned.parameters(), pinned.context());
+                pinned.parameters(), pinned.context(), recordListKey);
     }
 
     /**

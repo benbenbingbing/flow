@@ -54,18 +54,10 @@ workflow:
     public-key-location: ${WORKFLOW_OPEN_API_PUBLIC_KEY_LOCATION:}
     # 轮换期保留的历史验签公钥，格式为 kid=资源位置，逗号分隔且最多 3 把。
     previous-public-keys: ${WORKFLOW_OPEN_API_PREVIOUS_PUBLIC_KEYS:}
-    # 单个客户端每分钟请求令牌的次数上限。
-    token-client-limit-per-minute: ${WORKFLOW_OPEN_API_TOKEN_CLIENT_LIMIT:30}
-    # 单个来源地址每分钟请求令牌的次数上限。
-    token-address-limit-per-minute: ${WORKFLOW_OPEN_API_TOKEN_ADDRESS_LIMIT:300}
     # 是否使用可信代理转发的地址信息，需同时配置受信任代理网段。
     trust-forwarded-headers: ${WORKFLOW_OPEN_API_TRUST_FORWARDED_HEADERS:false}
     # 受信任代理的 CIDR 列表，以逗号分隔，限定可提供转发地址的代理来源。
     trusted-proxy-cidrs: ${WORKFLOW_OPEN_API_TRUSTED_PROXY_CIDRS:}
-    # 清理过期限流计数的 Spring 六段 cron 表达式，按应用时区调度，减少历史计数积压。
-    rate-limit-cleanup-cron: ${WORKFLOW_OPEN_API_RATE_LIMIT_CLEANUP_CRON:0 20 3 * * *}
-    # 清理故障遗留请求租约的 Spring 六段 cron 表达式，使过期租约定期释放存储空间。
-    request-lease-cleanup-cron: ${WORKFLOW_OPEN_API_REQUEST_LEASE_CLEANUP_CRON:0 */10 * * * *}
   # 流程出站 HTTP 调用的目标限制、超时和载荷上限。
   http:
     # 允许调用的目标主机列表，以逗号分隔，用于限制流程外部访问范围。

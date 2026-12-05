@@ -20,8 +20,6 @@ public class IntegrationApplicationRecord {
     private String description;
     private String ownerOrganizationId;
     private String status;
-    private Integer rateLimitPerMinute;
-    private Integer maxConcurrency;
     private String allowedSourceCidrs;
     private LocalDateTime expiresAt;
     private Long version;

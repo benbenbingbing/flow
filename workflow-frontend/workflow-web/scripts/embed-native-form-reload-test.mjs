@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { babelParse, parse } from '@vue/compiler-sfc'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { createEmbedRuntimeController } from '../src/embed/runtime/embedRuntimeController.js'
 
 const source = await readFile(new URL('../src/embed/runtime/NativeEmbeddedFormPage.vue', import.meta.url), 'utf8')
@@ -11,7 +11,7 @@ const moduleState = new Function(`${descriptor.script.content}\nreturn { nativeF
 const ast = babelParse(script, { sourceType: 'module' })
 const names = [
   'loadSequence', 'closeRequested', 'saveSucceeded', 'pendingReload', 'releaseReloadInteraction', 'lockReloadInteraction',
-  'loadEntityStatuses', 'loadRuntime', 'reload', 'retryLoad', 'handleClosed'
+  'loadEntityStatuses', 'loadRuntime', 'reload', 'retryLoad', 'selectTask', 'handleClosed'
 ]
 // 直接执行生产方法与真实卸载钩子，避免测试复制一套恰好正确的序号判断。
 const selected = ast.program.body.filter(node => names.includes(
@@ -28,14 +28,19 @@ function deferred() {
 }
 
 /** 注入可控制的确认、原生 API 和 Dialog，观察真实刷新方法是否越过生命周期边界。 */
-function nativeForm({ confirm = async () => true, entity, openCreate = async () => {}, bodyChildren = [] } = {}) {
+function nativeForm({ confirm = async () => true, entity, openCreate = async () => {}, bodyChildren = [],
+  approvalTasks = [] } = {}) {
   let unmount
   const calls = []
+  const mode = ref('CREATE')
   const state = {
     ...moduleState,
     globalThis: { document: { body: { children: bodyChildren } } },
     target: { entityCode: 'order', formId: 'form-order', formReleaseVersion: 1 },
-    mode: ref('CREATE'),
+    mode,
+    dataFormMode: computed(() => ['CREATE', 'EDIT'].includes(mode.value)),
+    approvalTasks,
+    selectedTaskId: ref(approvalTasks.length === 1 ? approvalTasks[0].taskId : ''),
     loading: ref(false),
     error: ref(''),
     entityDefinition: ref({ id: 'original-entity' }),
@@ -62,7 +67,7 @@ function nativeForm({ confirm = async () => true, entity, openCreate = async () 
     onBeforeUnmount(callback) { unmount = callback },
     console: { error() {} }
   }
-  const methods = new Function(...Object.keys(state), `${methodsSource}\nreturn { reload, retryLoad, handleClosed }`)(
+  const methods = new Function(...Object.keys(state), `${methodsSource}\nreturn { reload, retryLoad, selectTask, handleClosed }`)(
     ...Object.values(state)
   )
   return { ...state, ...methods, calls, unmount: () => unmount() }
@@ -143,8 +148,42 @@ const failedView = nativeForm()
 failedView.mode.value = 'VIEW'
 failedView.dataFormDialogRef.value = null
 failedView.approvalDialogRef.value = { async openView() { return false } }
-await assert.rejects(failedView.reload(), /记录详情暂时无法加载/)
+await assert.rejects(failedView.reload(), /记录表单暂时无法加载/)
 assert.equal(failedView.loading.value, false)
+
+const edit = nativeForm()
+edit.mode.value = 'EDIT'
+edit.target.recordId = 'record-1'
+edit.target.parameters = { source: 'partner' }
+edit.target.runtimeContext = { rootFormId: 'form-order', recordId: 'record-1' }
+edit.dataFormDialogRef.value.openEdit = async (row, { context }) => {
+  assert.equal(row.id, 'record-1')
+  assert.deepEqual(context.params, { source: 'partner' })
+  assert.deepEqual(context.runtimeContext, { recordId: 'record-1' })
+  edit.calls.push('edit')
+}
+assert.equal(await edit.reload(), true)
+assert.equal(edit.calls.at(-1), 'edit')
+
+const approval = nativeForm({ approvalTasks: [{ taskId: 'task-1' }, { taskId: 'task-2' }] })
+approval.mode.value = 'APPROVE'
+approval.target.processInstanceId = 'process-1'
+approval.dataFormDialogRef.value = null
+approval.approvalDialogRef.value = {
+  async openApprove(row, options) {
+    assert.equal(row.processInstanceId, 'process-1')
+    assert.equal(row.actionCapabilities.approve.actionableTaskId, 'task-2')
+    assert.equal(options.requireActionCapability, true)
+    approval.calls.push('approve')
+  }
+}
+assert.equal(await approval.reload(), true)
+assert.ok(!approval.calls.includes('approve'))
+approval.selectTask('other-task')
+assert.equal(approval.selectedTaskId.value, '')
+approval.selectTask('task-2')
+assert.equal(await approval.reload(), true)
+assert.equal(approval.calls.at(-1), 'approve')
 
 const dialogRoot = { inert: false }
 const openPopper = { inert: false }

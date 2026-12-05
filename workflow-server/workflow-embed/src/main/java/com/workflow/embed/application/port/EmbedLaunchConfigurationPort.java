@@ -8,7 +8,7 @@ import java.util.Optional;
 public interface EmbedLaunchConfigurationPort {
 
     /**
-     * Performs the non-locking preflight read used before the independent Launch quota transaction.
+     * 先读取候选授权，用于按照资源和实体的优先级选择实际签发范围。
      *
      * @param applicationId 应用ID，后续用于查询嵌入式启动记录配置时定位或关联目标
      * @param viewKey 视图键，后续用于授权校验、关联或幂等去重

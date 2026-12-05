@@ -1,4 +1,6 @@
 -- MySQL 8.0 项目空库初始化脚本；平台基础表 DDL 直接导出自当前项目数据库。
+-- 2026-12-05 同步至 V155，合并开放集成和嵌入接入手册菜单。
+-- 2026-12-05 同步至 V154，移除开放集成请求配额及嵌入活跃会话计数。
 -- 2026-12-03 同步至 V151，新增实体列表入口数据权限配置表。
 -- 2026-11-25 同步至 V146，动态实体提交人字段升级为用户单选关系；空库结构及种子不变。
 -- 2026-11-26 同步至 V147，新增供通用下拉使用的实体状态只读接口种子。
@@ -1598,165 +1600,73 @@ CREATE TABLE `config_migration_asset_dependency` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `embed_allowed_origin` (
-  `grant_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '授权ID。',
-  `origin` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '来源。',
-  `create_time` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间。',
-  PRIMARY KEY (`grant_id`,`origin`),
-  CONSTRAINT `fk_embed_allowed_origin_grant` FOREIGN KEY (`grant_id`) REFERENCES `embed_application_grant` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `chk_embed_allowed_origin_format` CHECK (regexp_like(`origin`,_utf8mb4'^https://[^/?#]+$'))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='嵌入父页面来源表';
+
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `embed_application_grant` (
   `id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '主键ID。',
+  `entity_code` varchar(100) NOT NULL COMMENT '授权实体编码，指定资源必须属于该实体。',
+  `resource_target` varchar(206) NOT NULL COMMENT '资源坐标，星号表示该实体下所有已发布表单和列表。',
   `application_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '应用ID。',
   `view_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '视图ID。',
-  `identity_provider_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '身份提供方ID。',
   `status` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE' COMMENT '状态；CHECK 枚举：\\\'ACTIVE\\\',\\\'DISABLED\\\',\\\'REVOKED\\\'。',
-  `trusted_subject_assertion` tinyint NOT NULL DEFAULT '0' COMMENT '是否信任人员断言；CHECK 枚举：0,1。',
-  `revision_mode` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'FOLLOW_ACTIVE' COMMENT '修订号模式。',
-  `pinned_revision` bigint DEFAULT NULL COMMENT '固定修订号。',
   `capability_ceiling_json` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '能力上限JSON。',
-  `max_active_sessions_per_user` int NOT NULL DEFAULT '1' COMMENT '每用户最大活跃会话数。',
   `max_session_seconds` int NOT NULL DEFAULT '1800' COMMENT '会话最长秒数。',
-  `launch_limit_per_minute` int NOT NULL DEFAULT '60' COMMENT '每分钟启动上限。',
-  `runtime_limit_per_minute` int NOT NULL DEFAULT '600' COMMENT '每分钟运行请求上限。',
-  `max_concurrency` int NOT NULL DEFAULT '10' COMMENT '最大并发数。',
   `expires_at` datetime(6) DEFAULT NULL COMMENT '过期时间。',
-  `lock_version` bigint NOT NULL DEFAULT '1' COMMENT '锁版本。',
   `security_version` bigint NOT NULL DEFAULT '1' COMMENT '安全版本。',
   `create_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '创建人。',
   `create_time` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间。',
   `update_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '修改人。',
   `update_time` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。',
-  `revoked_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '撤销人。',
-  `revoked_at` datetime(6) DEFAULT NULL COMMENT '撤销时间。',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_embed_grant_application_view` (`application_id`,`view_id`),
   KEY `idx_embed_grant_status_expiry` (`status`,`expires_at`),
-  KEY `idx_embed_grant_provider_status` (`identity_provider_id`,`status`),
   KEY `fk_embed_grant_view` (`view_id`),
   CONSTRAINT `fk_embed_grant_application` FOREIGN KEY (`application_id`) REFERENCES `integration_application` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_embed_grant_provider` FOREIGN KEY (`identity_provider_id`) REFERENCES `embed_identity_provider` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_embed_grant_view` FOREIGN KEY (`view_id`) REFERENCES `embed_view` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `chk_embed_grant_capabilities` CHECK ((json_valid(`capability_ceiling_json`) and (length(`capability_ceiling_json`) <= 65536))),
-  CONSTRAINT `chk_embed_grant_limits` CHECK (((`max_active_sessions_per_user` between 1 and 10000) and (`max_session_seconds` between 60 and 86400) and (`launch_limit_per_minute` between 1 and 10000) and (`runtime_limit_per_minute` between 1 and 100000) and (`max_concurrency` between 1 and 1000))),
-  CONSTRAINT `chk_embed_grant_revision_mode` CHECK ((((`revision_mode` = _utf8mb4'FOLLOW_ACTIVE') and (`pinned_revision` is null)) or ((`revision_mode` = _utf8mb4'PINNED') and (`pinned_revision` > 0)))),
-  CONSTRAINT `chk_embed_grant_revocation` CHECK ((((`status` = _utf8mb4'REVOKED') and (`revoked_by` is not null) and (`revoked_at` is not null)) or ((`status` <> _utf8mb4'REVOKED') and (`revoked_by` is null) and (`revoked_at` is null)))),
+  CONSTRAINT `chk_embed_grant_session_ttl` CHECK (`max_session_seconds` BETWEEN 60 AND 86400),
   CONSTRAINT `chk_embed_grant_status` CHECK ((`status` in (_utf8mb4'ACTIVE',_utf8mb4'DISABLED',_utf8mb4'REVOKED'))),
-  CONSTRAINT `chk_embed_grant_trusted_subject` CHECK ((`trusted_subject_assertion` in (0,1))),
-  CONSTRAINT `chk_embed_grant_versions` CHECK (((`lock_version` > 0) and (`security_version` > 0)))
+  CONSTRAINT `chk_embed_grant_versions` CHECK (`security_version` > 0),
+  KEY `idx_embed_grant_resource` (`application_id`,`entity_code`,`resource_target`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='嵌入视图应用授权表';
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `embed_assertion_replay` (
-  `provider_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '提供方ID。',
+  `application_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '接入系统 ID，防重放记录按应用隔离。',
   `jti_digest` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT 'jti摘要。',
   `expires_at` datetime(6) NOT NULL COMMENT '过期时间。',
   `create_time` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间。',
   `update_time` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。',
-  PRIMARY KEY (`provider_id`,`jti_digest`),
+  PRIMARY KEY (`application_id`,`jti_digest`),
   KEY `idx_embed_assertion_replay_expiry` (`expires_at`),
-  CONSTRAINT `fk_embed_assertion_replay_provider` FOREIGN KEY (`provider_id`) REFERENCES `embed_identity_provider` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `chk_embed_assertion_replay_digest` CHECK (regexp_like(`jti_digest`,_utf8mb4'^[0-9a-f]{64}$')),
   CONSTRAINT `chk_embed_assertion_replay_expiry` CHECK ((`expires_at` > `create_time`))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='人员断言防重放表';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='嵌入用户身份信封防重放表';
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `embed_external_identity_binding` (
-  `id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '主键ID。',
-  `application_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '应用ID。',
-  `identity_provider_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '身份提供方ID。',
-  `subject_digest` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '主体摘要。',
-  `subject_digest_key_version` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '主体摘要键版本。',
-  `subject_hint` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '主体提示。',
-  `flow_user_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT 'Flow用户ID。',
-  `status` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE' COMMENT '状态；CHECK 枚举：\\\'ACTIVE\\\',\\\'DISABLED\\\',\\\'REVOKED\\\'。',
-  `binding_version` bigint NOT NULL DEFAULT '1' COMMENT '绑定版本。',
-  `effective_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '生效时间。',
-  `expires_at` datetime(6) DEFAULT NULL COMMENT '过期时间。',
-  `create_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '创建人。',
-  `create_time` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间。',
-  `update_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '修改人。',
-  `update_time` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。',
-  `revoked_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '撤销人。',
-  `revoked_at` datetime(6) DEFAULT NULL COMMENT '撤销时间。',
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_embed_binding_subject` (`application_id`,`identity_provider_id`,`subject_digest`),
-  KEY `idx_embed_binding_flow_user` (`flow_user_id`,`status`),
-  KEY `idx_embed_binding_expiry` (`status`,`expires_at`),
-  KEY `fk_embed_binding_provider` (`identity_provider_id`),
-  CONSTRAINT `fk_embed_binding_application` FOREIGN KEY (`application_id`) REFERENCES `integration_application` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_embed_binding_flow_user` FOREIGN KEY (`flow_user_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_embed_binding_provider` FOREIGN KEY (`identity_provider_id`) REFERENCES `embed_identity_provider` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `chk_embed_binding_digest` CHECK (regexp_like(`subject_digest`,_utf8mb4'^[0-9a-f]{64}$')),
-  CONSTRAINT `chk_embed_binding_revocation` CHECK ((((`status` = _utf8mb4'REVOKED') and (`revoked_by` is not null) and (`revoked_at` is not null)) or ((`status` <> _utf8mb4'REVOKED') and (`revoked_by` is null) and (`revoked_at` is null)))),
-  CONSTRAINT `chk_embed_binding_status` CHECK ((`status` in (_utf8mb4'ACTIVE',_utf8mb4'DISABLED',_utf8mb4'REVOKED'))),
-  CONSTRAINT `chk_embed_binding_version` CHECK ((`binding_version` > 0)),
-  CONSTRAINT `chk_embed_binding_window` CHECK (((`expires_at` is null) or (`expires_at` > `effective_at`)))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='外部主体用户绑定表';
+
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `embed_identity_provider` (
-  `id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '主键ID。',
-  `name` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '名称。',
-  `type` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '类型；CHECK 枚举：\\\'SIGNED_JWT\\\',\\\'TRUSTED_EXTERNAL_ID\\\'。',
-  `status` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE' COMMENT '状态；CHECK 枚举：\\\'ACTIVE\\\',\\\'DISABLED\\\',\\\'REVOKED\\\'。',
-  `issuer` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '发行者。',
-  `issuer_uniqueness_key` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci GENERATED ALWAYS AS (coalesce(`issuer`,_utf8mb4'<trusted-external-id>')) STORED COMMENT '发行者唯一性键；数据库生成，表达式见本表实现说明。',
-  `subject_namespace` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '主体命名空间。',
-  `audiences_json` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '受众集合JSON。',
-  `algorithms_json` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '算法集合JSON。',
-  `jwks_mode` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'JWKS模式；CHECK 枚举：\\\'STATIC_JWK_SET\\\',\\\'REMOTE_JWKS\\\'。',
-  `jwks_json` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci COMMENT 'JWKSJSON。',
-  `jwks_url` varchar(2048) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'JWKSURL。',
-  `clock_skew_seconds` int NOT NULL DEFAULT '30' COMMENT '允许时钟偏差秒数。',
-  `max_assertion_lifetime_seconds` int NOT NULL DEFAULT '60' COMMENT '断言最长有效秒数。',
-  `key_version` bigint NOT NULL DEFAULT '1' COMMENT '键版本。',
-  `lock_version` bigint NOT NULL DEFAULT '1' COMMENT '锁版本。',
-  `security_version` bigint NOT NULL DEFAULT '1' COMMENT '安全版本。',
-  `create_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '创建人。',
-  `create_time` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间。',
-  `update_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '修改人。',
-  `update_time` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。',
-  `revoked_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '撤销人。',
-  `revoked_at` datetime(6) DEFAULT NULL COMMENT '撤销时间。',
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_embed_identity_provider_issuer_ns` (`type`,`issuer_uniqueness_key`,`subject_namespace`),
-  KEY `idx_embed_identity_provider_status` (`status`,`update_time`),
-  CONSTRAINT `chk_embed_provider_json` CHECK ((json_valid(`audiences_json`) and json_valid(`algorithms_json`) and ((`jwks_json` is null) or json_valid(`jwks_json`)) and (length(`audiences_json`) <= 65536) and (length(`algorithms_json`) <= 65536) and ((`jwks_json` is null) or (length(`jwks_json`) <= 262144)))),
-  CONSTRAINT `chk_embed_provider_jwks_mode` CHECK (((`jwks_mode` is null) or (`jwks_mode` in (_utf8mb4'STATIC_JWK_SET',_utf8mb4'REMOTE_JWKS')))),
-  CONSTRAINT `chk_embed_provider_material` CHECK ((((`type` = _utf8mb4'SIGNED_JWT') and (`issuer` is not null) and (((`jwks_mode` = _utf8mb4'STATIC_JWK_SET') and (`jwks_json` is not null) and (`jwks_url` is null)) or ((`jwks_mode` = _utf8mb4'REMOTE_JWKS') and (`jwks_json` is null) and (`jwks_url` like _utf8mb4'https://%')))) or ((`type` = _utf8mb4'TRUSTED_EXTERNAL_ID') and (`issuer` is null) and (`jwks_mode` is null) and (`jwks_json` is null) and (`jwks_url` is null)))),
-  CONSTRAINT `chk_embed_provider_revocation` CHECK ((((`status` = _utf8mb4'REVOKED') and (`revoked_by` is not null) and (`revoked_at` is not null)) or ((`status` <> _utf8mb4'REVOKED') and (`revoked_by` is null) and (`revoked_at` is null)))),
-  CONSTRAINT `chk_embed_provider_status` CHECK ((`status` in (_utf8mb4'ACTIVE',_utf8mb4'DISABLED',_utf8mb4'REVOKED'))),
-  CONSTRAINT `chk_embed_provider_timing` CHECK (((`clock_skew_seconds` between 0 and 300) and (`max_assertion_lifetime_seconds` between 1 and 300))),
-  CONSTRAINT `chk_embed_provider_type` CHECK ((`type` in (_utf8mb4'SIGNED_JWT',_utf8mb4'TRUSTED_EXTERNAL_ID'))),
-  CONSTRAINT `chk_embed_provider_versions` CHECK (((`key_version` > 0) and (`lock_version` > 0) and (`security_version` > 0)))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='嵌入身份提供方表';
+
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `embed_launch` (
   `id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '主键ID。',
+  `identity_source_key` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '同步用户的来源键，用于换取会话时复核身份。',
   `application_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '应用ID。',
   `grant_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '授权ID。',
   `view_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '视图ID。',
   `view_release_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '视图发布ID。',
-  `identity_provider_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '身份提供方ID。',
-  `provider_security_version` bigint NOT NULL COMMENT '提供方安全版本。',
   `application_version` bigint NOT NULL COMMENT '应用版本。',
   `grant_security_version` bigint NOT NULL COMMENT '授权安全版本。',
   `view_security_version` bigint NOT NULL COMMENT '视图安全版本。',
   `flow_user_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT 'Flow用户ID。',
-  `identity_binding_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '身份绑定ID。',
-  `binding_version` bigint NOT NULL COMMENT '绑定版本。',
-  `subject_digest` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '主体摘要。',
-  `subject_digest_key_version` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '主体摘要键版本。',
   `parent_origin` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '父级来源。',
   `channel_id` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '通道ID。',
   `entry_mode` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '入口模式；CHECK 枚举：\\\'LIST\\\',\\\'CREATE\\\' / \\\'VIEW\\\',\\\'EDIT\\\'。',
@@ -1788,22 +1698,18 @@ CREATE TABLE `embed_launch` (
   KEY `idx_embed_launch_expiry` (`status`,`expires_at`),
   KEY `idx_embed_launch_cleanup` (`status`,`update_time`,`id`),
   KEY `idx_embed_launch_application_view` (`application_id`,`view_id`,`create_time`),
-  KEY `idx_embed_launch_binding_status` (`identity_binding_id`,`status`),
   KEY `fk_embed_launch_grant` (`grant_id`),
   KEY `fk_embed_launch_view` (`view_id`),
   KEY `fk_embed_launch_release` (`view_release_id`),
-  KEY `fk_embed_launch_provider` (`identity_provider_id`),
   KEY `fk_embed_launch_flow_user` (`flow_user_id`),
   CONSTRAINT `fk_embed_launch_application` FOREIGN KEY (`application_id`) REFERENCES `integration_application` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_embed_launch_binding` FOREIGN KEY (`identity_binding_id`) REFERENCES `embed_external_identity_binding` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_embed_launch_flow_user` FOREIGN KEY (`flow_user_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_embed_launch_grant` FOREIGN KEY (`grant_id`) REFERENCES `embed_application_grant` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_embed_launch_provider` FOREIGN KEY (`identity_provider_id`) REFERENCES `embed_identity_provider` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_embed_launch_release` FOREIGN KEY (`view_release_id`) REFERENCES `embed_view_release` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_embed_launch_view` FOREIGN KEY (`view_id`) REFERENCES `embed_view` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `chk_embed_launch_context` CHECK ((json_valid(`context_ciphertext`) and (length(`context_ciphertext`) <= 65536) and (char_length(`context_cipher_key_version`) > 0) and (char_length(`context_digest_key_version`) > 0) and (char_length(`subject_digest_key_version`) > 0))),
+  CONSTRAINT `chk_embed_launch_context` CHECK ((json_valid(`context_ciphertext`) and (length(`context_ciphertext`) <= 65536) and (char_length(`context_cipher_key_version`) > 0) and (char_length(`context_digest_key_version`) > 0))),
   CONSTRAINT `chk_embed_launch_digest_keys` CHECK (((((`source_ip_digest` is null) and (`source_ip_digest_key_version` is null)) or ((`source_ip_digest` is not null) and (`source_ip_digest_key_version` is not null))) and (((`user_agent_digest` is null) and (`user_agent_digest_key_version` is null)) or ((`user_agent_digest` is not null) and (`user_agent_digest_key_version` is not null))))),
-  CONSTRAINT `chk_embed_launch_digests` CHECK ((regexp_like(`subject_digest`,_utf8mb4'^[0-9a-f]{64}$') and regexp_like(`context_digest`,_utf8mb4'^[0-9a-f]{64}$') and regexp_like(`launch_code_digest`,_utf8mb4'^[0-9a-f]{64}$') and ((`source_ip_digest` is null) or regexp_like(`source_ip_digest`,_utf8mb4'^[0-9a-f]{64}$')) and ((`user_agent_digest` is null) or regexp_like(`user_agent_digest`,_utf8mb4'^[0-9a-f]{64}$')))),
+  CONSTRAINT `chk_embed_launch_digests` CHECK ((regexp_like(`context_digest`,_utf8mb4'^[0-9a-f]{64}$') and regexp_like(`launch_code_digest`,_utf8mb4'^[0-9a-f]{64}$') and ((`source_ip_digest` is null) or regexp_like(`source_ip_digest`,_utf8mb4'^[0-9a-f]{64}$')) and ((`user_agent_digest` is null) or regexp_like(`user_agent_digest`,_utf8mb4'^[0-9a-f]{64}$')))),
   CONSTRAINT `chk_embed_launch_entry` CHECK ((((`entry_mode` in (_utf8mb4'LIST',_utf8mb4'CREATE')) and (`record_id` is null)) or ((`entry_mode` in (_utf8mb4'VIEW',_utf8mb4'EDIT')) and (`record_id` is not null)))),
   CONSTRAINT `chk_embed_launch_expiry` CHECK ((`expires_at` > `create_time`)),
   CONSTRAINT `chk_embed_launch_form_presentation` CHECK ((`ui_form_presentation` in (_utf8mb4'seamless',_utf8mb4'dialog'))),
@@ -1811,7 +1717,7 @@ CREATE TABLE `embed_launch` (
   CONSTRAINT `chk_embed_launch_origin` CHECK (regexp_like(`parent_origin`,_utf8mb4'^https://[^/?#]+$')),
   CONSTRAINT `chk_embed_launch_status` CHECK ((`status` in (_utf8mb4'ISSUED',_utf8mb4'CONSUMED',_utf8mb4'EXPIRED',_utf8mb4'REVOKED'))),
   CONSTRAINT `chk_embed_launch_theme` CHECK ((`ui_theme` in (_utf8mb4'light',_utf8mb4'dark',_utf8mb4'system'))),
-  CONSTRAINT `chk_embed_launch_versions` CHECK (((`provider_security_version` > 0) and (`application_version` >= 0) and (`grant_security_version` > 0) and (`view_security_version` > 0) and (`binding_version` > 0)))
+  CONSTRAINT `chk_embed_launch_versions` CHECK (`application_version` >= 0 AND `grant_security_version` > 0 AND `view_security_version` > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='嵌入一次性启动凭据表';
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -1845,17 +1751,14 @@ CREATE TABLE `embed_operation_receipt` (
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `embed_session` (
   `id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '主键ID。',
+  `identity_source_key` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '同步用户的来源键，用于每次会话鉴权复核身份。',
   `session_token_digest` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '会话令牌摘要。',
   `launch_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '启动ID。',
   `application_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '应用ID。',
   `grant_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '授权ID。',
   `view_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '视图ID。',
   `view_release_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '视图发布ID。',
-  `identity_provider_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '身份提供方ID。',
-  `provider_security_version` bigint NOT NULL COMMENT '提供方安全版本。',
   `flow_user_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT 'Flow用户ID。',
-  `identity_binding_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '身份绑定ID。',
-  `binding_version` bigint NOT NULL COMMENT '绑定版本。',
   `parent_origin` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '父级来源。',
   `channel_id` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '通道ID。',
   `entry_mode` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '入口模式；CHECK 枚举：\\\'LIST\\\',\\\'CREATE\\\' / \\\'VIEW\\\',\\\'EDIT\\\'。',
@@ -1874,8 +1777,7 @@ CREATE TABLE `embed_session` (
   `grant_security_version` bigint NOT NULL COMMENT '授权安全版本。',
   `view_security_version` bigint NOT NULL COMMENT '视图安全版本。',
   `status` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE' COMMENT '状态；CHECK 枚举：\\\'ACTIVE\\\',\\\'LOGGED_OUT\\\',\\\'EXPIRED\\\',\\\'REVOKED\\\' / \\\'LOGGED_OUT\\\',\\\'EXPIRED\\\'。',
-  `slot_released` tinyint NOT NULL DEFAULT '0' COMMENT '会话名额是否已释放。',
-  `slot_released_at` datetime(6) DEFAULT NULL COMMENT '会话名额释放时间。',
+  `terminated_at` datetime(6) DEFAULT NULL COMMENT '会话终止时间，供终态上下文擦除和历史清理使用。',
   `issued_at` datetime(6) NOT NULL COMMENT '签发时间。',
   `last_seen_at` datetime(6) NOT NULL COMMENT '最近活动时间。',
   `idle_expires_at` datetime(6) NOT NULL COMMENT '空闲过期时间。',
@@ -1892,21 +1794,16 @@ CREATE TABLE `embed_session` (
   UNIQUE KEY `uk_embed_session_token_digest` (`session_token_digest`),
   UNIQUE KEY `uk_embed_session_launch` (`launch_id`),
   KEY `idx_embed_session_expiry` (`status`,`idle_expires_at`,`absolute_expires_at`),
-  KEY `idx_embed_session_counter_reconcile` (`status`,`slot_released`,`grant_id`,`flow_user_id`),
-  KEY `idx_embed_session_terminal_cleanup` (`status`,`slot_released_at`,`id`),
+  KEY `idx_embed_session_terminal_cleanup` (`status`,`terminated_at`,`id`),
   KEY `idx_embed_session_application` (`application_id`,`status`),
   KEY `idx_embed_session_view` (`view_id`,`status`),
   KEY `idx_embed_session_user` (`flow_user_id`,`status`),
   KEY `fk_embed_session_grant` (`grant_id`),
   KEY `fk_embed_session_release` (`view_release_id`),
-  KEY `fk_embed_session_provider` (`identity_provider_id`),
-  KEY `fk_embed_session_binding` (`identity_binding_id`),
   CONSTRAINT `fk_embed_session_application` FOREIGN KEY (`application_id`) REFERENCES `integration_application` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_embed_session_binding` FOREIGN KEY (`identity_binding_id`) REFERENCES `embed_external_identity_binding` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_embed_session_flow_user` FOREIGN KEY (`flow_user_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_embed_session_grant` FOREIGN KEY (`grant_id`) REFERENCES `embed_application_grant` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_embed_session_launch` FOREIGN KEY (`launch_id`) REFERENCES `embed_launch` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_embed_session_provider` FOREIGN KEY (`identity_provider_id`) REFERENCES `embed_identity_provider` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_embed_session_release` FOREIGN KEY (`view_release_id`) REFERENCES `embed_view_release` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_embed_session_view` FOREIGN KEY (`view_id`) REFERENCES `embed_view` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `chk_embed_session_context` CHECK ((json_valid(`context_ciphertext`) and json_valid(`capability_snapshot_json`) and (length(`context_ciphertext`) <= 65536) and (length(`capability_snapshot_json`) <= 65536) and (char_length(`context_cipher_key_version`) > 0) and (char_length(`context_digest_key_version`) > 0))),
@@ -1915,56 +1812,27 @@ CREATE TABLE `embed_session` (
   CONSTRAINT `chk_embed_session_entry` CHECK ((((`entry_mode` in (_utf8mb4'LIST',_utf8mb4'CREATE')) and (`record_id` is null)) or ((`entry_mode` in (_utf8mb4'VIEW',_utf8mb4'EDIT')) and (`record_id` is not null)))),
   CONSTRAINT `chk_embed_session_form_presentation` CHECK ((`ui_form_presentation` in (_utf8mb4'seamless',_utf8mb4'dialog'))),
   CONSTRAINT `chk_embed_session_origin` CHECK (regexp_like(`parent_origin`,_utf8mb4'^https://[^/?#]+$')),
-  CONSTRAINT `chk_embed_session_slot` CHECK ((((`status` = _utf8mb4'ACTIVE') and (`slot_released` = 0) and (`slot_released_at` is null)) or ((`status` in (_utf8mb4'LOGGED_OUT',_utf8mb4'EXPIRED')) and (`slot_released` = 1) and (`slot_released_at` is not null) and (`revoked_at` is null) and (`revoke_reason` is null)) or ((`status` = _utf8mb4'REVOKED') and (`slot_released` = 1) and (`slot_released_at` is not null) and (`revoked_at` is not null) and (`revoke_reason` is not null)))),
+  CONSTRAINT `chk_embed_session_termination` CHECK ((`status` = 'ACTIVE' AND `terminated_at` IS NULL) OR (`status` IN ('LOGGED_OUT','EXPIRED') AND `terminated_at` IS NOT NULL AND `revoked_at` IS NULL AND `revoke_reason` IS NULL) OR (`status` = 'REVOKED' AND `terminated_at` IS NOT NULL AND `revoked_at` IS NOT NULL AND `revoke_reason` IS NOT NULL)),
   CONSTRAINT `chk_embed_session_status` CHECK ((`status` in (_utf8mb4'ACTIVE',_utf8mb4'LOGGED_OUT',_utf8mb4'EXPIRED',_utf8mb4'REVOKED'))),
   CONSTRAINT `chk_embed_session_theme` CHECK ((`ui_theme` in (_utf8mb4'light',_utf8mb4'dark',_utf8mb4'system'))),
   CONSTRAINT `chk_embed_session_time_window` CHECK (((`issued_at` <= `last_seen_at`) and (`issued_at` < `idle_expires_at`) and (`idle_expires_at` <= `absolute_expires_at`))),
-  CONSTRAINT `chk_embed_session_versions` CHECK (((`provider_security_version` > 0) and (`application_version` >= 0) and (`grant_security_version` > 0) and (`view_security_version` > 0) and (`binding_version` > 0)))
+  CONSTRAINT `chk_embed_session_versions` CHECK (`application_version` >= 0 AND `grant_security_version` > 0 AND `view_security_version` > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='嵌入运行会话表';
-/*!40101 SET character_set_client = @saved_cs_client */;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `embed_session_counter` (
-  `grant_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '授权ID。',
-  `flow_user_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT 'Flow用户ID。',
-  `active_count` int NOT NULL DEFAULT '0' COMMENT '活跃数量。',
-  `lock_version` bigint NOT NULL DEFAULT '0' COMMENT '锁版本。',
-  `create_time` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间。',
-  `update_time` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。',
-  PRIMARY KEY (`grant_id`,`flow_user_id`),
-  KEY `fk_embed_session_counter_user` (`flow_user_id`),
-  CONSTRAINT `fk_embed_session_counter_grant` FOREIGN KEY (`grant_id`) REFERENCES `embed_application_grant` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_embed_session_counter_user` FOREIGN KEY (`flow_user_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `chk_embed_session_counter_count` CHECK ((`active_count` >= 0)),
-  CONSTRAINT `chk_embed_session_counter_lock` CHECK ((`lock_version` >= 0))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='嵌入活跃会话计数表';
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `embed_view` (
   `id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '主键ID。',
   `view_key` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '视图键。',
-  `name` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '名称。',
-  `description` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '说明。',
   `surface_type` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '界面类型；CHECK 枚举：\\\'LIST\\\',\\\'FORM\\\'。',
-  `status` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'DRAFT' COMMENT '状态；CHECK 枚举：\\\'DRAFT\\\',\\\'ACTIVE\\\',\\\'DISABLED\\\',\\\'RETIRED\\\'。',
-  `draft_config_json` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '草稿配置JSON。',
-  `draft_revision` bigint NOT NULL DEFAULT '1' COMMENT '草稿修订号。',
-  `published_release_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '发布发布ID。',
-  `lock_version` bigint NOT NULL DEFAULT '1' COMMENT '锁版本。',
+  `status` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE' COMMENT '状态；CHECK 枚举：\\\'DRAFT\\\',\\\'ACTIVE\\\',\\\'DISABLED\\\',\\\'RETIRED\\\'。',
   `security_version` bigint NOT NULL DEFAULT '1' COMMENT '安全版本。',
-  `create_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '创建人。',
-  `create_time` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间。',
-  `update_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '修改人。',
-  `update_time` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_embed_view_key` (`view_key`),
-  KEY `idx_embed_view_status` (`status`,`update_time`),
-  CONSTRAINT `chk_embed_view_draft_json` CHECK ((json_valid(`draft_config_json`) and (length(`draft_config_json`) <= 262144))),
   CONSTRAINT `chk_embed_view_status` CHECK ((`status` in (_utf8mb4'DRAFT',_utf8mb4'ACTIVE',_utf8mb4'DISABLED',_utf8mb4'RETIRED'))),
   CONSTRAINT `chk_embed_view_surface` CHECK ((`surface_type` in (_utf8mb4'LIST',_utf8mb4'FORM'))),
-  CONSTRAINT `chk_embed_view_versions` CHECK (((`draft_revision` > 0) and (`lock_version` > 0) and (`security_version` > 0)))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='嵌入视图草稿表';
+  CONSTRAINT `chk_embed_view_versions` CHECK (`security_version` > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='嵌入发布快照分组表';
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -1989,7 +1857,6 @@ CREATE TABLE `embed_view_release` (
   `ui_config_json` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '界面配置JSON。',
   `config_json` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '配置JSON。',
   `config_hash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '配置哈希。',
-  `release_note` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '发布说明。',
   `published_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '发布人。',
   `published_at` datetime(6) NOT NULL COMMENT '发布时间。',
   `create_time` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间。',
@@ -2899,22 +2766,6 @@ CREATE TABLE `FLW_RU_BATCH_PART` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `integration_api_request_lease` (
-  `lease_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '租约ID。',
-  `application_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '应用ID。',
-  `scope_key` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '并发配额范围键：区分请求类别的内部键，不表示 OAuth Scope。',
-  `expires_at` datetime(6) NOT NULL COMMENT '过期时间。',
-  `create_time` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间。',
-  `update_time` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。',
-  PRIMARY KEY (`lease_id`),
-  KEY `idx_integration_api_lease_application` (`application_id`,`expires_at`),
-  KEY `idx_integration_api_lease_expiry` (`expires_at`),
-  KEY `idx_integration_api_lease_scope` (`application_id`,`scope_key`,`expires_at`),
-  CONSTRAINT `fk_integration_api_lease_application` FOREIGN KEY (`application_id`) REFERENCES `integration_application` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Embed 请求并发租约表';
-/*!40101 SET character_set_client = @saved_cs_client */;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `integration_application` (
   `id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '主键ID。',
   `client_id` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '客户端ID。',
@@ -2922,8 +2773,6 @@ CREATE TABLE `integration_application` (
   `description` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '说明。',
   `owner_organization_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '所有者组织ID。',
   `status` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE' COMMENT '状态；CHECK 枚举：\\\'ACTIVE\\\',\\\'DISABLED\\\',\\\'REVOKED\\\'。',
-  `rate_limit_per_minute` int NOT NULL DEFAULT '60' COMMENT '每分钟请求上限。',
-  `max_concurrency` int NOT NULL DEFAULT '10' COMMENT '最大并发数。',
   `allowed_source_cidrs` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci COMMENT '允许的来源网段集合。',
   `expires_at` datetime(6) DEFAULT NULL COMMENT '过期时间。',
   `version` bigint NOT NULL DEFAULT '0' COMMENT '版本号。',
@@ -2936,13 +2785,25 @@ CREATE TABLE `integration_application` (
   KEY `idx_integration_application_owner` (`owner_organization_id`,`status`),
   KEY `idx_integration_application_status_expiry` (`status`,`expires_at`),
   CONSTRAINT `chk_integration_application_cidrs` CHECK (((`allowed_source_cidrs` is null) or json_valid(`allowed_source_cidrs`))),
-  CONSTRAINT `chk_integration_application_concurrency` CHECK ((`max_concurrency` between 1 and 1000)),
-  CONSTRAINT `chk_integration_application_rate_limit` CHECK ((`rate_limit_per_minute` between 1 and 10000)),
   CONSTRAINT `chk_integration_application_status` CHECK ((`status` in (_utf8mb4'ACTIVE',_utf8mb4'DISABLED',_utf8mb4'REVOKED')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='外部集成应用表';
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `embed_application_setting` (
+  `application_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '接入系统 ID，应用级嵌入设置的主键。',
+  `source_code` varchar(64) NOT NULL COMMENT '外部身份同步来源编码，用于将宿主用户解析为 Flow 用户。',
+  `parent_origin` varchar(255) NOT NULL COMMENT '获准承载嵌入页面的精确 HTTPS Origin。',
+  `key_ciphertext` varchar(1024) NOT NULL COMMENT '用户身份加密密钥的密文，仅供后端签发时解密。',
+  `key_cipher_version` varchar(64) NOT NULL COMMENT '保护应用密钥时使用的平台密钥版本。',
+  `edit_version` bigint DEFAULT 1 NOT NULL COMMENT '编辑版本，用于阻止并发保存覆盖。',
+  PRIMARY KEY (`application_id`),
+  CONSTRAINT `fk_embed_setting_application` FOREIGN KEY (`application_id`) REFERENCES `integration_application` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `chk_embed_setting_version` CHECK (`edit_version` > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='应用嵌入接入设置表';
+
+ALTER TABLE `embed_assertion_replay` ADD CONSTRAINT `fk_embed_replay_application` FOREIGN KEY (`application_id`) REFERENCES `integration_application` (`id`) ON DELETE RESTRICT;
+
 CREATE TABLE `integration_application_credential` (
   `id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '主键ID。',
   `application_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '应用ID。',
@@ -2995,19 +2856,6 @@ CREATE TABLE `integration_idempotency_record` (
   CONSTRAINT `chk_integration_idempotency_response` CHECK ((((`status` = _utf8mb4'SUCCEEDED') and (`resource_type` is not null) and (`resource_id` is not null) and (`response_status` between 200 and 299) and (`response_body` is not null) and json_valid(`response_body`)) or ((`status` <> _utf8mb4'SUCCEEDED') and (`response_status` is null) and (`response_body` is null)))),
   CONSTRAINT `chk_integration_idempotency_status` CHECK ((`status` in (_utf8mb4'PROCESSING',_utf8mb4'SUCCEEDED',_utf8mb4'FAILED_RETRYABLE')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Embed 写入幂等记录表';
-/*!40101 SET character_set_client = @saved_cs_client */;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `integration_rate_limit_bucket` (
-  `bucket_key` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '桶键。',
-  `window_epoch` bigint NOT NULL COMMENT '窗口时间戳。',
-  `request_count` int NOT NULL DEFAULT '0' COMMENT '请求数量。',
-  `create_time` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间。',
-  `update_time` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。',
-  PRIMARY KEY (`bucket_key`,`window_epoch`),
-  KEY `idx_integration_rate_bucket_updated` (`update_time`),
-  CONSTRAINT `chk_integration_rate_bucket_count` CHECK ((`request_count` >= 0))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='集成应用限流桶表';
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -4759,7 +4607,7 @@ CREATE TABLE `sys_identity_source_binding` (
   PRIMARY KEY (`source_key`),
   UNIQUE KEY `uk_identity_source_local` (`object_type`,`local_id`),
   KEY `idx_identity_parent` (`parent_source_key`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='外部数据对象到产品身份的映射；与 Embed 登录主体绑定分别维护';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='外部数据对象到 Flow 身份的映射，嵌入会话按用户来源键复核身份';
 
 CREATE TABLE `workflow_schema_change` (
   `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '主键ID。',
@@ -5037,12 +4885,7 @@ INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `so
 INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('custom_list_guide','flow_setting_menu_001','自定义列表组件','C','Document',3,'/dev/manual/custom-list','/views/system/CustomListGuide.vue','system:dev:list','0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,'migration-v076',CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
 INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('dev_guide_dir','0','定制开发','M','Document',5,'/dev',NULL,NULL,'0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
 INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('dev_guide_list','flow_setting_menu_001','列表字段扩展','C','Document',1,'/dev/manual/list-field-extension','/views/system/DevGuide.vue','system:dev:list','0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,'migration-v076',CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
-INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('embed_management_menu_001','0','嵌入集成','C','Monitor',76,'/system/embed-management','system/EmbedManagement','system:embed:view','0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
-INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('embed_perm_identity_manage','embed_management_menu_001','维护嵌入身份映射','F',NULL,4,NULL,NULL,'system:embed:identity-manage','0','1','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
-INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('embed_perm_manage','embed_management_menu_001','维护嵌入视图与授权','F',NULL,2,NULL,NULL,'system:embed:manage','0','1','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
-INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('embed_perm_publish','embed_management_menu_001','发布嵌入视图','F',NULL,3,NULL,NULL,'system:embed:publish','0','1','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
-INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('embed_perm_session_revoke','embed_management_menu_001','撤销嵌入会话','F',NULL,5,NULL,NULL,'system:embed:session-revoke','0','1','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
-INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('embed_perm_view','embed_management_menu_001','查看嵌入运行时','F',NULL,1,NULL,NULL,'system:embed:view','0','1','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
+INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('embed_perm_manage','integration_management_menu_001','配置嵌入资源','F',NULL,2,NULL,NULL,'system:embed:manage','0','1','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
 INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('entity_scope_explicit_all_permission_001','0','允许全量数据放行','F',NULL,0,'','','entity:list-scope:explicit-all','0','1','0','1','允许在列表数据范围配置中显式确认全量可见的高风险权限',0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0',NULL,NULL,NULL,NULL);
 INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('entity_version_config_list_001','entity_version_management_001','查看数据版本配置','F',NULL,1,'','','entity:version:config:list','0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0',NULL,NULL,NULL,NULL);
 INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('entity_version_config_publish_001','entity_version_management_001','发布数据版本配置','F',NULL,3,'','','entity:version:config:publish','0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0',NULL,NULL,NULL,NULL);
@@ -5104,9 +4947,8 @@ INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `so
 INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('task_sla_policy_menu_001','sla_management_dir_001','SLA策略','C','Timer',1,'/system/sla/policies','process/TaskSlaPolicyManagement','process:sla-policy:view','0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,'migration-v076',CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
 INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('task_sla_policy_publish_perm_001','task_sla_policy_menu_001','发布SLA策略','F',NULL,2,'','','process:sla-policy:publish','0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
 INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('user_manual_dir_001','0','用户手册','M','Notebook',6,'/manual',NULL,NULL,'0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
-INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('user_manual_embed_integration_001','user_manual_dir_001','嵌入集成','C','Monitor',4,'/manual/embed-integration','manual/EmbedIntegrationManual','user-manual:embed-integration:view','0','0','0','1','Embed View、应用授权、外部用户映射、Launch 与宿主 SDK 使用手册',0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0',NULL,NULL,NULL,NULL);
 INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('user_manual_entity_001','user_manual_dir_001','实体配置','C','Document',1,'/manual/entity','manual/EntityManual','user-manual:entity:view','0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
-INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('user_manual_open_integration_001','user_manual_dir_001','集成应用与 Embed','C','Link',3,'/manual/open-integration','manual/OpenIntegrationManual','user-manual:open-integration:view','0','0','0','1','集成应用、Client Credential、OAuth 与 Embed 接入说明',0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0',NULL,NULL,NULL,NULL);
+INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('user_manual_open_integration_001','user_manual_dir_001','开放集成','C','Link',3,'/manual/open-integration','manual/OpenIntegrationManual','user-manual:open-integration:view','0','0','0','1','Flow 配置、Java 后端与前端嵌入接入手册',0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0',NULL,NULL,NULL,NULL);
 INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('user_manual_process_001','user_manual_dir_001','流程管理','C','Connection',2,'/manual/process','manual/ProcessManual','user-manual:process:view','0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
 INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('user_manual_quick_start_001','user_manual_dir_001','快速开始','C','Guide',0,'/manual/quick-start','manual/QuickStartManual','user-manual:quick-start:view','0','0','0','1','从配置流程、实体表单和列表到绑定流程、配置菜单的入门步骤',0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0',NULL,NULL,NULL,NULL);
 INSERT INTO `sys_menu` (`id`, `parent_id`, `menu_name`, `menu_type`, `icon`, `sort`, `path`, `component`, `perm`, `status`, `visible`, `keep_alive`, `breadcrumb`, `remark`, `deleted`, `create_by`, `create_time`, `update_by`, `update_time`, `is_frame`, `is_cache`, `query`, `entity_code`, `resource_type`, `list_key`) VALUES ('work_calendar_manage_perm_001','work_calendar_menu_001','维护工作日历','F',NULL,1,'','','system:work-calendar:manage','0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
@@ -5160,7 +5002,6 @@ INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES (
 INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('2080586054213062657','1','user_manual_dir_001',CURRENT_TIMESTAMP);
 INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('2080586054217256961','1','user_manual_entity_001',CURRENT_TIMESTAMP);
 INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('2080586054221451265','1','user_manual_process_001',CURRENT_TIMESTAMP);
-INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('2645fafb4cb2d4ab1718a522021b88ee','1','embed_management_menu_001',CURRENT_TIMESTAMP);
 INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('265953de88d211f1b9e8f79d2d09a523','1','extension_list_permission_001',CURRENT_TIMESTAMP);
 INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('265955b488d211f1b9e8f79d2d09a523','1','extension_management_menu_001',CURRENT_TIMESTAMP);
 INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('2659562288d211f1b9e8f79d2d09a523','1','extension_test_permission_001',CURRENT_TIMESTAMP);
@@ -5185,7 +5026,6 @@ INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES (
 INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('60c5b627c72a07be37c86100c55c5ffd','1','integration_management_menu_001',CURRENT_TIMESTAMP);
 INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('629d8bdc88f561028367b9db30a06f24','1','entity_version_management_001',CURRENT_TIMESTAMP);
 INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('6a9d1a1a3a1f1690896b5d6afc27dd09','1','work_calendar_publish_perm_001',CURRENT_TIMESTAMP);
-INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('6f72a8c786ff1f30d5a03784b1db7342','1','user_manual_embed_integration_001',CURRENT_TIMESTAMP);
 INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('73437b56888811f1a02e52aa5ed9252f','1','system_audit_detail_perm_001',CURRENT_TIMESTAMP);
 INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('73438326888811f1a02e52aa5ed9252f','1','system_audit_export_perm_001',CURRENT_TIMESTAMP);
 INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('73438452888811f1a02e52aa5ed9252f','1','system_audit_list_perm_001',CURRENT_TIMESTAMP);
@@ -5204,9 +5044,7 @@ INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES (
 INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('9965553b538c05de8ed97b0f8a505711','1','security_perm_file_delete',CURRENT_TIMESTAMP);
 INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('a3759a57d5a664580a13c93dd46a4dc2','1','security_perm_dict_manage',CURRENT_TIMESTAMP);
 INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('a7f105a87027044cb40d5d2286e2a529','1','task_sla_policy_menu_001',CURRENT_TIMESTAMP);
-INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('ad752fac598351a4b7aff641a592c0c9','1','embed_perm_publish',CURRENT_TIMESTAMP);
 INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('b0d591c126e47108bfe48b6cce23f906','1','integration_perm_view',CURRENT_TIMESTAMP);
-INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('b3e0385475f59111486b8ee903d983e7','1','embed_perm_session_revoke',CURRENT_TIMESTAMP);
 INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('bfc91a13fe9e230578fdb666565e32f9','1','task_sla_policy_manage_perm_001',CURRENT_TIMESTAMP);
 INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('c4e997351779bfbfe41190a34cb64a59','1','embed_perm_manage',CURRENT_TIMESTAMP);
 INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('c7efe78a77b873a80d7695bdaa622de4','1','security_perm_menu_manage',CURRENT_TIMESTAMP);
@@ -5218,8 +5056,6 @@ INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES (
 INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('f4df0f29d3b790164aec97b3fd36d645','1','list_field_guide_v2_001',CURRENT_TIMESTAMP);
 INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('f6f6487da585d22f311fb7cab03006ea','1','security_perm_file_write',CURRENT_TIMESTAMP);
 INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('f7502878d9a1bf8273184abc648a8e14','1','security_perm_org_manage',CURRENT_TIMESTAMP);
-INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('fa85456c4c2efdd7e4e03b9cddce27a7','1','embed_perm_identity_manage',CURRENT_TIMESTAMP);
-INSERT INTO `sys_role_menu` (`id`, `role_id`, `menu_id`, `create_time`) VALUES ('fffc1112adfbecab7f3f747beab1ad10','1','embed_perm_view',CURRENT_TIMESTAMP);
 
 -- 为新库随机生成迁移包签名密钥，避免复用现有库的密钥。
 INSERT INTO `sys_global_setting` (`id`, `scope_type`, `owner_id`, `setting_key`, `name`, `setting_value_type`, `setting_value`, `remark`) VALUES ('setting_migration_signing_key', 'SYSTEM', '0', 'config.migration.signing_key', '配置迁移签名密钥', 'STRING', JSON_QUOTE(LOWER(HEX(RANDOM_BYTES(32)))), '用于迁移包 HMAC-SHA256 签名与验签；每个新库独立生成，不应跨库复用。');

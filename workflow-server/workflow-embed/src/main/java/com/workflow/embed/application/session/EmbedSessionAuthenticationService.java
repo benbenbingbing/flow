@@ -132,7 +132,7 @@ public class EmbedSessionAuthenticationService {
                 snapshot.contextCiphertext(), snapshot.contextCipherKeyVersion());
         return new AuthenticatedEmbedSession(
                 snapshot.id(), snapshot.applicationId(), snapshot.grantId(),
-                snapshot.identityProviderId(), snapshot.identityBindingId(), snapshot.viewId(),
+                snapshot.identitySourceKey(), snapshot.viewId(),
                 snapshot.viewReleaseId(), snapshot.flowUserId(), snapshot.flowUsername(),
                 snapshot.parentOrigin(), snapshot.channelId(), snapshot.entryMode(),
                 snapshot.recordId(), immutableContext(context),
@@ -244,7 +244,7 @@ public class EmbedSessionAuthenticationService {
             throw new EmbedException(403, EmbedErrorCode.EMBED_SESSION_REVOKED,
                     "Embed session has been revoked");
         }
-        if (!"ACTIVE".equals(snapshot.status()) || snapshot.slotReleased()) {
+        if (!"ACTIVE".equals(snapshot.status())) {
             throw invalid();
         }
     }

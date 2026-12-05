@@ -18,17 +18,11 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workflow.port.embed.EmbedRequestUserScopePort;
 import com.workflow.port.embed.context.runtime.EmbedDelegatedRequestContext;
-import com.workflow.embed.application.audit.EmbedLifecycleMetrics;
-import com.workflow.embed.application.audit.EmbedLifecycleMetrics.Outcome;
-import com.workflow.embed.application.audit.EmbedLifecycleMetrics.Reason;
-import com.workflow.embed.application.audit.EmbedLifecycleMetrics.Surface;
 import com.workflow.embed.application.audit.EmbedRuntimeAudit;
 import com.workflow.embed.application.audit.EmbedAuditCorrelation;
 import com.workflow.embed.application.audit.EmbedRuntimeAudit.Operation;
 import com.workflow.embed.application.audit.EmbedRuntimeAudit.RequestOperation;
 import com.workflow.embed.application.session.EmbedSessionAuthenticationService;
-import com.workflow.embed.application.port.EmbedTrafficControlPort;
-import com.workflow.embed.application.port.EmbedTrafficControlPort.RuntimeRequestClass;
 import com.workflow.embed.domain.AuthenticatedEmbedSession;
 import com.workflow.embed.domain.EmbedErrorCode;
 import com.workflow.embed.domain.EmbedException;
@@ -61,15 +55,8 @@ class EmbedSessionAuthenticationFilterTest {
             flowContextOpen.set(true);
             return () -> flowContextOpen.set(false);
         };
-        EmbedTrafficControlPort trafficControl = mock(EmbedTrafficControlPort.class);
-        EmbedTrafficControlPort.RuntimeLease lease =
-                new EmbedTrafficControlPort.RuntimeLease("lease-1");
-        when(trafficControl.acquireRuntime(
-                "app-1", "grant-1", "session-1", RuntimeRequestClass.READ))
-                .thenReturn(lease);
         EmbedSessionAuthenticationFilter filter = new EmbedSessionAuthenticationFilter(
-                service, userContext, trafficControl, new ObjectMapper(),
-                mock(EmbedLifecycleMetrics.class),
+                service, userContext, new ObjectMapper(),
                 mock(EmbedRuntimeAudit.class));
         MockHttpServletRequest request = new MockHttpServletRequest(
                 "GET", "/api/embed/v1/runtime/bootstrap");
@@ -87,7 +74,6 @@ class EmbedSessionAuthenticationFilterTest {
 
         assertFalse(flowContextOpen.get());
         assertTrueEmptyContext();
-        verify(trafficControl).releaseRuntime(lease);
     }
 
     @Test
@@ -95,8 +81,7 @@ class EmbedSessionAuthenticationFilterTest {
         EmbedSessionAuthenticationService service = mock(EmbedSessionAuthenticationService.class);
         EmbedSessionAuthenticationFilter filter = new EmbedSessionAuthenticationFilter(
                 service, (id, name, session) -> () -> { },
-                mock(EmbedTrafficControlPort.class), new ObjectMapper(),
-                mock(EmbedLifecycleMetrics.class),
+                new ObjectMapper(),
                 mock(EmbedRuntimeAudit.class));
         MockHttpServletRequest request = new MockHttpServletRequest(
                 "POST", "/api/embed/v1/session");
@@ -111,47 +96,6 @@ class EmbedSessionAuthenticationFilterTest {
     }
 
     @Test
-    void authenticatedHeartbeatIsQuotaControlledWithStableRetryAfter() throws Exception {
-        EmbedSessionAuthenticationService service = mock(EmbedSessionAuthenticationService.class);
-        when(service.authenticateAuthorization(
-                eq("Bearer " + TOKEN), any(EmbedAuditCorrelation.class)))
-                .thenReturn(authenticated());
-        EmbedTrafficControlPort trafficControl = mock(EmbedTrafficControlPort.class);
-        when(trafficControl.acquireRuntime(
-                "app-1", "grant-1", "session-1", RuntimeRequestClass.HEARTBEAT))
-                .thenThrow(new EmbedException(
-                        429,
-                        EmbedErrorCode.RATE_LIMIT_EXCEEDED,
-                        "Embed request quota exceeded",
-                        17L));
-        EmbedLifecycleMetrics metrics = mock(EmbedLifecycleMetrics.class);
-        EmbedSessionAuthenticationFilter filter = new EmbedSessionAuthenticationFilter(
-                service,
-                (id, name, session) -> {
-                    throw new AssertionError("user context must not open after quota rejection");
-                },
-                trafficControl,
-                new ObjectMapper(),
-                metrics,
-                mock(EmbedRuntimeAudit.class));
-        MockHttpServletRequest request = new MockHttpServletRequest(
-                "POST", "/api/embed/v1/session/heartbeat");
-        request.addHeader("Authorization", "Bearer " + TOKEN);
-        MockHttpServletResponse response = new MockHttpServletResponse();
-        AtomicBoolean called = new AtomicBoolean();
-
-        filter.doFilter(request, response, (req, res) -> called.set(true));
-
-        assertFalse(called.get());
-        assertEquals(429, response.getStatus());
-        assertEquals("17", response.getHeader("Retry-After"));
-        assertEquals("RATE_LIMIT_EXCEEDED",
-                new ObjectMapper().readTree(response.getContentAsByteArray())
-                        .path("errorCode").asText());
-        verify(metrics).record(Surface.RUNTIME, Outcome.REJECTED, Reason.RATE_LIMIT);
-    }
-
-    @Test
     void completedListAndReplayCreateAreReportedWithTrustedResponseOutcome()
             throws Exception {
         EmbedSessionAuthenticationService service = mock(
@@ -160,20 +104,11 @@ class EmbedSessionAuthenticationFilterTest {
         when(service.authenticateAuthorization(
                 eq("Bearer " + TOKEN), any(EmbedAuditCorrelation.class)))
                 .thenReturn(authenticated);
-        EmbedTrafficControlPort trafficControl = mock(EmbedTrafficControlPort.class);
-        when(trafficControl.acquireRuntime(
-                "app-1", "grant-1", "session-1", RuntimeRequestClass.READ))
-                .thenReturn(new EmbedTrafficControlPort.RuntimeLease("lease-read"));
-        when(trafficControl.acquireRuntime(
-                "app-1", "grant-1", "session-1", RuntimeRequestClass.WRITE))
-                .thenReturn(new EmbedTrafficControlPort.RuntimeLease("lease-write"));
         EmbedRuntimeAudit runtimeAudit = mock(EmbedRuntimeAudit.class);
         EmbedSessionAuthenticationFilter filter = new EmbedSessionAuthenticationFilter(
                 service,
                 (id, name, session) -> () -> { },
-                trafficControl,
                 new ObjectMapper(),
-                mock(EmbedLifecycleMetrics.class),
                 runtimeAudit);
 
         MockHttpServletRequest list = request(
@@ -207,10 +142,6 @@ class EmbedSessionAuthenticationFilterTest {
                 eq(true),
                 eq(null),
                 anyLong());
-        verify(trafficControl).acquireRuntime(
-                "app-1", "grant-1", "session-1", RuntimeRequestClass.READ);
-        verify(trafficControl).acquireRuntime(
-                "app-1", "grant-1", "session-1", RuntimeRequestClass.WRITE);
         verify(service).authenticateAuthorization(
                 "Bearer " + TOKEN,
                 EmbedAuditCorrelation.of("trace-list", "request-trace-list"));
@@ -225,17 +156,11 @@ class EmbedSessionAuthenticationFilterTest {
         when(service.authenticateAuthorization(
                 eq("Bearer " + TOKEN), any(EmbedAuditCorrelation.class)))
                 .thenReturn(authenticated);
-        EmbedTrafficControlPort trafficControl = mock(EmbedTrafficControlPort.class);
-        when(trafficControl.acquireRuntime(
-                "app-1", "grant-1", "session-1", RuntimeRequestClass.READ))
-                .thenReturn(new EmbedTrafficControlPort.RuntimeLease("lease-1"));
         EmbedRuntimeAudit runtimeAudit = mock(EmbedRuntimeAudit.class);
         EmbedSessionAuthenticationFilter filter = new EmbedSessionAuthenticationFilter(
                 service,
                 (id, name, session) -> () -> { },
-                trafficControl,
                 new ObjectMapper(),
-                mock(EmbedLifecycleMetrics.class),
                 runtimeAudit);
         MockHttpServletRequest request = request(
                 "POST",
@@ -264,20 +189,11 @@ class EmbedSessionAuthenticationFilterTest {
         when(service.authenticateAuthorization(
                 eq("Bearer " + TOKEN), any(EmbedAuditCorrelation.class)))
                 .thenReturn(authenticated());
-        EmbedTrafficControlPort trafficControl = mock(
-                EmbedTrafficControlPort.class);
-        when(trafficControl.acquireRuntime(
-                "app-1", "grant-1", "session-1",
-                RuntimeRequestClass.WRITE))
-                .thenReturn(new EmbedTrafficControlPort.RuntimeLease(
-                        "lease-upload"));
         EmbedSessionAuthenticationFilter filter =
                 new EmbedSessionAuthenticationFilter(
                         service,
                         (id, name, session) -> () -> { },
-                        trafficControl,
                         new ObjectMapper(),
-                        mock(EmbedLifecycleMetrics.class),
                         mock(EmbedRuntimeAudit.class));
         byte[] multipart = ("--boundary\r\n"
                 + "Content-Disposition: form-data; name=\"file\"; "
@@ -314,8 +230,6 @@ class EmbedSessionAuthenticationFilterTest {
                 });
 
         assertTrue(invoked.get());
-        verify(trafficControl).releaseRuntime(
-                new EmbedTrafficControlPort.RuntimeLease("lease-upload"));
     }
 
     @Test
@@ -327,9 +241,7 @@ class EmbedSessionAuthenticationFilterTest {
                 new EmbedSessionAuthenticationFilter(
                         service,
                         (id, name, session) -> () -> { },
-                        mock(EmbedTrafficControlPort.class),
                         new ObjectMapper(),
-                        mock(EmbedLifecycleMetrics.class),
                         mock(EmbedRuntimeAudit.class));
         for (String origin : new String[]{null, "https://portal.partner.example"}) {
             MockHttpServletRequest request = new MockHttpServletRequest(
@@ -369,20 +281,11 @@ class EmbedSessionAuthenticationFilterTest {
         when(service.authenticateAuthorization(
                 eq("Bearer " + TOKEN), any(EmbedAuditCorrelation.class)))
                 .thenReturn(authenticated());
-        EmbedTrafficControlPort trafficControl = mock(
-                EmbedTrafficControlPort.class);
-        EmbedTrafficControlPort.RuntimeLease lease =
-                new EmbedTrafficControlPort.RuntimeLease("lease-read");
-        when(trafficControl.acquireRuntime(
-                "app-1", "grant-1", "session-1",
-                RuntimeRequestClass.READ)).thenReturn(lease);
         EmbedSessionAuthenticationFilter filter =
                 new EmbedSessionAuthenticationFilter(
                         service,
                         (id, name, session) -> () -> { },
-                        trafficControl,
                         new ObjectMapper(),
-                        mock(EmbedLifecycleMetrics.class),
                         mock(EmbedRuntimeAudit.class));
         MockHttpServletRequest request = new MockHttpServletRequest(
                 "GET", "/api/entity/code/order");
@@ -399,7 +302,6 @@ class EmbedSessionAuthenticationFilterTest {
                 (downstream, result) -> invoked.set(true));
 
         assertTrue(invoked.get());
-        verify(trafficControl).releaseRuntime(lease);
     }
 
     @Test
@@ -411,9 +313,7 @@ class EmbedSessionAuthenticationFilterTest {
                 new EmbedSessionAuthenticationFilter(
                         service,
                         (id, name, session) -> () -> { },
-                        mock(EmbedTrafficControlPort.class),
                         new ObjectMapper(),
-                        mock(EmbedLifecycleMetrics.class),
                         mock(EmbedRuntimeAudit.class));
         MockHttpServletRequest request = new MockHttpServletRequest(
                 "POST", "/api/entity-data/save");
@@ -444,22 +344,13 @@ class EmbedSessionAuthenticationFilterTest {
         when(service.authenticateAuthorization(
                 eq("Bearer " + TOKEN), any(EmbedAuditCorrelation.class)))
                 .thenReturn(authenticated());
-        EmbedTrafficControlPort trafficControl = mock(
-                EmbedTrafficControlPort.class);
-        EmbedTrafficControlPort.RuntimeLease lease =
-                new EmbedTrafficControlPort.RuntimeLease("lease-read");
-        when(trafficControl.acquireRuntime(
-                "app-1", "grant-1", "session-1",
-                RuntimeRequestClass.READ)).thenReturn(lease);
         EmbedProperties properties = new EmbedProperties();
         properties.setPublicBaseUrl("HTTPS://Example.COM:443/");
         EmbedSessionAuthenticationFilter filter =
                 new EmbedSessionAuthenticationFilter(
                         service,
                         (id, name, session) -> () -> { },
-                        trafficControl,
                         new ObjectMapper(),
-                        mock(EmbedLifecycleMetrics.class),
                         mock(EmbedRuntimeAudit.class),
                         properties);
         MockHttpServletRequest request = new MockHttpServletRequest(
@@ -477,7 +368,6 @@ class EmbedSessionAuthenticationFilterTest {
                 (downstream, result) -> invoked.set(true));
 
         assertTrue(invoked.get());
-        verify(trafficControl).releaseRuntime(lease);
     }
 
     @Test
@@ -489,9 +379,7 @@ class EmbedSessionAuthenticationFilterTest {
                 new EmbedSessionAuthenticationFilter(
                         service,
                         (id, name, session) -> () -> { },
-                        mock(EmbedTrafficControlPort.class),
                         new ObjectMapper(),
-                        mock(EmbedLifecycleMetrics.class),
                         mock(EmbedRuntimeAudit.class));
         MockHttpServletRequest request = new MockHttpServletRequest(
                 "GET", "/api/entity/code/order");

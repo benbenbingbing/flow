@@ -7,7 +7,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
-/** Session lookup, bounded heartbeat and idempotent slot-releasing termination primitives. */
+/** Session lookup, bounded heartbeat and idempotent termination primitives. */
 public interface EmbedSessionPersistencePort {
 
     /**
@@ -42,7 +42,7 @@ public interface EmbedSessionPersistencePort {
             Instant requestedIdleExpiry);
 
     /**
-     * 按索引小批量查找已到 idle/absolute 截止时间但尚未释放 slot 的 ACTIVE Session。
+     * 按索引小批量查找已到 idle/absolute 截止时间的 ACTIVE Session。
      *
      * @param now 当前时间，供本方法查询过期令牌摘要集合时使用
      * @param limit 上限参数，用于限制后续查询范围和返回数量

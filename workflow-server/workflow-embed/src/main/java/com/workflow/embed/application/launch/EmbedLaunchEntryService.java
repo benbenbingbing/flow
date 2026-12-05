@@ -74,13 +74,7 @@ public class EmbedLaunchEntryService {
                 && "ACTIVE".equals(value.grantStatus())
                 && windowOpen(value.grantExpiresAt(), now)
                 && value.grantSecurityVersion() == value.currentGrantSecurityVersion()
-                && "ACTIVE".equals(value.providerStatus())
-                && value.providerSecurityVersion() == value.currentProviderSecurityVersion()
-                && "ACTIVE".equals(value.bindingStatus())
-                && value.bindingEffectiveAt() != null
-                && !value.bindingEffectiveAt().isAfter(now)
-                && windowOpen(value.bindingExpiresAt(), now)
-                && value.bindingVersion() == value.currentBindingVersion()
+                && value.identityActive() == 1
                 && "0".equals(value.flowUserStatus())
                 && !value.flowUserDeleted()
                 && value.channelId() != null

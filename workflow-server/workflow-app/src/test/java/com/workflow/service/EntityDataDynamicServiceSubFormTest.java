@@ -46,6 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
@@ -61,6 +62,24 @@ import static org.mockito.Mockito.when;
  * 嵌套关系递归写入、必填字段校验、独立实体拒绝伪造流程启动、按引用字段加载子表单行等场景。
  */
 class EntityDataDynamicServiceSubFormTest {
+
+    @Test
+    void paginatedChildQuerySortsByBuiltInNameWithoutASnapshotField() {
+        Fixture fixture = new Fixture();
+        var filters = Map.<String, Object>of("id", "child-1");
+        when(fixture.multiValueRuntimeService.prepareConditions(any(), eq(filters)))
+                .thenReturn(new EntityMultiValueRuntimeService.PreparedConditions(filters, null));
+        when(fixture.snapshotService.getLatestByEntityCode("child")).thenReturn(Fixture.snapshot("child"));
+        when(fixture.dynamicMapper.selectPageByCondition("wf_child", filters, 0, 20, "name", "ASC"))
+                .thenReturn(List.of(Map.of("id", "child-1", "name", "明细一")));
+
+        var service = fixture.queryService();
+        var page = service.pageForPort("child", filters, 1, 20, "name", "ASC");
+
+        assertEquals("明细一", page.getRecords().get(0).getName());
+        assertThrows(IllegalArgumentException.class,
+                () -> service.pageForPort("child", filters, 1, 20, "unpublished", "ASC"));
+    }
 
     @Test
     void authorizationOnlyReadDoesNotExpandMultivaluesOrRelations() {

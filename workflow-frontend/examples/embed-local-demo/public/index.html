@@ -18,7 +18,7 @@
     </a>
     <nav aria-label="主导航">
       <a href="#overview">工作台</a>
-      <a class="active" href="#flow-panel">需求协作</a>
+      <a class="active" href="#flow-panel">嵌入演示</a>
       <a href="#events">消息中心</a>
     </nav>
     <div class="user-chip">
@@ -31,17 +31,15 @@
     <section id="overview" class="hero">
       <div>
         <p class="eyebrow">EXTERNAL SYSTEM · EMBED PREVIEW</p>
-        <h1>在第三方业务页面里直接办理 Flow 需求</h1>
+        <h1>在第三方业务页面里使用 Flow</h1>
         <p class="hero-copy">
-          这整个蓝色门户代表“别的系统”；下方白色运行区由独立的 Flow Embed Origin 提供。
-          登录用户、View 和权限均由第三方后端在每次打开时安全确定。
+          第三方后端加密传递当前登录用户的标识，Flow 解析对应的用户并校验资源访问权限。
         </p>
       </div>
       <dl class="origin-card">
         <div><dt>宿主系统</dt><dd id="host-origin">检查中…</dd></div>
         <div><dt>Embed Origin</dt><dd id="embed-origin">检查中…</dd></div>
-        <div><dt>可选 View</dt><dd id="view-key">检查中…</dd></div>
-        <div><dt>人员映射</dt><dd id="subject-hint">检查中…</dd></div>
+        <div><dt>授权实体</dt><dd id="catalog-summary">查询中…</dd></div>
       </dl>
     </section>
 
@@ -49,8 +47,8 @@
       <div class="workspace-heading">
         <div>
           <p class="section-kicker">FLOW EMBED</p>
-          <h2 id="workspace-title">需求协作</h2>
-          <p>从当前合作方会话发起一次性 Launch，可切换查看原生列表、新建表单或查看记录。</p>
+          <h2 id="workspace-title">嵌入资源</h2>
+          <p>先选实体，再选表单或列表。输入已有记录 ID 后，可查询 Flow 允许的打开方式。</p>
         </div>
         <span id="connection-badge" class="status-badge idle">尚未挂载</span>
       </div>
@@ -58,35 +56,35 @@
       <aside class="projection-note" aria-label="Flow 原生页面说明">
         <strong>Flow 原生页面运行时</strong>
         <span>
-          此处直接加载 View 所选的 Flow 原生表单或列表页面，不会根据 Embed 参数重新绘制字段、按钮或弹出层。
-          每次新 Launch 使用目标最新 ACTIVE 版本，已打开 Session 不会中途切换；当前待打开或正在运行的配置 Key 为
+          每次打开时加载所选资源的最新发布版本。当前配置为
           <code id="runtime-view-key">检查中…</code>。
         </span>
       </aside>
 
       <div class="control-strip">
         <label>
-          <span>目标页面</span>
-          <select id="embed-target" aria-label="目标页面"></select>
+          <span>实体</span>
+          <select id="embed-entity" disabled><option value="">请选择实体</option></select>
         </label>
         <label>
-          <span>入口模式</span>
-          <select id="entry-mode" aria-label="入口模式"></select>
+          <span>表单或列表</span>
+          <select id="embed-target" disabled><option value="">请先选择实体</option></select>
         </label>
-        <label id="form-presentation-field">
-          <span>表单展示（含列表内打开）</span>
-          <select id="form-presentation" aria-label="表单展示方式">
-            <option value="seamless" selected>无缝铺满</option>
-            <option value="dialog">弹窗展示</option>
-          </select>
-        </label>
+        <button id="refresh-catalog-button" class="secondary-button" type="button">刷新资源</button>
         <label id="record-field" hidden>
-          <span>记录 ID</span>
-          <input id="record-id" type="text" maxlength="128" placeholder="输入已授权的 Flow recordId">
+          <span>已有记录 ID（选填）</span>
+          <input id="record-id" type="text" maxlength="64" placeholder="留空新建表单">
         </label>
-        <button id="launch-button" class="primary-button" type="button">创建 Launch 并打开</button>
+        <button id="record-options-button" class="secondary-button" type="button" hidden disabled>查询可用方式</button>
+        <label>
+          <span>打开方式</span>
+          <select id="entry-mode" aria-label="打开方式" disabled></select>
+        </label>
+        <button id="launch-button" class="primary-button" type="button" disabled>打开嵌入</button>
         <button id="destroy-button" class="secondary-button" type="button" disabled>关闭嵌入</button>
       </div>
+      <p id="catalog-status" class="record-options-status" role="status" hidden></p>
+      <p id="record-options-status" class="record-options-status" role="status" hidden></p>
 
       <div class="command-bar" aria-label="嵌入命令">
         <span>宿主命令</span>
@@ -98,7 +96,7 @@
       <div id="embed-empty" class="embed-empty">
         <div class="empty-icon">↗</div>
         <h3>准备查看真实嵌入效果</h3>
-        <p>点击“创建 Launch 并打开”。Client Secret 与人员签名私钥只在 3443 的 Node 后端使用。</p>
+        <p>选择目标页面和入口模式后，点击「打开嵌入」。</p>
       </div>
       <div id="flow-embed-container" class="embed-container" aria-live="polite"></div>
     </section>
@@ -107,7 +105,7 @@
       <div>
         <p class="section-kicker">HOST EVENT LOG</p>
         <h2 id="event-title">第三方系统收到的 SDK 事件</h2>
-        <p>这里只展示 SDK 已校验的事件，不展示 Client Secret、Token、JWT 或 Launch Code。</p>
+        <p>查看加载、关闭和错误等 SDK 事件。</p>
       </div>
       <ol id="event-log" class="event-log" aria-live="polite">
         <li class="muted">等待挂载…</li>

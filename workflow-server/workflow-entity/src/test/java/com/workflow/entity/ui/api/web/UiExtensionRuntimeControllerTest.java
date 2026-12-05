@@ -48,7 +48,7 @@ class UiExtensionRuntimeControllerTest {
                 EmbedDelegatedRequestContext.TARGET_ATTRIBUTE,
                 new EmbedDelegatedRequestContext.AuthorizedTarget(
                         "order", "form-1", "form-release-4", 4,
-                        "VIEW", "record-1"));
+                        "VIEW", "record-1", null));
         UiExtensionRuntimeController controller =
                 new UiExtensionRuntimeController(service);
 

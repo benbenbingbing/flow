@@ -2,29 +2,24 @@ package com.workflow.embed.infrastructure.persistence.adapter;
 
 import com.workflow.core.database.jdbc.JdbcWriteAttempt;
 import com.workflow.embed.application.port.EmbedAssertionReplayPort;
-import com.workflow.embed.application.port.EmbedExternalIdentityBindingPort;
 import com.workflow.embed.application.port.EmbedFlowUserPort;
 import com.workflow.embed.application.port.EmbedLaunchConfigurationPort;
 import com.workflow.embed.application.port.EmbedLaunchStorePort;
 import com.workflow.embed.domain.EmbedApplicationSnapshot;
 import com.workflow.embed.domain.EmbedErrorCode;
 import com.workflow.embed.domain.EmbedException;
-import com.workflow.embed.domain.EmbedExternalIdentityBinding;
 import com.workflow.embed.domain.EmbedFlowUser;
 import com.workflow.embed.domain.EmbedGrantSnapshot;
-import com.workflow.embed.domain.EmbedIdentityProviderSnapshot;
 import com.workflow.embed.domain.EmbedLaunchConfiguration;
 import com.workflow.embed.domain.EmbedViewSnapshot;
 import com.workflow.embed.domain.PersistedEmbedLaunch;
 import com.workflow.embed.infrastructure.persistence.mapper.EmbedLaunchPersistenceMapper;
-import com.workflow.embed.infrastructure.persistence.record.EmbedExternalIdentityBindingRow;
 import com.workflow.embed.infrastructure.persistence.record.EmbedFlowUserRow;
 import com.workflow.embed.infrastructure.persistence.record.EmbedLaunchConfigurationRow;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
-import java.util.Set;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
@@ -35,7 +30,6 @@ import org.springframework.stereotype.Repository;
 @ConditionalOnProperty(prefix = "workflow.embed", name = "enabled", havingValue = "true")
 public class MyBatisEmbedLaunchPersistenceAdapter implements
         EmbedLaunchConfigurationPort,
-        EmbedExternalIdentityBindingPort,
         EmbedFlowUserPort,
         EmbedAssertionReplayPort,
         EmbedLaunchStorePort {
@@ -95,36 +89,6 @@ public class MyBatisEmbedLaunchPersistenceAdapter implements
     }
 
     /**
-     * 查询嵌入式外部身份绑定；结果供调用方展示或继续处理。
-     *
-     * @param applicationId 应用ID，后续用于查询MyBatis嵌入式启动记录持久化时定位或关联目标
-     * @param identityProviderId 身份提供者ID，后续用于查询MyBatis嵌入式启动记录持久化时定位或关联目标
-     * @param subjectDigest 主体摘要，作为 {@code mapper.findBinding} 的输入影响后续处理
-     * @param subjectDigestKeyVersion 主体摘要键版本，作为 {@code mapper.findBinding} 的输入影响后续处理
-     * @param now 当前时间，供本方法查询MyBatis嵌入式启动记录持久化时使用
-     * @return 匹配的MyBatis嵌入式启动记录持久化；未找到时为空
-     */
-    @Override
-    public Optional<EmbedExternalIdentityBinding> find(
-            String applicationId,
-            String identityProviderId,
-            String subjectDigest,
-            String subjectDigestKeyVersion,
-            Instant now) {
-        try {
-            EmbedExternalIdentityBindingRow row = mapper.findBinding(
-                    applicationId, identityProviderId, subjectDigest, subjectDigestKeyVersion);
-            return Optional.ofNullable(row).map(value -> new EmbedExternalIdentityBinding(
-                    value.id(), value.applicationId(), value.identityProviderId(),
-                    value.subjectDigest(), value.subjectDigestKeyVersion(), value.flowUserId(),
-                    value.status(), value.bindingVersion(), instant(value.effectiveAt()),
-                    instant(value.expiresAt())));
-        } catch (DataAccessException error) {
-            throw unavailable(error);
-        }
-    }
-
-    /**
      * 按ID查询嵌入式流程用户；结果供后续展示或处理。
      *
      * @param flowUserId 流程用户ID，后续用于查询ID时定位或关联目标
@@ -153,13 +117,13 @@ public class MyBatisEmbedLaunchPersistenceAdapter implements
      */
     @Override
     public boolean claim(
-            String providerId,
+            String applicationId,
             String jtiDigest,
             Instant expiresAt,
             Instant now) {
         try {
             return writeAttempt.execute(() -> mapper.insertAssertionReplay(
-                    providerId, jtiDigest, local(expiresAt), local(now))) == 1;
+                    applicationId, jtiDigest, local(expiresAt), local(now))) == 1;
         } catch (DuplicateKeyException duplicate) {
             return false;
         } catch (DataAccessException error) {
@@ -177,11 +141,9 @@ public class MyBatisEmbedLaunchPersistenceAdapter implements
         try {
             int affected = mapper.insertLaunch(
                     launch.id(), launch.applicationId(), launch.grantId(), launch.viewId(),
-                    launch.viewReleaseId(), launch.identityProviderId(),
-                    launch.providerSecurityVersion(), launch.applicationVersion(),
+                    launch.viewReleaseId(), launch.applicationVersion(),
                     launch.grantSecurityVersion(), launch.viewSecurityVersion(),
-                    launch.flowUserId(), launch.identityBindingId(), launch.bindingVersion(),
-                    launch.subjectDigest(), launch.subjectDigestKeyVersion(),
+                    launch.flowUserId(), launch.identitySourceKey(),
                     launch.parentOrigin(), launch.channelId(), launch.entryMode(), launch.recordId(),
                     launch.context().ciphertext(), launch.context().cipherKeyVersion(),
                     launch.context().digest(), launch.context().digestKeyVersion(),
@@ -218,13 +180,6 @@ public class MyBatisEmbedLaunchPersistenceAdapter implements
         if (row == null) {
             return Optional.empty();
         }
-        Set<String> origins = mapper.findAllowedOrigins(row.grantId());
-        EmbedIdentityProviderSnapshot provider = new EmbedIdentityProviderSnapshot(
-                row.providerId(), row.providerType(), row.providerStatus(), row.providerIssuer(),
-                row.subjectNamespace(), row.audiencesJson(), row.algorithmsJson(), row.jwksMode(),
-                row.jwksJson(), row.jwksUrl(), row.clockSkewSeconds(),
-                row.maxAssertionLifetimeSeconds(), row.providerKeyVersion(),
-                row.providerSecurityVersion());
         return Optional.of(new EmbedLaunchConfiguration(
                 new EmbedApplicationSnapshot(
                         row.applicationId(), row.applicationStatus(),
@@ -232,15 +187,11 @@ public class MyBatisEmbedLaunchPersistenceAdapter implements
                 new EmbedViewSnapshot(
                         row.viewId(), row.viewKey(), row.viewSurfaceType(), row.viewStatus(),
                         row.viewSecurityVersion()),
-                row.currentConfigJson(),
                 new EmbedGrantSnapshot(
                         row.grantId(), row.applicationId(), row.viewId(), row.grantStatus(),
-                        row.trustedSubjectAssertion(), row.capabilityCeilingJson(),
-                        row.maxActiveSessionsPerUser(), row.maxSessionSeconds(),
-                        row.launchLimitPerMinute(), row.runtimeLimitPerMinute(),
-                        row.maxConcurrency(),
-                        instant(row.grantExpiresAt()), row.grantSecurityVersion(),
-                        provider, origins == null ? Set.of() : Set.copyOf(origins))));
+                        row.capabilityCeilingJson(),
+                        row.maxSessionSeconds(),
+                        instant(row.grantExpiresAt()), row.grantSecurityVersion())));
     }
 
     /**

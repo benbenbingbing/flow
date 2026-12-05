@@ -136,7 +136,7 @@ flowchart LR
 | Flowable | Async Job、Timer Job、失败 Job、执行延迟 |
 | 业务流程 | 发起、完成、失败、撤回、审批耗时、待办、SLA 超时 |
 | 异步队列 | Outbox、Flow Action 的 ready/running/dead、最老任务时间、租约恢复 |
-| 开放集成 | OAuth、限流、Open API、幂等、Webhook、Connector |
+| 开放集成 | OAuth、Open API、幂等、Webhook、Connector |
 | 外部探测 | 首页、健康端点和受控 API 合成请求 |
 
 ### 6.2 标签约束

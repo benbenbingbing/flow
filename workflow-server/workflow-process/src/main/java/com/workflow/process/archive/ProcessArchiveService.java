@@ -11,6 +11,7 @@ import com.workflow.process.definition.infrastructure.persistence.mapper.Process
 import com.workflow.process.definition.infrastructure.persistence.record.ProcessVersionHistory;
 import com.workflow.core.error.ForbiddenException;
 import com.workflow.core.error.BusinessConflictException;
+import com.workflow.port.embed.context.runtime.EmbedDelegatedRequestContext.AuthorizedTarget;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -94,10 +95,20 @@ public class ProcessArchiveService implements ProcessArchiveInstancePort {
      * 不要求导入管理权限；无档案返回空列表，无权查看关联实体时拒绝读取。
      * @param entityCode 关联实体编码，与记录 ID 一起限定档案查询范围
      * @param recordId 当前业务记录 ID，读取前重新校验当前用户的数据范围
+     * @param target Embed 拦截器已复核的详情目标，普通登录态为 null
      * @return 按迁入时间排序的档案摘要，不包含原始档案文档
      */
-    public List<Map<String, Object>> listForUser(String entityCode, String recordId) {
-        entities.requireReadable(entityCode, recordId);
+    public List<Map<String, Object>> listForUser(String entityCode, String recordId, AuthorizedTarget target) {
+        return listForUser(entityCode, recordId, target, null);
+    }
+
+    /** 从普通页面列表打开详情时，按该列表重查记录权限。Embed 继续使用拦截器确认的来源。 */
+    public List<Map<String, Object>> listForUser(String entityCode, String recordId, AuthorizedTarget target, ListSource source) {
+        if (usesListSource(target, source)) {
+            readableFromList(entityCode, recordId, source);
+        } else {
+            entities.requireReadable(entityCode, recordId, authorizedListKey(entityCode, recordId, target));
+        }
         return list(entityCode, recordId);
     }
 
@@ -110,26 +121,34 @@ public class ProcessArchiveService implements ProcessArchiveInstancePort {
     /**
      * 按档案关联的实体记录重新授权并读取只读详情；关联快照逐条检查权限。
      * @param id 档案 ID，仅定位档案，不授予访问权
+     * @param target Embed 拦截器授权的主记录，档案归属必须与它一致
      * @return 经过当前实体字段权限裁剪的档案详情
      * @throws ForbiddenException 当前用户无权查看主业务记录
      * @throws IllegalArgumentException 档案不存在
      */
-    public Map<String, Object> detailForUser(String id) {
-        return detail(id, true);
+    public Map<String, Object> detailForUser(String id, AuthorizedTarget target) {
+        return detailForUser(id, target, null);
+    }
+
+    /** 来源坐标只应用于主档案；相关记录必须独立满足自身的数据权限。 */
+    public Map<String, Object> detailForUser(String id, AuthorizedTarget target, ListSource source) {
+        return detail(id, true, target, source);
     }
 
     @Override
     public Map<String, Object> detail(String id) {
-        return detail(id, false);
+        return detail(id, false, null, null);
     }
 
-    private Map<String, Object> detail(String id, boolean checkAccess) {
+    private Map<String, Object> detail(String id, boolean checkAccess, AuthorizedTarget target, ListSource source) {
         var document = mapper.document(id);
         if (document == null) throw new IllegalArgumentException("归档不存在");
         Archive archive;
         try { archive = json.readerFor(Archive.class).with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readValue(document); }
         catch (Exception failure) { throw new IllegalStateException("归档数据无法读取", failure); }
-        Map<String, Object> values = projectSnapshot(archive.entityCode(), archive.recordId(), archive.data(), checkAccess);
+        String listKey = authorizedListKey(archive.entityCode(), archive.recordId(), target);
+        Map<String, Object> values = projectSnapshot(archive.entityCode(), archive.recordId(), archive.data(), checkAccess,
+                listKey, usesListSource(target, source) ? source : null);
         List<Map<String, Object>> events = archive.events().stream().sorted(Comparator.comparingInt(EventRow::sequence).thenComparing(EventRow::sourceId))
                 .map(e -> {
                     Map<String, Object> item = new LinkedHashMap<>();
@@ -145,7 +164,7 @@ public class ProcessArchiveService implements ProcessArchiveInstancePort {
         List<Map<String, Object>> related = new ArrayList<>();
         if (archive.related() != null) for (var record : archive.related()) {
             try {
-                var data = projectSnapshot(record.entityCode(), record.recordId(), record.data(), checkAccess);
+                var data = projectSnapshot(record.entityCode(), record.recordId(), record.data(), checkAccess, null, null);
                 related.add(Map.of("entityCode", record.entityCode(), "recordId", record.recordId(), "name", record.schema().name(),
                         "data", data, "fields", record.schema().fields().stream().filter(f -> data.containsKey(f.code())).toList()));
             } catch (ForbiddenException denied) {
@@ -156,11 +175,21 @@ public class ProcessArchiveService implements ProcessArchiveInstancePort {
         return result;
     }
 
+    /** URL 中的档案 ID 可以单独改变，因此必须核对档案文档的归属再使用列表范围。 */
+    private static String authorizedListKey(String entityCode, String recordId, AuthorizedTarget target) {
+        if (target == null) return null;
+        if (!target.matchesViewRecord(entityCode, recordId)) {
+            throw new ForbiddenException("档案不属于当前查看记录");
+        }
+        return target.listKey();
+    }
+
     private Map<String, Object> projectSnapshot(
-            String entityCode, String recordId, Map<String, Object> snapshot, boolean checkAccess) {
+            String entityCode, String recordId, Map<String, Object> snapshot, boolean checkAccess, String listKey, ListSource source) {
         Set<String> visibleFields = null;
         if (checkAccess) {
-            var readable = entities.readable(entityCode, recordId);
+            var readable = source == null ? entities.readable(entityCode, recordId, listKey)
+                    : readableFromList(entityCode, recordId, source);
             visibleFields = entities.schema(entityCode).fields().stream().map(Field::code)
                     .filter(readable::containsKey).collect(java.util.stream.Collectors.toSet());
         }
@@ -174,6 +203,21 @@ public class ProcessArchiveService implements ProcessArchiveInstancePort {
         }
         return values;
     }
+
+    /** 档案 ID 可以独立变化，只有查询坐标与档案自身归属相符时才复用列表入口。 */
+    private Map<String, Object> readableFromList(String entityCode, String recordId, ListSource source) {
+        if (!Objects.equals(entityCode, source.entityCode()) || !Objects.equals(recordId, source.recordId())) {
+            throw new ForbiddenException("档案不属于当前查看记录");
+        }
+        return entities.readableFromList(entityCode, recordId, source.listKey(), source.listConfigHash(), source.runtimeContext());
+    }
+
+    private static boolean usesListSource(AuthorizedTarget target, ListSource source) {
+        return target == null && source != null && source.listKey() != null && !source.listKey().isBlank();
+    }
+
+    /** 页面提交的列表定位信息，读取档案前由实体模块重新验证。 */
+    public record ListSource(String entityCode, String recordId, String listKey, String listConfigHash, String runtimeContext) {}
 
     private String encode(Object value) {
         try { return json.writer().with(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS).writeValueAsString(value); }

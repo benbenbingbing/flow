@@ -1,7 +1,5 @@
 package com.workflow.openapi.infrastructure.security;
 
-import com.workflow.openapi.application.security.IntegrationRateLimitService;
-import com.workflow.openapi.application.security.OpenApiConcurrencyLeaseService;
 import com.workflow.openapi.security.IntegrationClientNetworkPolicy;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -34,8 +32,6 @@ class OpenApiApplicationPolicyFilterTest {
     private IntegrationApplicationMapper applicationMapper;
     private IntegrationClientNetworkPolicy networkPolicy;
     private OpenIntegrationClientAddressResolver addressResolver;
-    private IntegrationRateLimitService rateLimitService;
-    private OpenApiConcurrencyLeaseService concurrencyService;
     private SystemOperationLogPort auditPort;
     private ObjectMapper objectMapper;
     private OpenApiApplicationPolicyFilter filter;
@@ -48,18 +44,14 @@ class OpenApiApplicationPolicyFilterTest {
                 mock(IntegrationClientNetworkPolicy.class);
         addressResolver =
                 mock(OpenIntegrationClientAddressResolver.class);
-        rateLimitService =
-                mock(IntegrationRateLimitService.class);
-        concurrencyService =
-                mock(OpenApiConcurrencyLeaseService.class);
         auditPort = mock(SystemOperationLogPort.class);
         objectMapper = new ObjectMapper();
         filter = new OpenApiApplicationPolicyFilter(
                 applicationMapper,
                 networkPolicy,
                 addressResolver,
-                rateLimitService,
-                concurrencyService,
+
+
                 new OpenApiSecurityResponseWriter(objectMapper),
                 auditPort);
         when(addressResolver.resolve(any()))
@@ -100,51 +92,6 @@ class OpenApiApplicationPolicyFilterTest {
                         .path("errorCode")
                         .asText());
         verify(chain, never()).doFilter(any(), any());
-    }
-
-    @Test
-    void leaseReleaseFailureDoesNotCorruptSuccessfulResponse()
-            throws Exception {
-        IntegrationApplicationRecord application =
-                new IntegrationApplicationRecord();
-        application.setId("application-01");
-        application.setClientId("flow_client");
-        application.setStatus("ACTIVE");
-        application.setRateLimitPerMinute(60);
-        application.setMaxConcurrency(1);
-        when(applicationMapper.selectById("application-01"))
-                .thenReturn(application);
-        when(networkPolicy.evaluate(
-                        "flow_client",
-                        "203.0.113.9"))
-                .thenReturn(
-                        new IntegrationClientNetworkPolicy.Decision(
-                                "application-01",
-                                true));
-        var lease = new OpenApiConcurrencyLeaseService.Lease(
-                "lease-01");
-        when(concurrencyService.acquire(
-                        "application-01",
-                        1))
-                .thenReturn(lease);
-        doThrow(new IllegalStateException("database unavailable"))
-                .when(concurrencyService)
-                .release(lease);
-        FilterChain chain = mock(FilterChain.class);
-        org.mockito.Mockito.doAnswer(invocation -> {
-                    ((jakarta.servlet.http.HttpServletResponse)
-                            invocation.getArgument(1)).setStatus(204);
-                    return null;
-                })
-                .when(chain)
-                .doFilter(any(), any());
-        MockHttpServletResponse response =
-                new MockHttpServletResponse();
-
-        filter.doFilter(request(), response, chain);
-
-        assertEquals(204, response.getStatus());
-        verify(chain).doFilter(any(), any());
     }
 
     @Test
@@ -197,8 +144,6 @@ class OpenApiApplicationPolicyFilterTest {
         application.setId("application-01");
         application.setClientId("flow_client");
         application.setStatus(status);
-        application.setRateLimitPerMinute(60);
-        application.setMaxConcurrency(1);
         return application;
     }
 

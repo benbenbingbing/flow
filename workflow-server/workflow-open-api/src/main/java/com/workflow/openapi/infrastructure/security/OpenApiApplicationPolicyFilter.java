@@ -1,7 +1,5 @@
 package com.workflow.openapi.infrastructure.security;
 
-import com.workflow.openapi.application.security.IntegrationRateLimitService;
-import com.workflow.openapi.application.security.OpenApiConcurrencyLeaseService;
 import com.workflow.openapi.security.IntegrationClientNetworkPolicy;
 
 import com.workflow.port.platform.model.audit.AuditAction;
@@ -10,7 +8,6 @@ import com.workflow.port.platform.model.audit.AuditResult;
 import com.workflow.port.platform.model.audit.AuditRiskLevel;
 import com.workflow.port.platform.model.audit.SystemAuditEvent;
 import com.workflow.port.platform.SystemOperationLogPort;
-import com.workflow.core.error.RateLimitExceededException;
 import com.workflow.core.logging.LogValue;
 import com.workflow.openapi.infrastructure.persistence.mapper.IntegrationApplicationMapper;
 import com.workflow.openapi.infrastructure.persistence.record.IntegrationApplicationRecord;
@@ -37,8 +34,6 @@ public class OpenApiApplicationPolicyFilter
     private final IntegrationApplicationMapper applicationMapper;
     private final IntegrationClientNetworkPolicy networkPolicy;
     private final OpenIntegrationClientAddressResolver addressResolver;
-    private final IntegrationRateLimitService rateLimitService;
-    private final OpenApiConcurrencyLeaseService concurrencyService;
     private final OpenApiSecurityResponseWriter responseWriter;
     private final SystemOperationLogPort auditPort;
 
@@ -48,8 +43,6 @@ public class OpenApiApplicationPolicyFilter
      * @param applicationMapper 应用映射器依赖，保存到当前对象供后续业务方法调用
      * @param networkPolicy {@code network}策略依赖，保存到当前对象供后续业务方法调用
      * @param addressResolver 地址解析器依赖，保存到当前对象供后续业务方法调用
-     * @param rateLimitService 频率上限服务依赖，保存到当前对象供后续业务方法调用
-     * @param concurrencyService {@code concurrency}服务依赖，保存到当前对象供后续业务方法调用
      * @param responseWriter 响应写入器依赖，保存到当前对象供后续业务方法调用
      * @param auditPort 审计端口依赖，保存到当前对象供后续业务方法调用
      */
@@ -57,21 +50,17 @@ public class OpenApiApplicationPolicyFilter
             IntegrationApplicationMapper applicationMapper,
             IntegrationClientNetworkPolicy networkPolicy,
             OpenIntegrationClientAddressResolver addressResolver,
-            IntegrationRateLimitService rateLimitService,
-            OpenApiConcurrencyLeaseService concurrencyService,
             OpenApiSecurityResponseWriter responseWriter,
             SystemOperationLogPort auditPort) {
         this.applicationMapper = applicationMapper;
         this.networkPolicy = networkPolicy;
         this.addressResolver = addressResolver;
-        this.rateLimitService = rateLimitService;
-        this.concurrencyService = concurrencyService;
         this.responseWriter = responseWriter;
         this.auditPort = auditPort;
     }
 
     /**
-     * 在开放接口进入业务处理前校验应用身份、来源地址及访问配额，并记录审计结果。
+     * 在开放接口进入业务处理前校验应用身份和来源地址，并记录审计结果。
      *
      * @param request 当前 HTTP 请求，读取令牌、来源地址和追踪信息供策略判断与审计
      * @param response HTTP 响应，校验失败时写入错误结果，成功时交给后续过滤链
@@ -89,24 +78,25 @@ public class OpenApiApplicationPolicyFilter
         String applicationId = null;
         String clientId = null;
         String address = addressResolver.resolve(request);
-        OpenApiConcurrencyLeaseService.Lease lease = null;
         try {
             // 每次请求重新关联数据库中的应用状态，使停用或过期立即作用于已签发令牌。
-            if (!(SecurityContextHolder.getContext()
-                    .getAuthentication()
-                    instanceof JwtAuthenticationToken token)) {
+            var authentication = SecurityContextHolder.getContext().getAuthentication();
+            if (authentication instanceof JwtAuthenticationToken token) {
+                applicationId = token.getToken().getClaimAsString("application_id");
+                clientId = token.getToken().getSubject();
+            } else if (authentication != null && authentication.isAuthenticated()
+                    && authentication.getPrincipal() instanceof EmbedAccountAuthenticationManager.Client client) {
+                applicationId = client.applicationId();
+                clientId = client.clientId();
+            } else {
                 responseWriter.write(
                         request,
                         response,
                         401,
                         "INVALID_ACCESS_TOKEN",
-                        "Access token is invalid",
-                        null);
+                        "Access token is invalid");
                 return;
             }
-            applicationId = token.getToken()
-                    .getClaimAsString("application_id");
-            clientId = token.getToken().getSubject();
             IntegrationApplicationRecord application =
                     applicationId == null
                             ? null
@@ -121,8 +111,7 @@ public class OpenApiApplicationPolicyFilter
                         response,
                         401,
                         "INVALID_ACCESS_TOKEN",
-                        "Access token is invalid",
-                        null);
+                        "Access token is invalid");
                 return;
             }
             IntegrationClientNetworkPolicy.Decision network =
@@ -135,39 +124,7 @@ public class OpenApiApplicationPolicyFilter
                         response,
                         403,
                         "SOURCE_ADDRESS_NOT_ALLOWED",
-                        "Source address is not allowed",
-                        null);
-                return;
-            }
-            try {
-                rateLimitService.acquire(
-                        "open-api-application",
-                        applicationId,
-                        application.getRateLimitPerMinute());
-            } catch (RateLimitExceededException exception) {
-                responseWriter.write(
-                        request,
-                        response,
-                        429,
-                        "RATE_LIMIT_EXCEEDED",
-                        "Application request quota exceeded",
-                        exception.getRetryAfterSeconds());
-                return;
-            }
-            try {
-                // 先取得并发租约再放行；租约在 finally 中释放，避免异常路径占满配额。
-                lease = concurrencyService.acquire(
-                        applicationId,
-                        application.getMaxConcurrency());
-            } catch (OpenApiConcurrencyLeaseService
-                    .ConcurrencyRejectedException exception) {
-                responseWriter.write(
-                        request,
-                        response,
-                        429,
-                        "RATE_LIMIT_EXCEEDED",
-                        "Application concurrency quota exceeded",
-                        1L);
+                        "Source address is not allowed");
                 return;
             }
             filterChain.doFilter(request, response);
@@ -186,23 +143,9 @@ public class OpenApiApplicationPolicyFilter
                     response,
                     503,
                     "INTEGRATION_TEMPORARILY_UNAVAILABLE",
-                    "Integration capability is temporarily unavailable",
-                    null);
+                    "Integration capability is temporarily unavailable");
         } finally {
-            // 无论鉴权结果如何都记录审计；释放租约失败只记日志，不覆盖原响应。
-            if (lease != null) {
-                try {
-                    concurrencyService.release(lease);
-                } catch (RuntimeException exception) {
-                    log.warn(
-                            "开放接口并发租约释放失败: applicationId={},"
-                                    + " leaseId={}, traceId={}",
-                            LogValue.safe(applicationId),
-                            LogValue.safe(lease.id()),
-                            LogValue.safe(OpenRequestTrace.get(request)),
-                            exception);
-                }
-            }
+            // 拒绝的请求也记录审计，便于追查应用状态或来源网段。
             recordAudit(
                     request,
                     response,

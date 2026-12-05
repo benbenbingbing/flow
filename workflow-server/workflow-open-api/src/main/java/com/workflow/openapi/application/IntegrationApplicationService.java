@@ -42,14 +42,12 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 管理接入应用及其 Client Credential 生命周期。
  *
- * <p>接入应用不再承载开放流程、Scope 或 Connector 配置；保留的限流、
+ * <p>接入应用保留
  * 并发与来源网络策略仅用于 Embed launch 边界。</p>
  */
 @Service
 public class IntegrationApplicationService {
 
-    private static final int DEFAULT_RATE_LIMIT_PER_MINUTE = 60;
-    private static final int DEFAULT_MAX_CONCURRENCY = 10;
     private static final TypeReference<List<String>> STRING_LIST =
             new TypeReference<>() {
             };
@@ -178,12 +176,6 @@ public class IntegrationApplicationService {
         application.setOwnerOrganizationId(
                 trimToNull(request.ownerOrganizationId()));
         application.setStatus(ApplicationStatus.ACTIVE.name());
-        application.setRateLimitPerMinute(request.rateLimitPerMinute() == null
-                ? DEFAULT_RATE_LIMIT_PER_MINUTE
-                : request.rateLimitPerMinute());
-        application.setMaxConcurrency(request.maxConcurrency() == null
-                ? DEFAULT_MAX_CONCURRENCY
-                : request.maxConcurrency());
         application.setAllowedSourceCidrs(writeCidrs(cidrs));
         application.setExpiresAt(toLocalDateTime(request.expiresAt()));
         application.setVersion(0L);
@@ -411,8 +403,6 @@ public class IntegrationApplicationService {
                 application.getDescription(),
                 application.getOwnerOrganizationId(),
                 application.getStatus(),
-                application.getRateLimitPerMinute(),
-                application.getMaxConcurrency(),
                 readCidrs(application.getAllowedSourceCidrs()),
                 toInstant(application.getExpiresAt()),
                 application.getVersion(),

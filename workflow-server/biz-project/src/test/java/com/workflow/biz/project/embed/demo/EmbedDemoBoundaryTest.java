@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URI;
-import java.nio.file.Path;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -16,8 +15,7 @@ class EmbedDemoBoundaryTest {
     void registersNoDemoBeansWithoutExplicitProfile() {
         // 默认加载不能读取示例密钥、建立机器连接或替换产品认证配置。
         new ApplicationContextRunner().withUserConfiguration(EmbedDemoConfiguration.class,
-                EmbedDemoSecurity.class, FlowHttpClient.class, FlowMachineTokenService.class,
-                PartnerAssertionService.class, FlowEmbedService.class,
+                EmbedDemoSecurity.class, FlowHttpClient.class, FlowEmbedService.class,
                 FlowEmbedController.class, EmbedDemoExceptionHandler.class).run(context -> {
                     assertThat(context).hasNotFailed().doesNotHaveBean(EmbedDemoProperties.class)
                             .doesNotHaveBean(FlowEmbedController.class)
@@ -45,7 +43,7 @@ class EmbedDemoBoundaryTest {
 
     private EmbedDemoProperties.Flow config(String apiBase, String embedOrigin) {
         return new EmbedDemoProperties.Flow(URI.create(apiBase), "client", "secret", URI.create(embedOrigin),
-                URI.create("https://portal.partner.example"), "demo-view", "LIST", Set.of("LIST"),
-                "https://id.partner.example", "test-key", Path.of("unused.pem"));
+                URI.create("https://portal.partner.example"), "app-demo", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+                "list:demo:default", Set.of("LIST"));
     }
 }

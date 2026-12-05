@@ -77,6 +77,8 @@ public @interface EmbedDelegatedRuntimeApi {
         FORM_UNIQUE_PRECHECK,
         /** 详情加载的 entity/record URI variables 与固定 release query。 */
         RECORD_DETAIL_PATH_QUERY,
+        /** 表单附属只读请求的 entityCode、recordId、formId 查询坐标。 */
+        FORM_RECORD_QUERY,
         /** ownerType/ownerId/release/record body 坐标。 */
         FORM_OWNER_BODY,
         /** 由业务服务根据真实根入口重新校验的运行时上下文。 */

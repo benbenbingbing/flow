@@ -191,7 +191,6 @@ class EmbedRuntimeAuditTest {
                 "session-1",
                 "app-1",
                 "grant-1",
-                "provider-1",
                 "binding-subject-must-never-appear",
                 "view-1",
                 "release-1",

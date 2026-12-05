@@ -11,7 +11,6 @@ import com.workflow.embed.application.port.EmbedIdGeneratorPort;
 import com.workflow.embed.application.port.EmbedLaunchExchangeLookupPort;
 import com.workflow.embed.application.port.EmbedSecretGeneratorPort;
 import com.workflow.embed.application.port.EmbedSessionExchangeTransactionPort;
-import com.workflow.embed.application.port.EmbedTrafficControlPort;
 import com.workflow.embed.application.validation.EmbedOriginNormalizer;
 import com.workflow.embed.infrastructure.config.EmbedProperties;
 import com.workflow.embed.domain.EmbedErrorCode;
@@ -57,7 +56,6 @@ public class EmbedSessionExchangeService {
     private final ObjectMapper objectMapper;
     private final Clock clock;
     private final EmbedLifecycleAudit lifecycleAudit;
-    private final EmbedTrafficControlPort trafficControlPort;
 
     /**
      * 初始化嵌入式会话交换服务，保存构造参数供后续方法使用。
@@ -72,7 +70,6 @@ public class EmbedSessionExchangeService {
      * @param objectMapper 对象映射器依赖，保存到当前对象供后续业务方法调用
      * @param clock 时钟依赖，保存到当前对象供后续业务方法调用
      * @param lifecycleAudit 生命周期审计依赖，保存到当前对象供后续业务方法调用
-     * @param trafficControlPort {@code traffic}{@code control}端口依赖，保存到当前对象供后续业务方法调用
      */
     public EmbedSessionExchangeService(
             EmbedLaunchExchangeLookupPort lookupPort,
@@ -84,8 +81,7 @@ public class EmbedSessionExchangeService {
             EmbedProperties properties,
             ObjectMapper objectMapper,
             @Qualifier("embedClock") Clock clock,
-            EmbedLifecycleAudit lifecycleAudit,
-            EmbedTrafficControlPort trafficControlPort) {
+            EmbedLifecycleAudit lifecycleAudit) {
         this.lookupPort = lookupPort;
         this.transactionPort = transactionPort;
         this.contextProtectionPort = contextProtectionPort;
@@ -96,7 +92,6 @@ public class EmbedSessionExchangeService {
         this.objectMapper = objectMapper;
         this.clock = clock;
         this.lifecycleAudit = lifecycleAudit;
-        this.trafficControlPort = trafficControlPort;
     }
 
     /**
@@ -136,7 +131,6 @@ public class EmbedSessionExchangeService {
     private EmbedSessionIssued exchangeInternal(EmbedSessionExchangeCommand command) {
         validate(command);
         // 必须在 code 摘要索引查询之前扣减，否则随机 code 可放大数据库读压力。
-        trafficControlPort.consumeExchange(command.launchId(), command.peerAddress());
         Instant now = clock.instant();
         String codeDigest = digestPort.sha256(command.launchCode());
         EmbedLaunchExchangeCandidate candidate = lookupPort.findByCodeDigest(codeDigest)
@@ -219,9 +213,6 @@ public class EmbedSessionExchangeService {
                 || !BASE64_URL.matcher(command.launchCode()).matches()
                 || command.channelId() == null
                 || !SAFE_CHANNEL.matcher(command.channelId()).matches()
-                || command.peerAddress() == null
-                || command.peerAddress().isBlank()
-                || command.peerAddress().length() > 128
                 || command.sdkVersion() != null && command.sdkVersion().length() > 64) {
             throw new EmbedException(400, EmbedErrorCode.INVALID_REQUEST,
                     "Embed exchange request is invalid");

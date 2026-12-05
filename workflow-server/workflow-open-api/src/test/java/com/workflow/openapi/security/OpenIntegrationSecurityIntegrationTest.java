@@ -1,9 +1,6 @@
 package com.workflow.openapi.security;
 
 import com.workflow.openapi.application.security.IntegrationCredentialUsageService;
-import com.workflow.openapi.application.security.IntegrationRateLimitService;
-import com.workflow.openapi.application.security.OpenApiConcurrencyLeaseService;
-import com.workflow.openapi.application.security.OpenApplicationActorResolver;
 import com.workflow.openapi.infrastructure.config.OpenIntegrationSecurityConfiguration;
 import com.workflow.openapi.infrastructure.security.OpenIntegrationClientAddressResolver;
 
@@ -20,12 +17,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workflow.openapi.application.IntegrationSecretHasher;
 import com.workflow.port.platform.SystemOperationLogPort;
-import com.workflow.port.embed.EmbedLaunchPort;
 import com.workflow.port.embed.model.launch.EmbedLaunchIssued;
 import com.workflow.port.embed.model.launch.EmbedLaunchView;
 import com.workflow.openapi.infrastructure.persistence.mapper.IntegrationApplicationMapper;
 import com.workflow.openapi.infrastructure.persistence.record.IntegrationApplicationRecord;
-import com.workflow.openapi.api.web.EmbedLaunchController;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -42,6 +37,7 @@ import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
 import java.util.Date;
 import java.util.Base64;
+import java.util.List;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -54,15 +50,18 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
-import org.springframework.security.oauth2.core.AuthorizationGrantType;
-import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
-import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
-import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
-import org.springframework.security.oauth2.server.authorization.settings.TokenSettings;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import com.workflow.openapi.api.web.EmbedAccountLaunchController;
+import com.workflow.openapi.infrastructure.config.OpenEmbedAccountSecurityConfiguration;
+import com.workflow.openapi.infrastructure.config.OpenIntegrationProperties;
+import com.workflow.openapi.infrastructure.persistence.mapper.IntegrationCredentialMapper;
+import com.workflow.openapi.infrastructure.persistence.record.IntegrationApplicationCredentialRecord;
+import com.workflow.openapi.infrastructure.security.IntegrationRegisteredClientRepository;
+import com.workflow.port.embed.EmbedDirectLaunchPort;
+import com.workflow.port.embed.EmbedResourceCatalogPort;
 
 @SpringBootTest(
         classes = OpenIntegrationSecurityIntegrationTest.TestApplication.class,
@@ -93,6 +92,101 @@ class OpenIntegrationSecurityIntegrationTest {
 
     @org.springframework.beans.factory.annotation.Autowired
     private ObjectMapper objectMapper;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private EmbedDirectLaunchPort directLaunches;
+
+    @Test
+    void basicCredentialsIssueDirectLaunchAndBindEncryptedIdentityInTheRequest() throws Exception {
+        mockMvc.perform(post(EmbedAccountLaunchController.PATH)
+                        .with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(directRequest()))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.launchCode", is("one-time-direct-code")))
+                .andExpect(jsonPath("$.data.channelId", is("server-side-channel-id")));
+        Mockito.verify(directLaunches).issueDirect(
+                Mockito.argThat(actor -> "app-test-1".equals(actor.applicationId())
+                        && CLIENT_ID.equals(actor.clientId())),
+                Mockito.eq(7L),
+                Mockito.eq(new EmbedDirectLaunchPort.Request(
+                        "list:work_orders:default", "https://portal.partner.example", "authenticated-encrypted-identity", null)));
+    }
+
+    @Test
+    void rejectsMissingOrWrongBasicCredentials() throws Exception {
+        mockMvc.perform(post(EmbedAccountLaunchController.PATH)
+                        .header("Authorization", "Bearer example")
+                        .contentType(MediaType.APPLICATION_JSON).content(directRequest()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errorCode", is("INVALID_CLIENT")));
+        mockMvc.perform(post(EmbedAccountLaunchController.PATH)
+                        .with(httpBasic(CLIENT_ID, "wrong-secret"))
+                        .contentType(MediaType.APPLICATION_JSON).content(directRequest()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errorCode", is("INVALID_CLIENT")));
+    }
+
+    @Test
+    void resourceCatalogUsesAuthenticatedApplicationAndDoesNotAcceptAnOverride() throws Exception {
+        mockMvc.perform(get(EmbedAccountLaunchController.RESOURCES_PATH))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get(EmbedAccountLaunchController.RESOURCES_PATH)
+                        .header("Authorization", "Bearer not-a-machine-credential"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get(EmbedAccountLaunchController.RESOURCES_PATH)
+                        .with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+                        .queryParam("applicationId", "another-app"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.entities[0].entityCode", is("work_orders")))
+                .andExpect(jsonPath("$.data.entities[0].resources[0].target", is("list:work_orders:default")));
+    }
+
+    @Test
+    void filtersResourceCatalogByCompleteEntityCode() throws Exception {
+        mockMvc.perform(get(EmbedAccountLaunchController.RESOURCES_PATH)
+                        .with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+                        .queryParam("entityCode", "work_orders"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.entities.length()", is(1)))
+                .andExpect(jsonPath("$.data.entities[0].entityCode", is("work_orders")))
+                .andExpect(jsonPath("$.data.entities[0].resources[0].target", is("list:work_orders:default")));
+        mockMvc.perform(get(EmbedAccountLaunchController.RESOURCES_PATH)
+                        .with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+                        .queryParam("entityCode", "work"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.entities").isEmpty());
+    }
+
+    @Test
+    void rejectsBlankOrOversizedCatalogEntityCode() throws Exception {
+        for (String code : List.of("", " ", "A".repeat(101))) {
+            mockMvc.perform(get(EmbedAccountLaunchController.RESOURCES_PATH)
+                            .with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+                            .queryParam("entityCode", code))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errorCode", is("INVALID_REQUEST")));
+        }
+    }
+
+    @Test
+    void rejectsHostSuppliedFlowUserId() throws Exception {
+        var forged = (com.fasterxml.jackson.databind.node.ObjectNode) objectMapper.readTree(directRequest());
+        forged.put("flowUserId", "admin");
+        mockMvc.perform(post(EmbedAccountLaunchController.PATH)
+                        .with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+                        .contentType(MediaType.APPLICATION_JSON).content(forged.toString()))
+                .andExpect(status().isBadRequest());
+    }
+
+    private static String directRequest() {
+        return """
+                {"target":"list:work_orders:default","parentOrigin":"https://portal.partner.example",
+                 "identityEnvelope":"authenticated-encrypted-identity"}
+                """;
+    }
 
     @BeforeAll
     static void createKeys() throws Exception {
@@ -219,7 +313,7 @@ class OpenIntegrationSecurityIntegrationTest {
                                 "Authorization",
                                 "Bearer not-a-machine-jwt")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(embedLaunchRequest()))
+                        .content(directRequest()))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -249,7 +343,7 @@ class OpenIntegrationSecurityIntegrationTest {
                                 "Authorization",
                                 "Bearer " + jwt.serialize())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(embedLaunchRequest()))
+                        .content(directRequest()))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -280,36 +374,14 @@ class OpenIntegrationSecurityIntegrationTest {
                                 "Authorization",
                                 "Bearer " + jwt.serialize())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(embedLaunchRequest()))
-                .andExpect(status().isCreated());
+                        .content(directRequest()))
+                .andExpect(status().isForbidden());
     }
 
-    @Test
-    void embedLaunchAcceptsAuthenticatedMachineTokenWithoutScope()
-            throws Exception {
-        String launchToken = issueToken();
-        mockMvc.perform(post("/api/open/v1/embed-launches")
-                        .header("Authorization", "Bearer " + launchToken)
-                        .header("X-Trace-Id", "trace-embed-launch")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(embedLaunchRequest()))
-                .andExpect(status().isCreated())
-                .andExpect(header().string(
-                        "Cache-Control",
-                        org.hamcrest.Matchers.containsString("no-store")))
-                .andExpect(jsonPath("$.code", is(201)))
-                .andExpect(jsonPath("$.message", is("created")))
-                .andExpect(jsonPath("$.data.launchId", is("lch-test-1")))
-                .andExpect(jsonPath(
-                        "$.data.protocolVersion",
-                        is("flow-embed/1")))
-                .andExpect(jsonPath(
-                        "$.traceId",
-                        is("trace-embed-launch")));
-    }
+
 
     @Test
-    void openNamespaceFailsClosedOutsideEmbedLaunchPost()
+    void openNamespaceFailsClosedOutsideSupportedRoutes()
             throws Exception {
         String token = issueToken();
 
@@ -341,30 +413,6 @@ class OpenIntegrationSecurityIntegrationTest {
                 .asText();
     }
 
-    private String embedLaunchRequest() {
-        return """
-                {
-                  "viewKey": "supplier-work-orders",
-                  "parentOrigin": "https://portal.partner.example",
-                  "channelId": "66f82f09-89ec-4a5a-b81b-f54f02d22262",
-                  "subject": {
-                    "type": "SIGNED_JWT",
-                    "assertion": "signed-user-assertion"
-                  },
-                  "entry": {
-                    "mode": "LIST"
-                  },
-                  "context": {
-                    "supplierId": "S-10086"
-                  },
-                  "ui": {
-                    "locale": "zh-CN",
-                    "theme": "light"
-                  }
-                }
-                """;
-    }
-
     private static String pem(String type, byte[] value) {
         return "-----BEGIN " + type + "-----\n"
                 + Base64.getMimeEncoder(64, new byte[]{'\n'})
@@ -379,9 +427,10 @@ class OpenIntegrationSecurityIntegrationTest {
     })
     @Import({
             OpenIntegrationSecurityConfiguration.class,
+            OpenEmbedAccountSecurityConfiguration.class,
             TestBeans.class,
-            EmbedLaunchController.class,
-            OpenApplicationActorResolver.class
+            EmbedAccountLaunchController.class,
+            com.workflow.openapi.api.error.OpenApiExceptionHandler.class
     })
     static class TestApplication {
     }
@@ -390,30 +439,14 @@ class OpenIntegrationSecurityIntegrationTest {
     static class TestBeans {
 
         @Bean
-        RegisteredClientRepository registeredClientRepository() {
-            String secretHash =
-                    new IntegrationSecretHasher().hash(CLIENT_SECRET);
-            RegisteredClient client = RegisteredClient
-                    .withId("app-test-1")
-                    .clientId(CLIENT_ID)
-                    .clientSecret(secretHash)
-                    .clientAuthenticationMethod(
-                            ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
-                    .authorizationGrantType(
-                            AuthorizationGrantType.CLIENT_CREDENTIALS)
-                    .tokenSettings(TokenSettings.builder()
-                            .accessTokenTimeToLive(
-                                    java.time.Duration.ofMinutes(10))
-                            .build())
-                    .build();
-            return new org.springframework.security.oauth2.server
-                    .authorization.client
-                    .InMemoryRegisteredClientRepository(client);
-        }
-
-        @Bean
-        IntegrationRateLimitService integrationRateLimitService() {
-            return Mockito.mock(IntegrationRateLimitService.class);
+        IntegrationRegisteredClientRepository registeredClientRepository(
+                IntegrationApplicationMapper applications, OpenIntegrationProperties properties,
+                IntegrationSecretHasher secrets) {
+            var credentials = Mockito.mock(IntegrationCredentialMapper.class);
+            var credential = new IntegrationApplicationCredentialRecord();
+            credential.setSecretHash(secrets.hash(CLIENT_SECRET));
+            Mockito.when(credentials.findActive("app-test-1")).thenReturn(credential);
+            return new IntegrationRegisteredClientRepository(applications, credentials, properties);
         }
 
         @Bean
@@ -446,26 +479,11 @@ class OpenIntegrationSecurityIntegrationTest {
             application.setId("app-test-1");
             application.setClientId(CLIENT_ID);
             application.setStatus("ACTIVE");
-            application.setRateLimitPerMinute(60);
-            application.setMaxConcurrency(10);
+            application.setVersion(7L);
             Mockito.when(mapper.selectById("app-test-1"))
                     .thenReturn(application);
+            Mockito.when(mapper.findByClientId(CLIENT_ID)).thenReturn(application);
             return mapper;
-        }
-
-        @Bean
-        OpenApiConcurrencyLeaseService
-                openApiConcurrencyLeaseService() {
-            OpenApiConcurrencyLeaseService service =
-                    Mockito.mock(
-                            OpenApiConcurrencyLeaseService.class);
-            Mockito.when(service.acquire(
-                            Mockito.anyString(),
-                            Mockito.anyInt()))
-                    .thenReturn(
-                            new OpenApiConcurrencyLeaseService.Lease(
-                                    "lease-test"));
-            return service;
         }
 
         @Bean
@@ -489,19 +507,26 @@ class OpenIntegrationSecurityIntegrationTest {
         }
 
         @Bean
-        EmbedLaunchPort embedLaunchIssuePort() {
-            EmbedLaunchPort port = Mockito.mock(
-                    EmbedLaunchPort.class);
-            Mockito.when(port.issue(Mockito.any(), Mockito.any()))
-                    .thenReturn(new EmbedLaunchIssued(
-                            "lch-test-1",
-                            "https://embed.flow.test/embed/v1/launches/lch-test-1",
-                            "one-time-test-code",
-                            Instant.parse("2026-08-27T08:31:00Z"),
-                            new EmbedLaunchView(
-                                    "supplier-work-orders",
-                                    "LIST"),
-                            "flow-embed/1"));
+        EmbedDirectLaunchPort embedDirectLaunchPort() {
+            var port = Mockito.mock(EmbedDirectLaunchPort.class);
+            Mockito.when(port.issueDirect(Mockito.any(), Mockito.anyLong(), Mockito.any()))
+                    .thenReturn(new EmbedDirectLaunchPort.Issued(new EmbedLaunchIssued(
+                            "lch-test-direct", "https://embed.flow.test/embed/v1/launches/lch-test-direct",
+                            "one-time-direct-code", Instant.parse("2026-08-27T08:31:00Z"),
+                            new EmbedLaunchView("flow.internal.embed.direct-test", "LIST"), "flow-embed/1"),
+                            "server-side-channel-id"));
+            return port;
+        }
+
+        @Bean
+        EmbedResourceCatalogPort embedResourceCatalogPort() {
+            var port = Mockito.mock(EmbedResourceCatalogPort.class);
+            var catalog = List.of(
+                    new EmbedResourceCatalogPort.Entity("work_orders", "工单", List.of(
+                            new EmbedResourceCatalogPort.Resource("list:work_orders:default", "工单列表",
+                                    EmbedResourceCatalogPort.Surface.LIST))));
+            Mockito.when(port.listResources("app-test-1", 7L, null)).thenReturn(catalog);
+            Mockito.when(port.listResources("app-test-1", 7L, "work_orders")).thenReturn(catalog);
             return port;
         }
     }

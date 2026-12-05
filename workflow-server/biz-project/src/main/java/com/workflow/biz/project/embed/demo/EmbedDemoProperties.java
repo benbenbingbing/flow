@@ -7,8 +7,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.net.URI;
-import java.nio.file.Path;
-import java.util.Map;
+import java.util.Base64;
 import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Profile;
@@ -19,38 +18,31 @@ import org.springframework.validation.annotation.Validated;
 @ConfigurationProperties("partner.embed-demo")
 @Profile("partner-embed-demo")
 public record EmbedDemoProperties(@NotNull @Valid Flow flow, @NotNull @Valid Host host) {
-    /**
-     * 由后端控制的接入坐标。
-     *
-     * @param apiBaseUrl 机器接口根地址，用于获取 Token 和签发 Launch，不由浏览器传入
-     * @param clientId Flow Application 的机器身份，不用于人员身份映射
-     * @param clientSecret 机器身份凭据，仅用于后端 OAuth Basic 认证
-     * @param embedOrigin 固定的 iframe 运行域，用于严格校验 Flow 返回的 embedUrl
-     * @param parentOrigin 实际宿主 Origin，须与 Flow Grant 和浏览器宿主页一致
-     * @param viewKey 已授权的稳定目标键，替代浏览器直接提交实体、表单或列表坐标
-     * @param surfaceType 预期返回的 LIST/FORM，用于防止误接其他目标
-     * @param allowedEntryModes 宿主允许的直接入口，仍须受 Flow View/Grant 和用户权限约束
-     * @param assertionIssuer 与 Flow Provider 精确匹配的宿主断言签发者
-     * @param assertionKeyId 标识当前签名公钥，供 Flow 在 JWKS 中选取验证密钥
-     * @param privateKey 宿主 PKCS#8 RSA 私钥路径，不能将内容交给 Flow 或浏览器
-     */
+    /** 机器凭据用于 HTTP Basic。系统 ID 和身份加密密钥与 Flow 中的应用设置一致。 */
     public record Flow(
             @NotNull URI apiBaseUrl,
             @NotBlank String clientId,
             @NotBlank String clientSecret,
             @NotNull URI embedOrigin,
             @NotNull URI parentOrigin,
-            @NotBlank @Pattern(regexp = "[A-Za-z][A-Za-z0-9._-]{0,99}") String viewKey,
-            @NotBlank @Pattern(regexp = "LIST|FORM") String surfaceType,
-            @NotEmpty Set<@Pattern(regexp = "LIST|CREATE|VIEW") String> allowedEntryModes,
-            @NotBlank @Size(max = 255) String assertionIssuer,
-            @NotBlank @Size(max = 128) String assertionKeyId,
-            @NotNull Path privateKey) {
+            @NotBlank String applicationId,
+            @NotBlank String identityKey,
+            @NotBlank @Pattern(regexp = "list:[A-Za-z0-9_.-]{1,100}:[A-Za-z0-9_.-]{1,100}|form:[A-Za-z0-9_.-]{1,64}")
+            String target,
+            @NotEmpty Set<@Pattern(regexp = "LIST|CREATE|VIEW") String> allowedEntryModes) {
 
         public Flow {
             requireOrigin(apiBaseUrl, true);
             requireOrigin(embedOrigin, false);
             requireOrigin(parentOrigin, false);
+            if (identityKey == null || Base64.getDecoder().decode(identityKey).length != 32) {
+                throw new IllegalArgumentException("Identity key must be a 32-byte Base64 key");
+            }
+            if (target != null && allowedEntryModes != null
+                    && (target.startsWith("list:") ? !Set.of("LIST").equals(allowedEntryModes)
+                            : !Set.of("CREATE", "VIEW").containsAll(allowedEntryModes))) {
+                throw new IllegalArgumentException("Entry modes must match the target resource type");
+            }
             if (embedOrigin.equals(parentOrigin)) {
                 throw new IllegalArgumentException("Embed Origin must differ from parent Origin");
             }
@@ -58,20 +50,18 @@ public record EmbedDemoProperties(@NotNull @Valid Flow flow, @NotNull @Valid Hos
 
         @Override
         public String toString() {
-            return "Flow[viewKey=" + viewKey + ", credentials=<redacted>]";
+            return "Flow[target=" + target + ", credentials=<redacted>]";
         }
     }
 
-    /** externalSubject 是不可回收的人员标识，后续由 Flow Provider + Binding 精确映射到用户。 */
+    /** 示例账号的稳定外部 ID，用于 Flow 从应用配置的用户来源解析对应账号。 */
     public record Host(
             @NotBlank String username,
             @NotBlank String password,
-            @NotBlank @Size(max = 128) String externalSubject,
-            Set<@NotBlank @Size(max = 64) String> allowedRecordIds,
-            @Size(max = 32) Map<String, String> context) {
+            @NotBlank @Size(max = 255) String externalUserId,
+            Set<@NotBlank @Size(max = 64) String> allowedRecordIds) {
         public Host {
             allowedRecordIds = allowedRecordIds == null ? Set.of() : Set.copyOf(allowedRecordIds);
-            context = context == null ? Map.of() : Map.copyOf(context);
         }
 
         @Override

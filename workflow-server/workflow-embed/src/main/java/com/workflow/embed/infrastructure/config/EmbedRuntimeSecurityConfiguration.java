@@ -179,7 +179,6 @@ public class EmbedRuntimeSecurityConfiguration {
                             // 不得进入登录、Embed 管理或 Open API 控制面。
                             .requestMatchers(
                                     "/api/auth/**",
-                                    "/api/embed-management/**",
                                     "/api/open/**",
                                     "/api/integration-applications/**")
                             .denyAll()

@@ -113,6 +113,20 @@ public class IntegrationRegisteredClientRepository
     }
 
     /**
+     * 直连签发需要保留凭据校验时的应用版本，供 Launch 在数据库行锁内拒绝并发凭据轮换。
+     *
+     * @param clientId Basic 请求的应用账号
+     * @return 当前有效客户端及其应用版本，无有效凭据时返回 null
+     */
+    VersionedClient findForDirectLaunch(String clientId) {
+        var application = applicationMapper.findByClientId(clientId);
+        var client = toRegisteredClient(application);
+        return client == null ? null : new VersionedClient(client, application.getVersion());
+    }
+
+    record VersionedClient(RegisteredClient client, long applicationVersion) {}
+
+    /**
      * 转换为{@code registered}客户端；输出作为后续校验或处理的输入。
      *
      * @param application 应用，作为 {@code credentialMapper.findActive} 的输入影响后续处理

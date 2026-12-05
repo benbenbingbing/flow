@@ -8,6 +8,7 @@ import com.workflow.admin.authorization.role.infrastructure.persistence.mapper.S
 import com.workflow.admin.identity.group.infrastructure.persistence.mapper.SysGroupMapper;
 import com.workflow.admin.dictionary.infrastructure.persistence.mapper.SysDictMapper;
 import com.workflow.admin.organization.infrastructure.persistence.mapper.SysOrganizationMapper;
+import com.workflow.embed.management.infrastructure.persistence.EmbedAccessMapper;
 import com.workflow.entity.form.infrastructure.persistence.mapper.EntityFormMapper;
 import com.workflow.entity.version.infrastructure.persistence.mapper.EntityRecordVersionMapper;
 import com.workflow.entity.ui.infrastructure.persistence.mapper.UiConfigReleaseMapper;
@@ -25,8 +26,6 @@ import static org.junit.jupiter.api.Assertions.*;
 /** 用原 MySQL 表达式作对照，覆盖绑定模式、0/1 映射、空排除参数及撤销条件的真实执行。 */
 @EnabledIfEnvironmentVariable(named = "FLOW_MYSQL_TEST_URL", matches = ".+")
 class MySqlQueryExpressionDatabaseTest {
-    private static final String EMBED = "com.workflow.embed.management.infrastructure.persistence.EmbedManagementMapper";
-
     @Test void organizationPrefixKeepsNullFromWideningReadsOrUpdatesAndRollsBack() {
         try(var f=new Fixture()) {
             f.table("sys_organization","id VARCHAR(64) PRIMARY KEY,path VARCHAR(200),deleted INT,org_code VARCHAR(64),org_name VARCHAR(100),type VARCHAR(20),business_level_code VARCHAR(64),parent_id VARCHAR(64),level INT,sort_order INT,leader_id VARCHAR(64),leader_name VARCHAR(100),phone VARCHAR(40),email VARCHAR(100),address VARCHAR(200),status VARCHAR(20),description TEXT,create_time DATETIME,update_time DATETIME");
@@ -175,44 +174,49 @@ class MySqlQueryExpressionDatabaseTest {
         }
     }
 
-    @Test void embedReadinessCaseMapsToBooleanAndLockProjectionRemainsFalse() throws Exception {
-        try(var f=new Fixture()) {
-            f.table("sys_user","id VARCHAR(64) PRIMARY KEY,status CHAR(1),deleted INT,password_reset_required INT");
-            f.table("embed_external_identity_binding","id VARCHAR(64) PRIMARY KEY,application_id VARCHAR(64),identity_provider_id VARCHAR(64),subject_digest VARCHAR(64),subject_digest_key_version VARCHAR(64),subject_hint VARCHAR(64),flow_user_id VARCHAR(64),status VARCHAR(20),binding_version BIGINT,effective_at DATETIME,expires_at DATETIME,create_by VARCHAR(64),create_time DATETIME,update_by VARCHAR(64),update_time DATETIME,revoked_by VARCHAR(64),revoked_at DATETIME");
-            var h=new Harness(f,Class.forName(EMBED));
-            h.jdbc.update("INSERT INTO sys_user VALUES ('u','0',0,0)");
-            h.jdbc.update("INSERT INTO embed_external_identity_binding(id,application_id,identity_provider_id,subject_digest,flow_user_id,status,binding_version) VALUES ('b','app','provider','digest','u','ACTIVE',1)");
-            var params=new HashMap<String,Object>();params.put("id","b");params.put("applicationId","app");params.put("providerId","provider");params.put("digests",List.of("digest"));params.put("limit",10);params.put("offset",0);params.put("flowUserId",null);params.put("status",null);
-            for(String assignment:List.of("status='0',deleted=0,password_reset_required=0","status='1',deleted=0,password_reset_required=0","status='0',deleted=1,password_reset_required=0","status='0',deleted=0,password_reset_required=1")) {
-                h.jdbc.update("UPDATE sys_user SET "+assignment);
-                boolean expected=assignment.equals("status='0',deleted=0,password_reset_required=0");
-                for(String method:List.of("findBinding","findBindingByDigests"))
-                    assertEquals(expected,h.json.valueToTree(MapperMethodCalls.call(h.session,EMBED+"."+method,params)).path("flowUserReady").asBoolean());
-                assertEquals(expected,h.json.valueToTree(MapperMethodCalls.<List<Object>>call(h.session,EMBED+".findBindings",params).get(0)).path("flowUserReady").asBoolean());
-                assertEquals(expected,h.session.selectOne(EMBED+".flowUserExistsAndEnabled",Map.of("id","u")));
-                h.tx.executeWithoutResult(status->assertFalse(h.json.valueToTree(h.session.selectOne(EMBED+".lockBinding",params)).path("flowUserReady").asBoolean()));
+    @Test
+    void embedResolvesOnlyActiveSynchronizedUsers() {
+        try (var f = new Fixture()) {
+            f.table("sys_identity_source_binding", "source_key CHAR(64) PRIMARY KEY, local_id VARCHAR(64), "
+                    + "source_code VARCHAR(64), external_id VARCHAR(255), object_type VARCHAR(20), "
+                    + "binding_status VARCHAR(20), source_enabled INT, local_allowed INT");
+            var h = new Harness(f, EmbedAccessMapper.class);
+            String sourceKey = "a".repeat(64);
+            h.jdbc.update("INSERT INTO sys_identity_source_binding VALUES (?,'user','source','remote-user','USER','ACTIVE',1,1)", sourceKey);
+            var mapper = h.mapper(EmbedAccessMapper.class);
+            assertEquals(new EmbedAccessMapper.Person(sourceKey, "user", "source", "remote-user"), mapper.findPerson(sourceKey));
+            for (String assignment : List.of("source_enabled=0", "local_allowed=0", "binding_status='DISABLED'", "object_type='ORG'")) {
+                h.jdbc.update("UPDATE sys_identity_source_binding SET source_enabled=1,local_allowed=1,binding_status='ACTIVE',object_type='USER'");
+                h.jdbc.update("UPDATE sys_identity_source_binding SET " + assignment);
+                assertNull(mapper.findPerson(sourceKey), assignment);
             }
         }
     }
 
-    @Test void numericRevocationFlagsKeepActorTimestampAndOptimisticVersionGuards() throws Exception {
-        try(var f=new Fixture()) {
-            for(String table:List.of("embed_application_grant","embed_identity_provider","embed_external_identity_binding"))
-                f.table(table,"id VARCHAR(64) PRIMARY KEY,status VARCHAR(20),lock_version BIGINT,binding_version BIGINT,security_version BIGINT,update_by VARCHAR(64),update_time DATETIME(6),revoked_by VARCHAR(64),revoked_at DATETIME(6)");
-            var h=new Harness(f,Class.forName(EMBED)); var now=LocalDateTime.of(2026,9,22,12,0,1,123456000);
-            for(var item:List.of(new String[]{"embed_application_grant","changeGrantStatus","grantId","lock_version"},new String[]{"embed_identity_provider","changeProviderStatus","providerId","lock_version"},new String[]{"embed_external_identity_binding","changeBindingStatus","bindingId","binding_version"})) {
-                h.jdbc.update("INSERT INTO "+item[0]+"(id,status,lock_version,binding_version,security_version) VALUES ('one','ACTIVE',1,1,1)");
-                var params=new HashMap<String,Object>();params.put(item[2],"one");params.put("expectedVersion",1L);params.put("status","REVOKED");params.put("actorId","actor");params.put("now",now);params.put("revoked",true);
-                assertEquals(1,h.session.update(EMBED+"."+item[1],params));
-                assertEquals("actor",h.jdbc.queryForObject("SELECT revoked_by FROM "+item[0],String.class));
-                assertEquals(now,h.jdbc.queryForObject("SELECT revoked_at FROM "+item[0],LocalDateTime.class));
-                assertEquals(0,h.session.update(EMBED+"."+item[1],params));
-                params.put("expectedVersion",2L);params.put("status","ACTIVE");params.put("revoked",false);
-                assertEquals(1,h.session.update(EMBED+"."+item[1],params));
-                assertNull(h.jdbc.queryForObject("SELECT revoked_by FROM "+item[0],String.class));
-                assertNull(h.jdbc.queryForObject("SELECT revoked_at FROM "+item[0],LocalDateTime.class));
-                assertEquals(3L,h.jdbc.queryForObject("SELECT "+item[3]+" FROM "+item[0],Long.class));
-            }
+    @Test
+    void embedOptionsOnlyIncludePublishedResourcesFromTheSelectedEntity() {
+        try (var f = new Fixture()) {
+            f.table("entity_definition", "id BIGINT PRIMARY KEY, entity_code VARCHAR(100), entity_name VARCHAR(100), "
+                    + "status VARCHAR(20), deleted INT");
+            f.table("entity_list_config", "id VARCHAR(64) PRIMARY KEY, entity_id VARCHAR(64), entity_code VARCHAR(100), "
+                    + "list_key VARCHAR(100), list_name VARCHAR(100), active_release_id VARCHAR(64), deleted INT");
+            f.table("entity_form", "id VARCHAR(64) PRIMARY KEY, entity_id VARCHAR(64), form_name VARCHAR(100), deleted INT");
+            f.table("entity_form_published", "form_id VARCHAR(64) PRIMARY KEY");
+            f.table("ui_config_release", "id VARCHAR(64) PRIMARY KEY, config_type VARCHAR(20), config_id VARCHAR(64)");
+            var h = new Harness(f, EmbedAccessMapper.class);
+            h.jdbc.update("INSERT INTO entity_definition VALUES (1,'orders','订单','PUBLISHED',0),"
+                    + "(2,'invoices','发票','PUBLISHED',0),(3,'draft','草稿','DRAFT',0)");
+            h.jdbc.update("INSERT INTO entity_list_config VALUES ('list-live','1','orders','main','主列表','release',0),"
+                    + "('list-draft','1','orders','draft','草稿',NULL,0),('list-mismatched','2','orders','mismatch','错配','wrong-release',0)");
+            h.jdbc.update("INSERT INTO ui_config_release VALUES ('release','LIST','list-live'),('wrong-release','LIST','list-mismatched')");
+            h.jdbc.update("INSERT INTO entity_form VALUES ('form-live','1','订单表单',0),('form-draft','1','草稿',0),"
+                    + "('form-invoice','2','发票表单',0),('form-deleted','1','已删除',1)");
+            h.jdbc.update("INSERT INTO entity_form_published VALUES ('form-live'),('form-invoice'),('form-deleted')");
+            var mapper = h.mapper(EmbedAccessMapper.class);
+            assertNull(mapper.publishedEntity("draft"));
+            assertEquals(List.of(new EmbedAccessMapper.Option("main", "主列表")), mapper.publishedLists("orders"));
+            assertEquals(List.of(new EmbedAccessMapper.Option("form-live", "订单表单")), mapper.publishedForms("orders"));
+            assertEquals(List.of(new EmbedAccessMapper.Option("form-invoice", "发票表单")), mapper.publishedForms("invoices"));
         }
     }
 

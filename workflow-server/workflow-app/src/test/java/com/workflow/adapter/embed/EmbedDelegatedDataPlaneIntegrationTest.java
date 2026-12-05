@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -26,8 +27,6 @@ import com.workflow.core.security.RequiresPermission;
 import com.workflow.embed.application.audit.EmbedAuditCorrelation;
 import com.workflow.embed.application.audit.EmbedLifecycleMetrics;
 import com.workflow.embed.application.audit.EmbedRuntimeAudit;
-import com.workflow.embed.application.port.EmbedTrafficControlPort;
-import com.workflow.embed.application.port.EmbedTrafficControlPort.RuntimeRequestClass;
 import com.workflow.embed.application.session.EmbedSessionAuthenticationService;
 import com.workflow.embed.infrastructure.config.EmbedProperties;
 import com.workflow.embed.domain.AuthenticatedEmbedSession;
@@ -48,7 +47,10 @@ import org.springframework.context.annotation.Import;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -91,6 +93,20 @@ class EmbedDelegatedDataPlaneIntegrationTest {
     }
 
     @Test
+    void delegatedRequestsContinuePastFormerSessionQuota() throws Exception {
+        for (int request = 0; request < 130; request++) {
+            mockMvc.perform(delegatedGet("/api/native-probe/allowed"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.userId").value("user-1"));
+        }
+        for (int request = 0; request < 35; request++) {
+            mockMvc.perform(delegate(post("/api/native-probe/allowed")))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.userId").value("user-1"));
+        }
+    }
+
+    @Test
     void mappedUserStillReceivesPlatformPermissionDenial()
             throws Exception {
         mockMvc.perform(delegatedGet("/api/native-probe/denied"))
@@ -102,8 +118,9 @@ class EmbedDelegatedDataPlaneIntegrationTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "/api/auth/current",
-            "/api/embed-management/v1/views",
-            "/api/open/v1/embed-launches",
+            "/api/integration-applications/test-app/embed-resources",
+            "/api/open/v1/embed-account-launches",
+            "/api/open/v1/embed-account-resources",
             "/api/integration-applications"
     })
     void opaqueSessionCannotEnterControlPlanes(String path)
@@ -140,10 +157,12 @@ class EmbedDelegatedDataPlaneIntegrationTest {
                         .value("INVALID_REQUEST"));
     }
 
-    private static org.springframework.test.web.servlet.request
-            .MockHttpServletRequestBuilder delegatedGet(String path) {
-        return get(path)
-                .header("Authorization", "Bearer " + TOKEN)
+    private static MockHttpServletRequestBuilder delegatedGet(String path) {
+        return delegate(get(path));
+    }
+
+    private static MockHttpServletRequestBuilder delegate(MockHttpServletRequestBuilder request) {
+        return request.header("Authorization", "Bearer " + TOKEN)
                 .header("X-Flow-Embed-Protocol", "1")
                 // 配置中的大小写与默认端口已被服务端规范化。
                 .header("Origin", "https://embed.example");
@@ -178,20 +197,6 @@ class EmbedDelegatedDataPlaneIntegrationTest {
         }
 
         @Bean
-        EmbedTrafficControlPort trafficControlPort() {
-            EmbedTrafficControlPort port = mock(
-                    EmbedTrafficControlPort.class);
-            when(port.acquireRuntime(
-                    "app-1",
-                    "grant-1",
-                    "embed-session-1",
-                    RuntimeRequestClass.READ))
-                    .thenReturn(new EmbedTrafficControlPort.RuntimeLease(
-                            "lease-read"));
-            return port;
-        }
-
-        @Bean
         EmbedLifecycleMetrics embedLifecycleMetrics() {
             return mock(EmbedLifecycleMetrics.class);
         }
@@ -215,17 +220,13 @@ class EmbedDelegatedDataPlaneIntegrationTest {
         EmbedSessionAuthenticationFilter embedSessionAuthenticationFilter(
                 EmbedSessionAuthenticationService authenticationService,
                 EmbedRequestUserScopePort userContextPort,
-                EmbedTrafficControlPort trafficControlPort,
                 ObjectMapper objectMapper,
-                EmbedLifecycleMetrics metrics,
                 EmbedRuntimeAudit runtimeAudit,
                 EmbedProperties properties) {
             return new EmbedSessionAuthenticationFilter(
                     authenticationService,
                     userContextPort,
-                    trafficControlPort,
                     objectMapper,
-                    metrics,
                     runtimeAudit,
                     properties);
         }
@@ -277,7 +278,7 @@ class EmbedDelegatedDataPlaneIntegrationTest {
             this.scopeProbe = scopeProbe;
         }
 
-        @GetMapping("/api/native-probe/allowed")
+        @RequestMapping(path = "/api/native-probe/allowed", method = {RequestMethod.GET, RequestMethod.POST})
         @RequiresPermission("native:probe:read")
         Map<String, String> allowed() {
             return Map.of(

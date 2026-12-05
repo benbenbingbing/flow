@@ -16,7 +16,7 @@
 
 “兼容使用中”表示字段仍保留读写或迁移路径；历史保留表的来源和使用情况在相应章节说明。
 
-2026-12-03 补录 V151。七份空库初始化脚本新增入口数据权限配置表，最终包含 203 张平台及 Flowable 表、2,823 个字段。新表字段和权限优先级见第 3.6 节。
+2026-12-05 同步 [V154__remove_integration_traffic_limits.java](../../workflow-server/workflow-db-migrator/src/main/java/db/migration/V154__remove_integration_traffic_limits.java)。七份空库初始化脚本各包含 198 张平台及 Flowable 表、2,738 个字段。开放集成应用见第 10 节，嵌入授权和会话见第 11 节。
 
 ## 目录
 
@@ -129,20 +129,15 @@
 - [10. 集成应用安全底座](#10-集成应用安全底座)
   - [10.1 integration_application 外部集成应用表](#101-integration_application-外部集成应用表)
   - [10.2 integration_application_credential 集成应用凭证表](#102-integration_application_credential-集成应用凭证表)
-  - [10.3 integration_rate_limit_bucket 集成应用限流桶表](#103-integration_rate_limit_bucket-集成应用限流桶表)
   - [10.4 integration_idempotency_record Embed 写入幂等记录表](#104-integration_idempotency_record-embed-写入幂等记录表)
-  - [10.5 integration_api_request_lease Embed 请求并发租约表](#105-integration_api_request_lease-embed-请求并发租约表)
 - [11. 嵌入式视图与会话](#11-嵌入式视图与会话)
-  - [11.1 embed_view 嵌入视图草稿表](#111-embed_view-嵌入视图草稿表)
+  - [11.1 embed_view 嵌入发布快照分组表](#111-embed_view-嵌入发布快照分组表)
   - [11.2 embed_view_release 嵌入视图发布快照表](#112-embed_view_release-嵌入视图发布快照表)
-  - [11.3 embed_identity_provider 嵌入身份提供方表](#113-embed_identity_provider-嵌入身份提供方表)
-  - [11.4 embed_application_grant 嵌入视图应用授权表](#114-embed_application_grant-嵌入视图应用授权表)
-  - [11.5 embed_allowed_origin 嵌入父页面来源表](#115-embed_allowed_origin-嵌入父页面来源表)
-  - [11.6 embed_external_identity_binding 外部主体用户绑定表](#116-embed_external_identity_binding-外部主体用户绑定表)
-  - [11.7 embed_assertion_replay 人员断言防重放表](#117-embed_assertion_replay-人员断言防重放表)
+  - [11.3 embed_application_setting 应用嵌入接入设置表](#113-embed_application_setting-应用嵌入接入设置表)
+  - [11.4 embed_application_grant 应用嵌入资源授权表](#114-embed_application_grant-应用嵌入资源授权表)
+  - [11.7 embed_assertion_replay 嵌入用户身份信封防重放表](#117-embed_assertion_replay-嵌入用户身份信封防重放表)
   - [11.8 embed_launch 嵌入一次性启动凭据表](#118-embed_launch-嵌入一次性启动凭据表)
   - [11.9 embed_session 嵌入运行会话表](#119-embed_session-嵌入运行会话表)
-  - [11.10 embed_session_counter 嵌入活跃会话计数表](#1110-embed_session_counter-嵌入活跃会话计数表)
   - [11.11 embed_operation_receipt 嵌入写操作回执表](#1111-embed_operation_receipt-嵌入写操作回执表)
 - [12. 配置迁移与发布编排](#12-配置迁移与发布编排)
   - [12.1 config_asset_baseline 配置资产环境基线表](#121-config_asset_baseline-配置资产环境基线表)
@@ -4804,6 +4799,8 @@ Oracle / 达梦 / OB Oracle 的文本列使用等长 VARCHAR2(n CHAR)。反向�
 
 菜单记录同时承载导航、路由和权限配置；可见性、缓存、外链等标记分别遵循各字段定义。
 
+V155 将接入手册合并到 `user_manual_open_integration_001`，在「用户手册」下展示为「开放集成」，路径为 `/manual/open-integration`。应用管理入口继续由 `/system/open-integration` 对应的菜单记录提供。
+
 原 SQL 部分中文注释存在乱码，文档按还原后的含义表述。
 
 #### 9.10.5 来源与迁移
@@ -4846,6 +4843,8 @@ Oracle / 达梦 / OB Oracle 的文本列使用等长 VARCHAR2(n CHAR)。反向�
 #### 9.11.4 业务规则
 
 当前迁移清理权限时先删关联，再删菜单；没有可依赖的菜单删除外键级联。
+
+V155 删除旧嵌入手册授权前，先为仅持有该授权的角色补齐开放集成手册的授权，保留授权时间。已拥有开放集成手册授权的角色继续使用现有记录。
 
 V062 清理已退役的范围盘点根菜单及直接子菜单授权，保留并移出“显式全量”通用权限。MySQL 执行入口通过 `MySqlV062CompatibilityCallback` 为该历史脚本提供单次临时表 JOIN 和同列排序规则的等价执行，避免空库启动失败；不改变本表结构、最终权限集合或原 Flyway 校验和。
 
@@ -5032,7 +5031,7 @@ MySQL 存量库可直接执行 [V131 手工升级 SQL](upgrade/mysql/V131__ident
 
 登记外部应用身份、客户端编码、归属及限流、安全版本等接入策略。
 
-物理属性：InnoDB；字符集 utf8mb4；表排序规则 utf8mb4_unicode_ci。现存字段 15 个。
+物理属性：InnoDB；字符集 utf8mb4；表排序规则 utf8mb4_unicode_ci。现存字段 13 个。
 
 #### 10.1.2 字段设计
 
@@ -5044,8 +5043,6 @@ MySQL 存量库可直接执行 [V131 手工升级 SQL](upgrade/mysql/V131__ident
 | `description` | 说明 | `varchar(500)` | 是 | `NULL` | 说明。 | 现存 |
 | `owner_organization_id` | 所有者组织ID | `varchar(64)` | 是 | `NULL` | 所有者组织ID。 | 现存 |
 | `status` | 状态 | `varchar(16)` | 否 | `'ACTIVE'` | 状态；CHECK 枚举：'ACTIVE','DISABLED','REVOKED'。 | 现存 |
-| `rate_limit_per_minute` | 每分钟请求上限 | `int` | 否 | `'60'` | 每分钟请求上限。 | 现存 |
-| `max_concurrency` | 最大并发数 | `int` | 否 | `'10'` | 最大并发数。 | 现存 |
 | `allowed_source_cidrs` | 允许的来源网段集合 | `longtext` | 是 | `NULL`（隐式） | 允许的来源网段集合。 | 现存 |
 | `expires_at` | 过期时间 | `datetime(6)` | 是 | `NULL` | 过期时间。 | 现存 |
 | `version` | 版本号 | `bigint` | 否 | `'0'` | 版本号。 | 现存 |
@@ -5061,8 +5058,6 @@ MySQL 存量库可直接执行 [V131 手工升级 SQL](upgrade/mysql/V131__ident
 - ``KEY `idx_integration_application_owner` (`owner_organization_id`,`status`)``。
 - ``KEY `idx_integration_application_status_expiry` (`status`,`expires_at`)``。
 - ``CONSTRAINT `chk_integration_application_status` CHECK (`status` IN ('ACTIVE','DISABLED','REVOKED'))``。
-- ``CONSTRAINT `chk_integration_application_rate_limit` CHECK (`rate_limit_per_minute` BETWEEN 1 AND 10000)``。
-- ``CONSTRAINT `chk_integration_application_concurrency` CHECK (`max_concurrency` BETWEEN 1 AND 1000)``。
 - ``CONSTRAINT `chk_integration_application_cidrs` CHECK (`allowed_source_cidrs` IS NULL OR JSON_VALID(`allowed_source_cidrs`))``。
 
 本表未声明物理外键。
@@ -5073,7 +5068,7 @@ MySQL 存量库可直接执行 [V131 手工升级 SQL](upgrade/mysql/V131__ident
 
 #### 10.1.5 来源与迁移
 
-结构依据：[V013__integration_applications.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V013__integration_applications.sql)。
+结构依据：[V013__integration_applications.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V013__integration_applications.sql)、[V154__remove_integration_traffic_limits.java](../../workflow-server/workflow-db-migrator/src/main/java/db/migration/V154__remove_integration_traffic_limits.java)。
 
 实现定位：[IntegrationApplicationMapper.java](../../workflow-server/workflow-open-api/src/main/java/com/workflow/openapi/infrastructure/persistence/mapper/IntegrationApplicationMapper.java)。
 
@@ -5134,42 +5129,6 @@ active_application_id varchar(64) COLLATE utf8mb4_bin GENERATED ALWAYS AS ( CASE
 
 实现定位：[IntegrationCredentialMapper.java](../../workflow-server/workflow-open-api/src/main/java/com/workflow/openapi/infrastructure/persistence/mapper/IntegrationCredentialMapper.java)、[IntegrationApplicationCredentialRecord.java](../../workflow-server/workflow-open-api/src/main/java/com/workflow/openapi/infrastructure/persistence/record/IntegrationApplicationCredentialRecord.java)、[IntegrationApplicationService.java](../../workflow-server/workflow-open-api/src/main/java/com/workflow/openapi/application/IntegrationApplicationService.java)。
 
-### 10.3 integration_rate_limit_bucket 集成应用限流桶表
-
-#### 10.3.1 业务说明
-
-记录应用在时间窗口内的请求次数，供跨实例流量控制。
-
-物理属性：InnoDB；字符集 utf8mb4；表排序规则 utf8mb4_unicode_ci。现存字段 5 个。
-
-#### 10.3.2 字段设计
-
-| 字段名 | 中文名称 | 数据类型 | 允许空 | 数据库默认值 | 业务含义与约束 | 使用状态 |
-| --- | --- | --- | --- | --- | --- | --- |
-| `bucket_key` | 桶键 | `char(64)` | 否 | 无 | 桶键。 | 现存 |
-| `window_epoch` | 窗口时间戳 | `bigint` | 否 | 无 | 窗口时间戳。 | 现存 |
-| `request_count` | 请求数量 | `int` | 否 | `'0'` | 请求数量。 | 现存 |
-| `create_time` | 创建时间 | `datetime(6)` | 否 | `CURRENT_TIMESTAMP(6)` | 创建时间。 | 现存 |
-| `update_time` | 更新时间 | `datetime(6)` | 否 | `CURRENT_TIMESTAMP(6)` | 更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。 | 现存 |
-
-#### 10.3.3 索引与关联
-
-- ``PRIMARY KEY (`bucket_key`,`window_epoch`)``。
-- ``KEY `idx_integration_rate_bucket_updated` (`update_time`)``。
-- ``CONSTRAINT `chk_integration_rate_bucket_count` CHECK (`request_count` >= 0)``。
-
-本表未声明物理外键。
-
-#### 10.3.4 业务规则
-
-按窗口和桶键计数，与并发租约表控制的同时执行数量不同。
-
-#### 10.3.5 来源与迁移
-
-结构依据：[V013__integration_applications.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V013__integration_applications.sql)。
-
-实现定位：[IntegrationRateLimitMapper.java](../../workflow-server/workflow-open-api/src/main/java/com/workflow/openapi/infrastructure/persistence/mapper/IntegrationRateLimitMapper.java)、[EmbedTrafficControlMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/infrastructure/persistence/mapper/EmbedTrafficControlMapper.java)。
-
 ### 10.4 integration_idempotency_record Embed 写入幂等记录表
 
 #### 10.4.1 业务说明
@@ -5224,56 +5183,15 @@ active_application_id varchar(64) COLLATE utf8mb4_bin GENERATED ALWAYS AS ( CASE
 
 实现定位：[EmbedIdempotencyMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/infrastructure/persistence/mapper/EmbedIdempotencyMapper.java)、[EmbedIdempotencyPort.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/application/port/EmbedIdempotencyPort.java)。
 
-### 10.5 integration_api_request_lease Embed 请求并发租约表
-
-#### 10.5.1 业务说明
-
-按应用和请求类别记录短期并发请求占位，控制跨实例同时运行数。
-
-物理属性：InnoDB；字符集 utf8mb4；表排序规则 utf8mb4_unicode_ci。现存字段 6 个。
-
-#### 10.5.2 字段设计
-
-| 字段名 | 中文名称 | 数据类型 | 允许空 | 数据库默认值 | 业务含义与约束 | 使用状态 |
-| --- | --- | --- | --- | --- | --- | --- |
-| `lease_id` | 租约ID | `varchar(64)` | 否 | 无 | 租约ID。 | 现存 |
-| `application_id` | 应用ID | `varchar(64)` | 否 | 无 | 应用ID。 | 现存 |
-| `scope_key` | 并发配额范围键 | `varchar(128)` | 否 | `''` | 区分请求类别的内部键，不表示 OAuth Scope。 | 现存 |
-| `expires_at` | 过期时间 | `datetime(6)` | 否 | 无 | 过期时间。 | 现存 |
-| `create_time` | 创建时间 | `datetime(6)` | 否 | `CURRENT_TIMESTAMP(6)` | 创建时间。 | 现存 |
-| `update_time` | 更新时间 | `datetime(6)` | 否 | `CURRENT_TIMESTAMP(6)` | 更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。 | 现存 |
-
-#### 10.5.3 索引与关联
-
-- ``PRIMARY KEY (`lease_id`)``。
-- ``KEY `idx_integration_api_lease_application` (`application_id`,`expires_at`)``。
-- ``KEY `idx_integration_api_lease_expiry` (`expires_at`)``。
-- ``CONSTRAINT `fk_integration_api_lease_application` FOREIGN KEY (`application_id`) REFERENCES `integration_application` (`id`) ON DELETE CASCADE``。
-- ``KEY `idx_integration_api_lease_scope` (`application_id`,`scope_key`,`expires_at`)``。
-
-业务关联：
-
-- `application_id` → [integration_application](#101-integration_application-外部集成应用表).`id`。
-
-#### 10.5.4 业务规则
-
-expires_at 限定租约有效期，scope_key 将不同内部请求类别隔离。
-
-#### 10.5.5 来源与迁移
-
-结构依据：[V014__integration_idempotency.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V014__integration_idempotency.sql)、[V068__embed_launch_sessions_and_receipts.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V068__embed_launch_sessions_and_receipts.sql)。
-
-实现定位：[IntegrationApiRequestLeaseMapper.java](../../workflow-server/workflow-open-api/src/main/java/com/workflow/openapi/infrastructure/persistence/mapper/IntegrationApiRequestLeaseMapper.java)、[EmbedTrafficControlMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/infrastructure/persistence/mapper/EmbedTrafficControlMapper.java)。
-
 ## 11. 嵌入式视图与会话
 
-### 11.1 embed_view 嵌入视图草稿表
+### 11.1 embed_view 嵌入发布快照分组表
 
 #### 11.1.1 业务说明
 
-定义可对外嵌入的表单或列表视图及草稿、安全版本和发布指针。
+按应用、授权规则和资源类型分组保存嵌入快照。分组 ID 由服务端生成。
 
-物理属性：InnoDB；字符集 utf8mb4；表排序规则 utf8mb4_unicode_ci。现存字段 15 个。
+物理属性：InnoDB；字符集 utf8mb4；表排序规则 utf8mb4_unicode_ci。现存字段 5 个。
 
 #### 11.1.2 字段设计
 
@@ -5281,39 +5199,27 @@ expires_at 限定租约有效期，scope_key 将不同内部请求类别隔离�
 | --- | --- | --- | --- | --- | --- | --- |
 | `id` | 主键ID | `varchar(64)` | 否 | 无 | 主键ID。 | 现存 |
 | `view_key` | 视图键 | `varchar(100)` | 否 | 无 | 视图键。 | 现存 |
-| `name` | 名称 | `varchar(128)` | 否 | 无 | 名称。 | 现存 |
-| `description` | 说明 | `varchar(500)` | 是 | `NULL` | 说明。 | 现存 |
 | `surface_type` | 界面类型 | `varchar(16)` | 否 | 无 | 界面类型；CHECK 枚举：'LIST','FORM'。 | 现存 |
-| `status` | 状态 | `varchar(16)` | 否 | `'DRAFT'` | 状态；CHECK 枚举：'DRAFT','ACTIVE','DISABLED','RETIRED'。 | 现存 |
-| `draft_config_json` | 草稿配置JSON | `longtext` | 否 | 无 | 草稿配置JSON。 | 现存 |
-| `draft_revision` | 草稿修订号 | `bigint` | 否 | `'1'` | 草稿修订号。 | 现存 |
-| `published_release_id` | 发布发布ID | `varchar(64)` | 是 | `NULL` | 发布发布ID。 | 现存 |
-| `lock_version` | 锁版本 | `bigint` | 否 | `'1'` | 锁版本。 | 现存 |
+| `status` | 状态 | `varchar(16)` | 否 | `'ACTIVE'` | 状态；CHECK 枚举：'DRAFT','ACTIVE','DISABLED','RETIRED'。 | 现存 |
 | `security_version` | 安全版本 | `bigint` | 否 | `'1'` | 安全版本。 | 现存 |
-| `create_by` | 创建人 | `varchar(64)` | 否 | 无 | 创建人。 | 现存 |
-| `create_time` | 创建时间 | `datetime(6)` | 否 | `CURRENT_TIMESTAMP(6)` | 创建时间。 | 现存 |
-| `update_by` | 修改人 | `varchar(64)` | 否 | 无 | 修改人。 | 现存 |
-| `update_time` | 更新时间 | `datetime(6)` | 否 | `CURRENT_TIMESTAMP(6)` | 更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。 | 现存 |
 
 #### 11.1.3 索引与关联
 
 - ``PRIMARY KEY (`id`)``。
 - ``UNIQUE KEY `uk_embed_view_key` (`view_key`)``。
-- ``KEY `idx_embed_view_status` (`status`,`update_time`)``。
 - ``CONSTRAINT `chk_embed_view_surface` CHECK (`surface_type` IN ('LIST','FORM'))``。
 - ``CONSTRAINT `chk_embed_view_status` CHECK (`status` IN ('DRAFT','ACTIVE','DISABLED','RETIRED'))``。
-- ``CONSTRAINT `chk_embed_view_draft_json` CHECK (JSON_VALID(`draft_config_json`) AND OCTET_LENGTH(`draft_config_json`) <= 262144)``。
-- ``CONSTRAINT `chk_embed_view_versions` CHECK (`draft_revision` > 0 AND `lock_version` > 0 AND `security_version` > 0)``。
+- ``CONSTRAINT `chk_embed_view_versions` CHECK (`security_version` > 0)``。
 
 本表未声明物理外键。
 
 #### 11.1.4 业务规则
 
-视图草稿、不可变发布、应用授权相互独立，发布后再由授权允许外部应用使用。
+授权时创建内部分组。后续签发按当前已发布资源计算不可变快照。
 
 #### 11.1.5 来源与迁移
 
-结构依据：[V067__embed_views_identity_and_grants.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V067__embed_views_identity_and_grants.sql)。
+结构依据：[V067__embed_views_identity_and_grants.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V067__embed_views_identity_and_grants.sql)、[V152__simplify_embed_integration.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V152__simplify_embed_integration.sql)。
 
 实现定位：[EmbedManagementMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/management/infrastructure/persistence/EmbedManagementMapper.java)、[EmbedSessionExchangeMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/infrastructure/persistence/mapper/EmbedSessionExchangeMapper.java)。
 
@@ -5323,7 +5229,7 @@ expires_at 限定租约有效期，scope_key 将不同内部请求类别隔离�
 
 冻结嵌入入口的目标表单列表版本、字段动作策略、上下文契约和界面配置。
 
-物理属性：InnoDB；字符集 utf8mb4；表排序规则 utf8mb4_unicode_ci。现存字段 25 个。
+物理属性：InnoDB；字符集 utf8mb4；表排序规则 utf8mb4_unicode_ci。现存字段 24 个。
 
 #### 11.2.2 字段设计
 
@@ -5349,7 +5255,6 @@ expires_at 限定租约有效期，scope_key 将不同内部请求类别隔离�
 | `ui_config_json` | 界面配置JSON | `longtext` | 否 | 无 | 界面配置JSON。 | 现存 |
 | `config_json` | 配置JSON | `longtext` | 否 | 无 | 配置JSON。 | 现存 |
 | `config_hash` | 配置哈希 | `char(64)` | 否 | 无 | 配置哈希。 | 现存 |
-| `release_note` | 发布说明 | `varchar(500)` | 是 | `NULL` | 发布说明。 | 现存 |
 | `published_by` | 发布人 | `varchar(64)` | 否 | 无 | 发布人。 | 现存 |
 | `published_at` | 发布时间 | `datetime(6)` | 否 | 无 | 发布时间。 | 现存 |
 | `create_time` | 创建时间 | `datetime(6)` | 否 | `CURRENT_TIMESTAMP(6)` | 创建时间。 | 现存 |
@@ -5372,7 +5277,7 @@ expires_at 限定租约有效期，scope_key 将不同内部请求类别隔离�
 业务关联：
 
 - `entity_code` → [entity_definition](#11-entity_definition-实体定义表).`entity_code`。
-- `view_id` → [embed_view](#111-embed_view-嵌入视图草稿表).`id`。
+- `view_id` → [embed_view](#111-embed_view-嵌入发布快照分组表).`id`。
 
 #### 11.2.4 业务规则
 
@@ -5380,245 +5285,82 @@ expires_at 限定租约有效期，scope_key 将不同内部请求类别隔离�
 
 #### 11.2.5 来源与迁移
 
-结构依据：[V067__embed_views_identity_and_grants.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V067__embed_views_identity_and_grants.sql)。
+结构依据：[V067__embed_views_identity_and_grants.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V067__embed_views_identity_and_grants.sql)、[V152__simplify_embed_integration.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V152__simplify_embed_integration.sql)。
 
 实现定位：[EmbedLaunchRuntimeSnapshotMaterializer.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/management/application/EmbedLaunchRuntimeSnapshotMaterializer.java)、[EmbedManagementMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/management/infrastructure/persistence/EmbedManagementMapper.java)。
 
-### 11.3 embed_identity_provider 嵌入身份提供方表
+### 11.3 embed_application_setting 应用嵌入接入设置表
 
-#### 11.3.1 业务说明
+| 字段名 | 数据类型 | 允许空 | 默认值 | 业务含义 |
+| --- | --- | --- | --- | --- |
+| `application_id` | `varchar(64)` | 否 | 无 | 主键及接入应用外键。每个应用只有一套身份配置。 |
+| `source_code` | `varchar(64)` | 否 | 无 | 将宿主用户 ID 解析为 Flow 用户时使用的同步来源。 |
+| `parent_origin` | `varchar(255)` | 否 | 无 | 允许挂载 iframe 的精确 HTTPS Origin。 |
+| `key_ciphertext` | `varchar(1024)` | 否 | 无 | 使用平台密钥保护后的应用身份加密密钥。 |
+| `key_cipher_version` | `varchar(64)` | 否 | 无 | 对应平台加密密钥版本，用于读取应用密钥。 |
+| `edit_version` | `bigint` | 否 | `1` | 保存授权时校验并递增的编辑版本，必须为正数。 |
 
-定义外部人员断言的发行者、主体命名空间、受众、签名算法和验证密钥来源。
+宿主后端使用应用身份密钥封装其当前用户。Flow 用应用设置的同步来源编码查找用户，应用密钥仅在写入时接收。密钥变更会同时使该应用的现有授权会话失效。
 
-物理属性：InnoDB；字符集 utf8mb4；表排序规则 utf8mb4_unicode_ci。现存字段 23 个。
+应用主键采用被引用的 `integration_application.id` 列定义。[V153__finish_embed_integration.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V153__finish_embed_integration.sql)
 
-#### 11.3.2 字段设计
-
-| 字段名 | 中文名称 | 数据类型 | 允许空 | 数据库默认值 | 业务含义与约束 | 使用状态 |
-| --- | --- | --- | --- | --- | --- | --- |
-| `id` | 主键ID | `varchar(64)` | 否 | 无 | 主键ID。 | 现存 |
-| `name` | 名称 | `varchar(128)` | 否 | 无 | 名称。 | 现存 |
-| `type` | 类型 | `varchar(32)` | 否 | 无 | 类型；CHECK 枚举：'SIGNED_JWT','TRUSTED_EXTERNAL_ID'。 | 现存 |
-| `status` | 状态 | `varchar(16)` | 否 | `'ACTIVE'` | 状态；CHECK 枚举：'ACTIVE','DISABLED','REVOKED'。 | 现存 |
-| `issuer` | 发行者 | `varchar(500)` | 是 | `NULL` | 发行者。 | 现存 |
-| `issuer_uniqueness_key` | 发行者唯一性键 | `varchar(500)` | 是 | 生成列（非默认值） | 发行者唯一性键；数据库生成，表达式见本表实现说明。 | 现存 |
-| `subject_namespace` | 主体命名空间 | `varchar(128)` | 否 | 无 | 主体命名空间。 | 现存 |
-| `audiences_json` | 受众集合JSON | `longtext` | 否 | 无 | 受众集合JSON。 | 现存 |
-| `algorithms_json` | 算法集合JSON | `longtext` | 否 | 无 | 算法集合JSON。 | 现存 |
-| `jwks_mode` | JWKS模式 | `varchar(32)` | 是 | `NULL` | JWKS模式；CHECK 枚举：'STATIC_JWK_SET','REMOTE_JWKS'。 | 现存 |
-| `jwks_json` | JWKSJSON | `longtext` | 是 | `NULL` | JWKSJSON。 | 现存 |
-| `jwks_url` | JWKSURL | `varchar(2048)` | 是 | `NULL` | JWKSURL。 | 现存 |
-| `clock_skew_seconds` | 允许时钟偏差秒数 | `int` | 否 | `'30'` | 允许时钟偏差秒数。 | 现存 |
-| `max_assertion_lifetime_seconds` | 断言最长有效秒数 | `int` | 否 | `'60'` | 断言最长有效秒数。 | 现存 |
-| `key_version` | 键版本 | `bigint` | 否 | `'1'` | 键版本。 | 现存 |
-| `lock_version` | 锁版本 | `bigint` | 否 | `'1'` | 锁版本。 | 现存 |
-| `security_version` | 安全版本 | `bigint` | 否 | `'1'` | 安全版本。 | 现存 |
-| `create_by` | 创建人 | `varchar(64)` | 否 | 无 | 创建人。 | 现存 |
-| `create_time` | 创建时间 | `datetime(6)` | 否 | `CURRENT_TIMESTAMP(6)` | 创建时间。 | 现存 |
-| `update_by` | 修改人 | `varchar(64)` | 否 | 无 | 修改人。 | 现存 |
-| `update_time` | 更新时间 | `datetime(6)` | 否 | `CURRENT_TIMESTAMP(6)` | 更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。 | 现存 |
-| `revoked_by` | 撤销人 | `varchar(64)` | 是 | `NULL` | 撤销人。 | 现存 |
-| `revoked_at` | 撤销时间 | `datetime(6)` | 是 | `NULL` | 撤销时间。 | 现存 |
-
-#### 11.3.3 索引与关联
-
-- ``PRIMARY KEY (`id`)``。
-- ``UNIQUE KEY `uk_embed_identity_provider_issuer_ns` (`type`,`issuer_uniqueness_key`,`subject_namespace`)``。
-- ``KEY `idx_embed_identity_provider_status` (`status`,`update_time`)``。
-- ``CONSTRAINT `chk_embed_provider_type` CHECK (`type` IN ('SIGNED_JWT','TRUSTED_EXTERNAL_ID'))``。
-- ``CONSTRAINT `chk_embed_provider_status` CHECK (`status` IN ('ACTIVE','DISABLED','REVOKED'))``。
-- ``CONSTRAINT `chk_embed_provider_jwks_mode` CHECK (`jwks_mode` IS NULL OR `jwks_mode` IN ('STATIC_JWK_SET','REMOTE_JWKS'))``。
-- ``CONSTRAINT `chk_embed_provider_material` CHECK ((`type` = 'SIGNED_JWT' AND `issuer` IS NOT NULL AND ((`jwks_mode` = 'STATIC_JWK_SET' AND `jwks_json` IS NOT NULL AND `jwks_url` IS NULL) OR (`jwks_mode` = 'REMOTE_JWKS' AND `jwks_json` IS NULL AND `jwks_url` LIKE 'https://%'))) OR (`type` = 'TRUSTED_EXTERNAL_ID' AND `issuer` IS NULL AND `jwks_mode` IS NULL AND `jwks_json` IS NULL AND `jwks_url` IS NULL))``。
-- ``CONSTRAINT `chk_embed_provider_json` CHECK (JSON_VALID(`audiences_json`) AND JSON_VALID(`algorithms_json`) AND (`jwks_json` IS NULL OR JSON_VALID(`jwks_json`)) AND OCTET_LENGTH(`audiences_json`) <= 65536 AND OCTET_LENGTH(`algorithms_json`) <= 65536 AND (`jwks_json` IS NULL OR OCTET_LENGTH(`jwks_json`) <= 262144))``。
-- ``CONSTRAINT `chk_embed_provider_timing` CHECK (`clock_skew_seconds` BETWEEN 0 AND 300 AND `max_assertion_lifetime_seconds` BETWEEN 1 AND 300)``。
-- ``CONSTRAINT `chk_embed_provider_versions` CHECK (`key_version` > 0 AND `lock_version` > 0 AND `security_version` > 0)``。
-- ``CONSTRAINT `chk_embed_provider_revocation` CHECK ((`status` = 'REVOKED' AND `revoked_by` IS NOT NULL AND `revoked_at` IS NOT NULL) OR (`status` <> 'REVOKED' AND `revoked_by` IS NULL AND `revoked_at` IS NULL))``。
-
-本表未声明物理外键。
-
-#### 11.3.4 业务规则
-
-安全版本及启用状态参与会话校验，JWKS 配置用于验证外部人员断言签名。
-
-生成列 `issuer_uniqueness_key` 的定义：
-
-```sql
-issuer_uniqueness_key varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin GENERATED ALWAYS AS ( COALESCE(`issuer`, '<trusted-external-id>') ) STORED
-```
-
-#### 11.3.5 来源与迁移
-
-结构依据：[V067__embed_views_identity_and_grants.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V067__embed_views_identity_and_grants.sql)。
-
-实现定位：[EmbedManagementMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/management/infrastructure/persistence/EmbedManagementMapper.java)、[EmbedSessionExchangeMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/infrastructure/persistence/mapper/EmbedSessionExchangeMapper.java)。
-
-### 11.4 embed_application_grant 嵌入视图应用授权表
+### 11.4 embed_application_grant 应用嵌入资源授权表
 
 #### 11.4.1 业务说明
 
-规定外部应用可以使用的视图、身份提供方、版本选择方式和能力上限。
+记录接入系统可嵌入的实体及发布资源，以及签发和运行时执行的能力与限额。
 
-物理属性：InnoDB；字符集 utf8mb4；表排序规则 utf8mb4_unicode_ci。现存字段 23 个。
+物理属性：InnoDB；字符集 utf8mb4；表排序规则 utf8mb4_unicode_ci。现存字段 14 个。
 
 #### 11.4.2 字段设计
 
 | 字段名 | 中文名称 | 数据类型 | 允许空 | 数据库默认值 | 业务含义与约束 | 使用状态 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `id` | 主键ID | `varchar(64)` | 否 | 无 | 主键ID。 | 现存 |
+| `entity_code` | 实体编码 | `varchar(100)` | 否 | 无 | 指定资源必须属于该实体。 | 现存 |
+| `resource_target` | 资源坐标 | `varchar(206)` | 否 | 无 | 具体表单或列表坐标。星号覆盖该实体的所有已发布资源。 | 现存 |
 | `application_id` | 应用ID | `varchar(64)` | 否 | 无 | 应用ID。 | 现存 |
 | `view_id` | 视图ID | `varchar(64)` | 否 | 无 | 视图ID。 | 现存 |
-| `identity_provider_id` | 身份提供方ID | `varchar(64)` | 否 | 无 | 身份提供方ID。 | 现存 |
 | `status` | 状态 | `varchar(16)` | 否 | `'ACTIVE'` | 状态；CHECK 枚举：'ACTIVE','DISABLED','REVOKED'。 | 现存 |
-| `trusted_subject_assertion` | 是否信任人员断言 | `tinyint` | 否 | `'0'` | 是否信任人员断言；CHECK 枚举：0,1。 | 现存 |
-| `revision_mode` | 修订号模式 | `varchar(16)` | 否 | `'FOLLOW_ACTIVE'` | 修订号模式。 | 现存 |
-| `pinned_revision` | 固定修订号 | `bigint` | 是 | `NULL` | 固定修订号。 | 现存 |
 | `capability_ceiling_json` | 能力上限JSON | `longtext` | 否 | 无 | 能力上限JSON。 | 现存 |
-| `max_active_sessions_per_user` | 每用户最大活跃会话数 | `int` | 否 | `'1'` | 每用户最大活跃会话数。 | 现存 |
 | `max_session_seconds` | 会话最长秒数 | `int` | 否 | `'1800'` | 会话最长秒数。 | 现存 |
-| `launch_limit_per_minute` | 每分钟启动上限 | `int` | 否 | `'60'` | 每分钟启动上限。 | 现存 |
-| `runtime_limit_per_minute` | 每分钟运行请求上限 | `int` | 否 | `'600'` | 每分钟运行请求上限。 | 现存 |
-| `max_concurrency` | 最大并发数 | `int` | 否 | `'10'` | 最大并发数。 | 现存 |
 | `expires_at` | 过期时间 | `datetime(6)` | 是 | `NULL` | 过期时间。 | 现存 |
-| `lock_version` | 锁版本 | `bigint` | 否 | `'1'` | 锁版本。 | 现存 |
 | `security_version` | 安全版本 | `bigint` | 否 | `'1'` | 安全版本。 | 现存 |
 | `create_by` | 创建人 | `varchar(64)` | 否 | 无 | 创建人。 | 现存 |
 | `create_time` | 创建时间 | `datetime(6)` | 否 | `CURRENT_TIMESTAMP(6)` | 创建时间。 | 现存 |
 | `update_by` | 修改人 | `varchar(64)` | 否 | 无 | 修改人。 | 现存 |
 | `update_time` | 更新时间 | `datetime(6)` | 否 | `CURRENT_TIMESTAMP(6)` | 更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。 | 现存 |
-| `revoked_by` | 撤销人 | `varchar(64)` | 是 | `NULL` | 撤销人。 | 现存 |
-| `revoked_at` | 撤销时间 | `datetime(6)` | 是 | `NULL` | 撤销时间。 | 现存 |
 
 #### 11.4.3 索引与关联
+
+- `idx_embed_grant_resource` 按应用、实体和资源坐标索引授权。
 
 - ``PRIMARY KEY (`id`)``。
 - ``UNIQUE KEY `uk_embed_grant_application_view` (`application_id`,`view_id`)``。
 - ``KEY `idx_embed_grant_status_expiry` (`status`,`expires_at`)``。
-- ``KEY `idx_embed_grant_provider_status` (`identity_provider_id`,`status`)``。
 - ``CONSTRAINT `fk_embed_grant_application` FOREIGN KEY (`application_id`) REFERENCES `integration_application` (`id`) ON DELETE RESTRICT``。
 - ``CONSTRAINT `fk_embed_grant_view` FOREIGN KEY (`view_id`) REFERENCES `embed_view` (`id`) ON DELETE RESTRICT``。
-- ``CONSTRAINT `fk_embed_grant_provider` FOREIGN KEY (`identity_provider_id`) REFERENCES `embed_identity_provider` (`id`) ON DELETE RESTRICT``。
 - ``CONSTRAINT `chk_embed_grant_status` CHECK (`status` IN ('ACTIVE','DISABLED','REVOKED'))``。
-- ``CONSTRAINT `chk_embed_grant_trusted_subject` CHECK (`trusted_subject_assertion` IN (0,1))``。
-- ``CONSTRAINT `chk_embed_grant_revision_mode` CHECK ((`revision_mode` = 'FOLLOW_ACTIVE' AND `pinned_revision` IS NULL) OR (`revision_mode` = 'PINNED' AND `pinned_revision` > 0))``。
 - ``CONSTRAINT `chk_embed_grant_capabilities` CHECK (JSON_VALID(`capability_ceiling_json`) AND OCTET_LENGTH(`capability_ceiling_json`) <= 65536)``。
-- ``CONSTRAINT `chk_embed_grant_limits` CHECK (`max_active_sessions_per_user` BETWEEN 1 AND 10000 AND `max_session_seconds` BETWEEN 60 AND 86400 AND `launch_limit_per_minute` BETWEEN 1 AND 10000 AND `runtime_limit_per_minute` BETWEEN 1 AND 100000 AND `max_concurrency` BETWEEN 1 AND 1000)``。
-- ``CONSTRAINT `chk_embed_grant_versions` CHECK (`lock_version` > 0 AND `security_version` > 0)``。
-- ``CONSTRAINT `chk_embed_grant_revocation` CHECK ((`status` = 'REVOKED' AND `revoked_by` IS NOT NULL AND `revoked_at` IS NOT NULL) OR (`status` <> 'REVOKED' AND `revoked_by` IS NULL AND `revoked_at` IS NULL))``。
+- ``CONSTRAINT `chk_embed_grant_session_ttl` CHECK (`max_session_seconds` BETWEEN 60 AND 86400)``。
+- ``CONSTRAINT `chk_embed_grant_versions` CHECK (`security_version` > 0)``。
 
 业务关联：
 
 - `application_id` → [integration_application](#101-integration_application-外部集成应用表).`id`。
-- `identity_provider_id` → [embed_identity_provider](#113-embed_identity_provider-嵌入身份提供方表).`id`。
-- `view_id` → [embed_view](#111-embed_view-嵌入视图草稿表).`id`。
+- `view_id` → [embed_view](#111-embed_view-嵌入发布快照分组表).`id`。
 
 #### 11.4.4 业务规则
 
-授权版本、来源域名、会话并发与有效期共同限制接入范围。
+仅选择实体时，为表单和列表分别保存通配授权。签发时以目标资源实际归属匹配，因此新发布的资源自动纳入。具体资源仅能在所属的已发布实体下保存。移除授权或更换应用身份配置会提升对应安全版本，已有 Launch 和会话随即失效。
 
 #### 11.4.5 来源与迁移
 
-结构依据：[V067__embed_views_identity_and_grants.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V067__embed_views_identity_and_grants.sql)。
+结构依据：[V067__embed_views_identity_and_grants.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V067__embed_views_identity_and_grants.sql)、[V152__simplify_embed_integration.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V152__simplify_embed_integration.sql)、[V154__remove_integration_traffic_limits.java](../../workflow-server/workflow-db-migrator/src/main/java/db/migration/V154__remove_integration_traffic_limits.java)。
 
-实现定位：[EmbedManagementMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/management/infrastructure/persistence/EmbedManagementMapper.java)、[EmbedSessionExchangeMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/infrastructure/persistence/mapper/EmbedSessionExchangeMapper.java)。
+实现定位：[EmbedAccessMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/management/infrastructure/persistence/EmbedAccessMapper.java)、[EmbedSessionExchangeMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/infrastructure/persistence/mapper/EmbedSessionExchangeMapper.java)。
 
-### 11.5 embed_allowed_origin 嵌入父页面来源表
-
-#### 11.5.1 业务说明
-
-保存某项授权允许的父页面 Origin。
-
-物理属性：InnoDB；字符集 utf8mb4；表排序规则 utf8mb4_unicode_ci。现存字段 3 个。
-
-#### 11.5.2 字段设计
-
-| 字段名 | 中文名称 | 数据类型 | 允许空 | 数据库默认值 | 业务含义与约束 | 使用状态 |
-| --- | --- | --- | --- | --- | --- | --- |
-| `grant_id` | 授权ID | `varchar(64)` | 否 | 无 | 授权ID。 | 现存 |
-| `origin` | 来源 | `varchar(255)` | 否 | 无 | 来源。 | 现存 |
-| `create_time` | 创建时间 | `datetime(6)` | 否 | `CURRENT_TIMESTAMP(6)` | 创建时间。 | 现存 |
-
-#### 11.5.3 索引与关联
-
-- ``PRIMARY KEY (`grant_id`,`origin`)``。
-- ``CONSTRAINT `fk_embed_allowed_origin_grant` FOREIGN KEY (`grant_id`) REFERENCES `embed_application_grant` (`id`) ON DELETE RESTRICT``。
-- ``CONSTRAINT `chk_embed_allowed_origin_format` CHECK (`origin` REGEXP '^https://[^/?#]+$')``。
-
-业务关联：
-
-- `grant_id` → [embed_application_grant](#114-embed_application_grant-嵌入视图应用授权表).`id`。
-
-#### 11.5.4 业务规则
-
-Origin 是协议、主机和端口组成的来源坐标，不是任意路径 URL。
-
-#### 11.5.5 来源与迁移
-
-结构依据：[V067__embed_views_identity_and_grants.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V067__embed_views_identity_and_grants.sql)。
-
-实现定位：[EmbedManagementMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/management/infrastructure/persistence/EmbedManagementMapper.java)、[EmbedLaunchPersistenceMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/infrastructure/persistence/mapper/EmbedLaunchPersistenceMapper.java)。
-
-### 11.6 embed_external_identity_binding 外部主体用户绑定表
-
-#### 11.6.1 业务说明
-
-将身份提供方的外部主体摘要精确映射到平台用户，并记录安全版本及撤销状态。
-
-物理属性：InnoDB；字符集 utf8mb4；表排序规则 utf8mb4_unicode_ci。现存字段 17 个。
-
-#### 11.6.2 字段设计
-
-| 字段名 | 中文名称 | 数据类型 | 允许空 | 数据库默认值 | 业务含义与约束 | 使用状态 |
-| --- | --- | --- | --- | --- | --- | --- |
-| `id` | 主键ID | `varchar(64)` | 否 | 无 | 主键ID。 | 现存 |
-| `application_id` | 应用ID | `varchar(64)` | 否 | 无 | 应用ID。 | 现存 |
-| `identity_provider_id` | 身份提供方ID | `varchar(64)` | 否 | 无 | 身份提供方ID。 | 现存 |
-| `subject_digest` | 主体摘要 | `char(64)` | 否 | 无 | 主体摘要。 | 现存 |
-| `subject_digest_key_version` | 主体摘要键版本 | `varchar(64)` | 否 | 无 | 主体摘要键版本。 | 现存 |
-| `subject_hint` | 主体提示 | `varchar(128)` | 否 | 无 | 主体提示。 | 现存 |
-| `flow_user_id` | Flow用户ID | `varchar(64)` | 否 | 无 | Flow用户ID。 | 现存 |
-| `status` | 状态 | `varchar(16)` | 否 | `'ACTIVE'` | 状态；CHECK 枚举：'ACTIVE','DISABLED','REVOKED'。 | 现存 |
-| `binding_version` | 绑定版本 | `bigint` | 否 | `'1'` | 绑定版本。 | 现存 |
-| `effective_at` | 生效时间 | `datetime(6)` | 否 | `CURRENT_TIMESTAMP(6)` | 生效时间。 | 现存 |
-| `expires_at` | 过期时间 | `datetime(6)` | 是 | `NULL` | 过期时间。 | 现存 |
-| `create_by` | 创建人 | `varchar(64)` | 否 | 无 | 创建人。 | 现存 |
-| `create_time` | 创建时间 | `datetime(6)` | 否 | `CURRENT_TIMESTAMP(6)` | 创建时间。 | 现存 |
-| `update_by` | 修改人 | `varchar(64)` | 否 | 无 | 修改人。 | 现存 |
-| `update_time` | 更新时间 | `datetime(6)` | 否 | `CURRENT_TIMESTAMP(6)` | 更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。 | 现存 |
-| `revoked_by` | 撤销人 | `varchar(64)` | 是 | `NULL` | 撤销人。 | 现存 |
-| `revoked_at` | 撤销时间 | `datetime(6)` | 是 | `NULL` | 撤销时间。 | 现存 |
-
-#### 11.6.3 索引与关联
-
-- ``PRIMARY KEY (`id`)``。
-- ``UNIQUE KEY `uk_embed_binding_subject` (`application_id`,`identity_provider_id`,`subject_digest`)``。
-- ``KEY `idx_embed_binding_flow_user` (`flow_user_id`,`status`)``。
-- ``KEY `idx_embed_binding_expiry` (`status`,`expires_at`)``。
-- ``CONSTRAINT `fk_embed_binding_application` FOREIGN KEY (`application_id`) REFERENCES `integration_application` (`id`) ON DELETE RESTRICT``。
-- ``CONSTRAINT `fk_embed_binding_provider` FOREIGN KEY (`identity_provider_id`) REFERENCES `embed_identity_provider` (`id`) ON DELETE RESTRICT``。
-- ``CONSTRAINT `fk_embed_binding_flow_user` FOREIGN KEY (`flow_user_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT``。
-- ``CONSTRAINT `chk_embed_binding_status` CHECK (`status` IN ('ACTIVE','DISABLED','REVOKED'))``。
-- ``CONSTRAINT `chk_embed_binding_digest` CHECK (`subject_digest` REGEXP '^[0-9a-f]{64}$')``。
-- ``CONSTRAINT `chk_embed_binding_version` CHECK (`binding_version` > 0)``。
-- ``CONSTRAINT `chk_embed_binding_window` CHECK (`expires_at` IS NULL OR `expires_at` > `effective_at`)``。
-- ``CONSTRAINT `chk_embed_binding_revocation` CHECK ((`status` = 'REVOKED' AND `revoked_by` IS NOT NULL AND `revoked_at` IS NOT NULL) OR (`status` <> 'REVOKED' AND `revoked_by` IS NULL AND `revoked_at` IS NULL))``。
-
-业务关联：
-
-- `flow_user_id` → [sys_user](#95-sys_user-系统用户表).`id`。
-- `application_id` → [integration_application](#101-integration_application-外部集成应用表).`id`。
-- `identity_provider_id` → [embed_identity_provider](#113-embed_identity_provider-嵌入身份提供方表).`id`。
-
-#### 11.6.4 业务规则
-
-外部人员与应用身份分离；主体摘要和摘要密钥版本需要成对解释。
-
-#### 11.6.5 来源与迁移
-
-结构依据：[V067__embed_views_identity_and_grants.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V067__embed_views_identity_and_grants.sql)。
-
-实现定位：[EmbedManagementMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/management/infrastructure/persistence/EmbedManagementMapper.java)、[EmbedSessionExchangeMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/infrastructure/persistence/mapper/EmbedSessionExchangeMapper.java)。
-
-### 11.7 embed_assertion_replay 人员断言防重放表
+### 11.7 embed_assertion_replay 嵌入用户身份信封防重放表
 
 #### 11.7.1 业务说明
 
@@ -5630,7 +5372,7 @@ Origin 是协议、主机和端口组成的来源坐标，不是任意路径 URL
 
 | 字段名 | 中文名称 | 数据类型 | 允许空 | 数据库默认值 | 业务含义与约束 | 使用状态 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `provider_id` | 提供方ID | `varchar(64)` | 否 | 无 | 提供方ID。 | 现存 |
+| `application_id` | 接入系统 ID | `varchar(64)` | 否 | 无 | 接入系统 ID。 | 现存 |
 | `jti_digest` | jti摘要 | `char(64)` | 否 | 无 | jti摘要。 | 现存 |
 | `expires_at` | 过期时间 | `datetime(6)` | 否 | 无 | 过期时间。 | 现存 |
 | `create_time` | 创建时间 | `datetime(6)` | 否 | `CURRENT_TIMESTAMP(6)` | 创建时间。 | 现存 |
@@ -5638,19 +5380,19 @@ Origin 是协议、主机和端口组成的来源坐标，不是任意路径 URL
 
 #### 11.7.3 索引与关联
 
-- ``PRIMARY KEY (`provider_id`,`jti_digest`)``。
+- ``PRIMARY KEY (`application_id`,`jti_digest`)``。
 - ``KEY `idx_embed_assertion_replay_expiry` (`expires_at`)``。
-- ``CONSTRAINT `fk_embed_assertion_replay_provider` FOREIGN KEY (`provider_id`) REFERENCES `embed_identity_provider` (`id`) ON DELETE RESTRICT``。
+- ``CONSTRAINT `fk_embed_replay_application` FOREIGN KEY (`application_id`) REFERENCES `integration_application` (`id`) ON DELETE RESTRICT``。
 - ``CONSTRAINT `chk_embed_assertion_replay_digest` CHECK (`jti_digest` REGEXP '^[0-9a-f]{64}$')``。
 - ``CONSTRAINT `chk_embed_assertion_replay_expiry` CHECK (`expires_at` > `create_time`)``。
 
 #### 11.7.4 业务规则
 
-身份提供方和断言摘要共同确定防重放范围，记录按有效期清理。
+应用 ID 和随机一次性标识的摘要组成主键。签发事务登记后，相同信封无法再次签发。定期清理已过期记录。MySQL 迁移按表中已有的应用 ID 列定义建立外键。
 
 #### 11.7.5 来源与迁移
 
-结构依据：[V067__embed_views_identity_and_grants.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V067__embed_views_identity_and_grants.sql)。
+结构依据：[V067__embed_views_identity_and_grants.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V067__embed_views_identity_and_grants.sql)、[V152__simplify_embed_integration.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V152__simplify_embed_integration.sql)、[V153__finish_embed_integration.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V153__finish_embed_integration.sql)。
 
 实现定位：[EmbedMaintenanceMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/infrastructure/persistence/mapper/EmbedMaintenanceMapper.java)、[EmbedLaunchPersistenceMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/infrastructure/persistence/mapper/EmbedLaunchPersistenceMapper.java)。
 
@@ -5660,27 +5402,22 @@ Origin 是协议、主机和端口组成的来源坐标，不是任意路径 URL
 
 固定启动时的应用、视图发布、用户身份、来源及上下文安全快照，并记录一次性消费。
 
-物理属性：InnoDB；字符集 utf8mb4；表排序规则 utf8mb4_unicode_ci。现存字段 40 个。
+物理属性：InnoDB；字符集 utf8mb4；表排序规则 utf8mb4_unicode_ci。现存字段 35 个。
 
 #### 11.8.2 字段设计
 
 | 字段名 | 中文名称 | 数据类型 | 允许空 | 数据库默认值 | 业务含义与约束 | 使用状态 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `id` | 主键ID | `varchar(64)` | 否 | 无 | 主键ID。 | 现存 |
+| `identity_source_key` | 同步用户来源键 | `char(64)` | 否 | 无 | 换取会话时复核当前来源身份。 | 现存 |
 | `application_id` | 应用ID | `varchar(64)` | 否 | 无 | 应用ID。 | 现存 |
 | `grant_id` | 授权ID | `varchar(64)` | 否 | 无 | 授权ID。 | 现存 |
 | `view_id` | 视图ID | `varchar(64)` | 否 | 无 | 视图ID。 | 现存 |
 | `view_release_id` | 视图发布ID | `varchar(64)` | 否 | 无 | 视图发布ID。 | 现存 |
-| `identity_provider_id` | 身份提供方ID | `varchar(64)` | 否 | 无 | 身份提供方ID。 | 现存 |
-| `provider_security_version` | 提供方安全版本 | `bigint` | 否 | 无 | 提供方安全版本。 | 现存 |
 | `application_version` | 应用版本 | `bigint` | 否 | 无 | 应用版本。 | 现存 |
 | `grant_security_version` | 授权安全版本 | `bigint` | 否 | 无 | 授权安全版本。 | 现存 |
 | `view_security_version` | 视图安全版本 | `bigint` | 否 | 无 | 视图安全版本。 | 现存 |
 | `flow_user_id` | Flow用户ID | `varchar(64)` | 否 | 无 | Flow用户ID。 | 现存 |
-| `identity_binding_id` | 身份绑定ID | `varchar(64)` | 否 | 无 | 身份绑定ID。 | 现存 |
-| `binding_version` | 绑定版本 | `bigint` | 否 | 无 | 绑定版本。 | 现存 |
-| `subject_digest` | 主体摘要 | `char(64)` | 否 | 无 | 主体摘要。 | 现存 |
-| `subject_digest_key_version` | 主体摘要键版本 | `varchar(64)` | 否 | 无 | 主体摘要键版本。 | 现存 |
 | `parent_origin` | 父级来源 | `varchar(255)` | 否 | 无 | 父级来源。 | 现存 |
 | `channel_id` | 通道ID | `varchar(128)` | 否 | 无 | 通道ID。 | 现存 |
 | `entry_mode` | 入口模式 | `varchar(16)` | 否 | 无 | 入口模式；CHECK 枚举：'LIST','CREATE' / 'VIEW','EDIT'。 | 现存 |
@@ -5715,33 +5452,31 @@ Origin 是协议、主机和端口组成的来源坐标，不是任意路径 URL
 - ``KEY `idx_embed_launch_expiry` (`status`,`expires_at`)``。
 - ``KEY `idx_embed_launch_cleanup` (`status`,`update_time`,`id`)``。
 - ``KEY `idx_embed_launch_application_view` (`application_id`,`view_id`,`create_time`)``。
-- ``KEY `idx_embed_launch_binding_status` (`identity_binding_id`,`status`)``。
 - ``CONSTRAINT `fk_embed_launch_application` FOREIGN KEY (`application_id`) REFERENCES `integration_application` (`id`) ON DELETE RESTRICT``。
 - ``CONSTRAINT `fk_embed_launch_grant` FOREIGN KEY (`grant_id`) REFERENCES `embed_application_grant` (`id`) ON DELETE RESTRICT``。
 - ``CONSTRAINT `fk_embed_launch_view` FOREIGN KEY (`view_id`) REFERENCES `embed_view` (`id`) ON DELETE RESTRICT``。
 - ``CONSTRAINT `fk_embed_launch_release` FOREIGN KEY (`view_release_id`) REFERENCES `embed_view_release` (`id`) ON DELETE RESTRICT``。
-- ``CONSTRAINT `fk_embed_launch_provider` FOREIGN KEY (`identity_provider_id`) REFERENCES `embed_identity_provider` (`id`) ON DELETE RESTRICT``。
 - ``CONSTRAINT `fk_embed_launch_flow_user` FOREIGN KEY (`flow_user_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT``。
-- ``CONSTRAINT `fk_embed_launch_binding` FOREIGN KEY (`identity_binding_id`) REFERENCES `embed_external_identity_binding` (`id`) ON DELETE RESTRICT``。
 - ``CONSTRAINT `chk_embed_launch_status` CHECK (`status` IN ('ISSUED','CONSUMED','EXPIRED','REVOKED'))``。
 - ``CONSTRAINT `chk_embed_launch_lifecycle` CHECK ((`status` = 'ISSUED' AND `consumed_at` IS NULL AND `consumed_session_id` IS NULL AND `revoked_at` IS NULL) OR (`status` = 'CONSUMED' AND `consumed_at` IS NOT NULL AND `consumed_session_id` IS NOT NULL AND `revoked_at` IS NULL) OR (`status` = 'EXPIRED' AND `consumed_at` IS NULL AND `consumed_session_id` IS NULL AND `revoked_at` IS NULL) OR (`status` = 'REVOKED' AND `consumed_at` IS NULL AND `consumed_session_id` IS NULL AND `revoked_at` IS NOT NULL))``。
 - ``CONSTRAINT `chk_embed_launch_entry` CHECK ((`entry_mode` IN ('LIST','CREATE') AND `record_id` IS NULL) OR (`entry_mode` IN ('VIEW','EDIT') AND `record_id` IS NOT NULL))``。
 - ``CONSTRAINT `chk_embed_launch_origin` CHECK (`parent_origin` REGEXP '^https://[^/?#]+$')``。
 - ``CONSTRAINT `chk_embed_launch_theme` CHECK (`ui_theme` IN ('light','dark','system'))``。
-- ``CONSTRAINT `chk_embed_launch_versions` CHECK (`provider_security_version` > 0 AND `application_version` >= 0 AND `grant_security_version` > 0 AND `view_security_version` > 0 AND `binding_version` > 0)``。
-- ``CONSTRAINT `chk_embed_launch_digests` CHECK (`subject_digest` REGEXP '^[0-9a-f]{64}$' AND `context_digest` REGEXP '^[0-9a-f]{64}$' AND `launch_code_digest` REGEXP '^[0-9a-f]{64}$' AND (`source_ip_digest` IS NULL OR `source_ip_digest` REGEXP '^[0-9a-f]{64}$') AND (`user_agent_digest` IS NULL OR `user_agent_digest` REGEXP '^[0-9a-f]{64}$'))``。
+- ``CONSTRAINT `chk_embed_launch_versions` CHECK (`application_version` >= 0 AND `grant_security_version` > 0 AND `view_security_version` > 0)``。
+- ``CONSTRAINT `chk_embed_launch_digests` CHECK (`context_digest` REGEXP '^[0-9a-f]{64}$' AND `launch_code_digest` REGEXP '^[0-9a-f]{64}$' AND (`source_ip_digest` IS NULL OR `source_ip_digest` REGEXP '^[0-9a-f]{64}$') AND (`user_agent_digest` IS NULL OR `user_agent_digest` REGEXP '^[0-9a-f]{64}$'))``。
 - ``CONSTRAINT `chk_embed_launch_digest_keys` CHECK (((`source_ip_digest` IS NULL AND `source_ip_digest_key_version` IS NULL) OR (`source_ip_digest` IS NOT NULL AND `source_ip_digest_key_version` IS NOT NULL)) AND ((`user_agent_digest` IS NULL AND `user_agent_digest_key_version` IS NULL) OR (`user_agent_digest` IS NOT NULL AND `user_agent_digest_key_version` IS NOT NULL)))``。
-- ``CONSTRAINT `chk_embed_launch_context` CHECK (JSON_VALID(`context_ciphertext`) AND OCTET_LENGTH(`context_ciphertext`) <= 65536 AND CHAR_LENGTH(`context_cipher_key_version`) > 0 AND CHAR_LENGTH(`context_digest_key_version`) > 0 AND CHAR_LENGTH(`subject_digest_key_version`) > 0)``。
+- ``CONSTRAINT `chk_embed_launch_context` CHECK (JSON_VALID(`context_ciphertext`) AND OCTET_LENGTH(`context_ciphertext`) <= 65536 AND CHAR_LENGTH(`context_cipher_key_version`) > 0 AND CHAR_LENGTH(`context_digest_key_version`) > 0)``。
 - ``CONSTRAINT `chk_embed_launch_expiry` CHECK (`expires_at` > `create_time`)``。
 - ``CONSTRAINT `chk_embed_launch_form_presentation` CHECK (`ui_form_presentation` IN ('seamless','dialog'))``。
 
 业务关联：
 
+- `identity_source_key` 逻辑关联 `sys_identity_source_binding.source_key`。认证时核对来源及本地启用许可，并确认仍指向该 Flow 用户。
+
 - `flow_user_id` → [sys_user](#95-sys_user-系统用户表).`id`。
 - `application_id` → [integration_application](#101-integration_application-外部集成应用表).`id`。
-- `identity_provider_id` → [embed_identity_provider](#113-embed_identity_provider-嵌入身份提供方表).`id`。
-- `view_id` → [embed_view](#111-embed_view-嵌入视图草稿表).`id`。
-- `grant_id` → [embed_application_grant](#114-embed_application_grant-嵌入视图应用授权表).`id`。
+- `view_id` → [embed_view](#111-embed_view-嵌入发布快照分组表).`id`。
+- `grant_id` → [embed_application_grant](#114-embed_application_grant-应用嵌入资源授权表).`id`。
 - `view_release_id` → [embed_view_release](#112-embed_view_release-嵌入视图发布快照表).`id`。
 
 #### 11.8.4 业务规则
@@ -5750,9 +5485,9 @@ launch_code_digest 为启动码摘要；ui_form_presentation 在 V077 新增并�
 
 #### 11.8.5 来源与迁移
 
-结构依据：[V068__embed_launch_sessions_and_receipts.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V068__embed_launch_sessions_and_receipts.sql)、[V077__embed_form_presentation.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V077__embed_form_presentation.sql)。
+结构依据：[V068__embed_launch_sessions_and_receipts.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V068__embed_launch_sessions_and_receipts.sql)、[V077__embed_form_presentation.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V077__embed_form_presentation.sql)、[V152__simplify_embed_integration.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V152__simplify_embed_integration.sql)。
 
-实现定位：[EmbedOperationsMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/management/infrastructure/persistence/EmbedOperationsMapper.java)、[EmbedSessionExchangeMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/infrastructure/persistence/mapper/EmbedSessionExchangeMapper.java)。
+实现定位：[EmbedSessionExchangeMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/infrastructure/persistence/mapper/EmbedSessionExchangeMapper.java)。
 
 用途变更依据：[DatabaseMigrator.java](../../workflow-server/workflow-db-migrator/src/main/java/com/workflow/dbmigrator/runner/DatabaseMigrator.java)。
 
@@ -5762,24 +5497,21 @@ launch_code_digest 为启动码摘要；ui_form_presentation 在 V077 新增并�
 
 保存 iframe 会话的令牌摘要、能力快照、来源握手、有效期和撤销信息。
 
-物理属性：InnoDB；字符集 utf8mb4；表排序规则 utf8mb4_unicode_ci。现存字段 44 个。
+物理属性：InnoDB；字符集 utf8mb4；表排序规则 utf8mb4_unicode_ci。现存字段 40 个。
 
 #### 11.9.2 字段设计
 
 | 字段名 | 中文名称 | 数据类型 | 允许空 | 数据库默认值 | 业务含义与约束 | 使用状态 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `id` | 主键ID | `varchar(64)` | 否 | 无 | 主键ID。 | 现存 |
+| `identity_source_key` | 同步用户来源键 | `char(64)` | 否 | 无 | 会话鉴权时复核身份和启用状态。 | 现存 |
 | `session_token_digest` | 会话令牌摘要 | `char(64)` | 否 | 无 | 会话令牌摘要。 | 现存 |
 | `launch_id` | 启动ID | `varchar(64)` | 否 | 无 | 启动ID。 | 现存 |
 | `application_id` | 应用ID | `varchar(64)` | 否 | 无 | 应用ID。 | 现存 |
 | `grant_id` | 授权ID | `varchar(64)` | 否 | 无 | 授权ID。 | 现存 |
 | `view_id` | 视图ID | `varchar(64)` | 否 | 无 | 视图ID。 | 现存 |
 | `view_release_id` | 视图发布ID | `varchar(64)` | 否 | 无 | 视图发布ID。 | 现存 |
-| `identity_provider_id` | 身份提供方ID | `varchar(64)` | 否 | 无 | 身份提供方ID。 | 现存 |
-| `provider_security_version` | 提供方安全版本 | `bigint` | 否 | 无 | 提供方安全版本。 | 现存 |
 | `flow_user_id` | Flow用户ID | `varchar(64)` | 否 | 无 | Flow用户ID。 | 现存 |
-| `identity_binding_id` | 身份绑定ID | `varchar(64)` | 否 | 无 | 身份绑定ID。 | 现存 |
-| `binding_version` | 绑定版本 | `bigint` | 否 | 无 | 绑定版本。 | 现存 |
 | `parent_origin` | 父级来源 | `varchar(255)` | 否 | 无 | 父级来源。 | 现存 |
 | `channel_id` | 通道ID | `varchar(128)` | 否 | 无 | 通道ID。 | 现存 |
 | `entry_mode` | 入口模式 | `varchar(16)` | 否 | 无 | 入口模式；CHECK 枚举：'LIST','CREATE' / 'VIEW','EDIT'。 | 现存 |
@@ -5798,8 +5530,7 @@ launch_code_digest 为启动码摘要；ui_form_presentation 在 V077 新增并�
 | `grant_security_version` | 授权安全版本 | `bigint` | 否 | 无 | 授权安全版本。 | 现存 |
 | `view_security_version` | 视图安全版本 | `bigint` | 否 | 无 | 视图安全版本。 | 现存 |
 | `status` | 状态 | `varchar(16)` | 否 | `'ACTIVE'` | 状态；CHECK 枚举：'ACTIVE','LOGGED_OUT','EXPIRED','REVOKED' / 'LOGGED_OUT','EXPIRED'。 | 现存 |
-| `slot_released` | 会话名额是否已释放 | `tinyint` | 否 | `'0'` | 会话名额是否已释放。 | 现存 |
-| `slot_released_at` | 会话名额释放时间 | `datetime(6)` | 是 | `NULL` | 会话名额释放时间。 | 现存 |
+| `terminated_at` | 会话终止时间 | `datetime(6)` | 是 | NULL | 会话终止时间，供终态上下文擦除和历史清理使用。 | 现存 |
 | `issued_at` | 签发时间 | `datetime(6)` | 否 | 无 | 签发时间。 | 现存 |
 | `last_seen_at` | 最近活动时间 | `datetime(6)` | 否 | 无 | 最近活动时间。 | 现存 |
 | `idle_expires_at` | 空闲过期时间 | `datetime(6)` | 否 | 无 | 空闲过期时间。 | 现存 |
@@ -5819,8 +5550,7 @@ launch_code_digest 为启动码摘要；ui_form_presentation 在 V077 新增并�
 - ``UNIQUE KEY `uk_embed_session_token_digest` (`session_token_digest`)``。
 - ``UNIQUE KEY `uk_embed_session_launch` (`launch_id`)``。
 - ``KEY `idx_embed_session_expiry` (`status`,`idle_expires_at`,`absolute_expires_at`)``。
-- ``KEY `idx_embed_session_counter_reconcile` (`status`,`slot_released`,`grant_id`,`flow_user_id`)``。
-- ``KEY `idx_embed_session_terminal_cleanup` (`status`,`slot_released_at`,`id`)``。
+- ``KEY `idx_embed_session_terminal_cleanup` (`status`,`terminated_at`,`id`)``。
 - ``KEY `idx_embed_session_application` (`application_id`,`status`)``。
 - ``KEY `idx_embed_session_view` (`view_id`,`status`)``。
 - ``KEY `idx_embed_session_user` (`flow_user_id`,`status`)``。
@@ -5829,15 +5559,13 @@ launch_code_digest 为启动码摘要；ui_form_presentation 在 V077 新增并�
 - ``CONSTRAINT `fk_embed_session_grant` FOREIGN KEY (`grant_id`) REFERENCES `embed_application_grant` (`id`) ON DELETE RESTRICT``。
 - ``CONSTRAINT `fk_embed_session_view` FOREIGN KEY (`view_id`) REFERENCES `embed_view` (`id`) ON DELETE RESTRICT``。
 - ``CONSTRAINT `fk_embed_session_release` FOREIGN KEY (`view_release_id`) REFERENCES `embed_view_release` (`id`) ON DELETE RESTRICT``。
-- ``CONSTRAINT `fk_embed_session_provider` FOREIGN KEY (`identity_provider_id`) REFERENCES `embed_identity_provider` (`id`) ON DELETE RESTRICT``。
 - ``CONSTRAINT `fk_embed_session_flow_user` FOREIGN KEY (`flow_user_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT``。
-- ``CONSTRAINT `fk_embed_session_binding` FOREIGN KEY (`identity_binding_id`) REFERENCES `embed_external_identity_binding` (`id`) ON DELETE RESTRICT``。
 - ``CONSTRAINT `chk_embed_session_status` CHECK (`status` IN ('ACTIVE','LOGGED_OUT','EXPIRED','REVOKED'))``。
-- ``CONSTRAINT `chk_embed_session_slot` CHECK ((`status` = 'ACTIVE' AND `slot_released` = 0 AND `slot_released_at` IS NULL) OR (`status` IN ('LOGGED_OUT','EXPIRED') AND `slot_released` = 1 AND `slot_released_at` IS NOT NULL AND `revoked_at` IS NULL AND `revoke_reason` IS NULL) OR (`status` = 'REVOKED' AND `slot_released` = 1 AND `slot_released_at` IS NOT NULL AND `revoked_at` IS NOT NULL AND `revoke_reason` IS NOT NULL))``。
+- `chk_embed_session_termination` 要求活跃会话的 `terminated_at` 为空，终态会话记录终止时间。只有撤销状态需要撤销时间和原因。
 - ``CONSTRAINT `chk_embed_session_entry` CHECK ((`entry_mode` IN ('LIST','CREATE') AND `record_id` IS NULL) OR (`entry_mode` IN ('VIEW','EDIT') AND `record_id` IS NOT NULL))``。
 - ``CONSTRAINT `chk_embed_session_origin` CHECK (`parent_origin` REGEXP '^https://[^/?#]+$')``。
 - ``CONSTRAINT `chk_embed_session_theme` CHECK (`ui_theme` IN ('light','dark','system'))``。
-- ``CONSTRAINT `chk_embed_session_versions` CHECK (`provider_security_version` > 0 AND `application_version` >= 0 AND `grant_security_version` > 0 AND `view_security_version` > 0 AND `binding_version` > 0)``。
+- ``CONSTRAINT `chk_embed_session_versions` CHECK (`application_version` >= 0 AND `grant_security_version` > 0 AND `view_security_version` > 0)``。
 - ``CONSTRAINT `chk_embed_session_digests` CHECK (`session_token_digest` REGEXP '^[0-9a-f]{64}$' AND `parent_nonce_digest` REGEXP '^[0-9a-f]{64}$' AND `child_nonce_digest` REGEXP '^[0-9a-f]{64}$' AND `context_digest` REGEXP '^[0-9a-f]{64}$' AND (`source_ip_digest` IS NULL OR `source_ip_digest` REGEXP '^[0-9a-f]{64}$') AND (`user_agent_digest` IS NULL OR `user_agent_digest` REGEXP '^[0-9a-f]{64}$'))``。
 - ``CONSTRAINT `chk_embed_session_digest_keys` CHECK (((`source_ip_digest` IS NULL AND `source_ip_digest_key_version` IS NULL) OR (`source_ip_digest` IS NOT NULL AND `source_ip_digest_key_version` IS NOT NULL)) AND ((`user_agent_digest` IS NULL AND `user_agent_digest_key_version` IS NULL) OR (`user_agent_digest` IS NOT NULL AND `user_agent_digest_key_version` IS NOT NULL)))``。
 - ``CONSTRAINT `chk_embed_session_context` CHECK (JSON_VALID(`context_ciphertext`) AND JSON_VALID(`capability_snapshot_json`) AND OCTET_LENGTH(`context_ciphertext`) <= 65536 AND OCTET_LENGTH(`capability_snapshot_json`) <= 65536 AND CHAR_LENGTH(`context_cipher_key_version`) > 0 AND CHAR_LENGTH(`context_digest_key_version`) > 0)``。
@@ -5846,67 +5574,26 @@ launch_code_digest 为启动码摘要；ui_form_presentation 在 V077 新增并�
 
 业务关联：
 
+- `identity_source_key` 逻辑关联 `sys_identity_source_binding.source_key`。认证时核对来源及本地启用许可，并确认仍指向该 Flow 用户。
+
 - `flow_user_id` → [sys_user](#95-sys_user-系统用户表).`id`。
 - `application_id` → [integration_application](#101-integration_application-外部集成应用表).`id`。
-- `identity_provider_id` → [embed_identity_provider](#113-embed_identity_provider-嵌入身份提供方表).`id`。
-- `view_id` → [embed_view](#111-embed_view-嵌入视图草稿表).`id`。
-- `grant_id` → [embed_application_grant](#114-embed_application_grant-嵌入视图应用授权表).`id`。
+- `view_id` → [embed_view](#111-embed_view-嵌入发布快照分组表).`id`。
+- `grant_id` → [embed_application_grant](#114-embed_application_grant-应用嵌入资源授权表).`id`。
 - `launch_id` → [embed_launch](#118-embed_launch-嵌入一次性启动凭据表).`id`。
 - `view_release_id` → [embed_view_release](#112-embed_view_release-嵌入视图发布快照表).`id`。
 
 #### 11.9.4 业务规则
 
-会话固定启动版本坐标并校验安全版本；idle_expires_at 与 absolute_expires_at 分别限制空闲和绝对寿命。
+会话固定启动版本坐标并校验安全版本。idle_expires_at 与 absolute_expires_at 分别限制空闲和绝对寿命，终态保留策略以 terminated_at 为准。
 
 #### 11.9.5 来源与迁移
 
-结构依据：[V068__embed_launch_sessions_and_receipts.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V068__embed_launch_sessions_and_receipts.sql)、[V077__embed_form_presentation.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V077__embed_form_presentation.sql)。
+结构依据：[V068__embed_launch_sessions_and_receipts.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V068__embed_launch_sessions_and_receipts.sql)、[V077__embed_form_presentation.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V077__embed_form_presentation.sql)、[V152__simplify_embed_integration.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V152__simplify_embed_integration.sql)、[V154__remove_integration_traffic_limits.java](../../workflow-server/workflow-db-migrator/src/main/java/db/migration/V154__remove_integration_traffic_limits.java)。
 
-实现定位：[EmbedOperationsMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/management/infrastructure/persistence/EmbedOperationsMapper.java)、[EmbedManagementMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/management/infrastructure/persistence/EmbedManagementMapper.java)。
+实现定位：[EmbedManagementMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/management/infrastructure/persistence/EmbedManagementMapper.java)。
 
 用途变更依据：[DatabaseMigrator.java](../../workflow-server/workflow-db-migrator/src/main/java/com/workflow/dbmigrator/runner/DatabaseMigrator.java)。
-
-### 11.10 embed_session_counter 嵌入活跃会话计数表
-
-#### 11.10.1 业务说明
-
-按授权和平台用户维护活跃会话数量，协调多实例并发限制。
-
-物理属性：InnoDB；字符集 utf8mb4；表排序规则 utf8mb4_unicode_ci。现存字段 6 个。
-
-#### 11.10.2 字段设计
-
-| 字段名 | 中文名称 | 数据类型 | 允许空 | 数据库默认值 | 业务含义与约束 | 使用状态 |
-| --- | --- | --- | --- | --- | --- | --- |
-| `grant_id` | 授权ID | `varchar(64)` | 否 | 无 | 授权ID。 | 现存 |
-| `flow_user_id` | Flow用户ID | `varchar(64)` | 否 | 无 | Flow用户ID。 | 现存 |
-| `active_count` | 活跃数量 | `int` | 否 | `'0'` | 活跃数量。 | 现存 |
-| `lock_version` | 锁版本 | `bigint` | 否 | `'0'` | 锁版本。 | 现存 |
-| `create_time` | 创建时间 | `datetime(6)` | 否 | `CURRENT_TIMESTAMP(6)` | 创建时间。 | 现存 |
-| `update_time` | 更新时间 | `datetime(6)` | 否 | `CURRENT_TIMESTAMP(6)` | 更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。 | 现存 |
-
-#### 11.10.3 索引与关联
-
-- ``PRIMARY KEY (`grant_id`,`flow_user_id`)``。
-- ``CONSTRAINT `fk_embed_session_counter_grant` FOREIGN KEY (`grant_id`) REFERENCES `embed_application_grant` (`id`) ON DELETE RESTRICT``。
-- ``CONSTRAINT `fk_embed_session_counter_user` FOREIGN KEY (`flow_user_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT``。
-- ``CONSTRAINT `chk_embed_session_counter_count` CHECK (`active_count` >= 0)``。
-- ``CONSTRAINT `chk_embed_session_counter_lock` CHECK (`lock_version` >= 0)``。
-
-业务关联：
-
-- `flow_user_id` → [sys_user](#95-sys_user-系统用户表).`id`。
-- `grant_id` → [embed_application_grant](#114-embed_application_grant-嵌入视图应用授权表).`id`。
-
-#### 11.10.4 业务规则
-
-计数更新与 embed_session.slot_released 状态协同处理，避免重复释放会话名额。
-
-#### 11.10.5 来源与迁移
-
-结构依据：[V068__embed_launch_sessions_and_receipts.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V068__embed_launch_sessions_and_receipts.sql)。
-
-实现定位：[EmbedSessionExchangeMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/infrastructure/persistence/mapper/EmbedSessionExchangeMapper.java)、[EmbedSessionPersistenceMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/infrastructure/persistence/mapper/EmbedSessionPersistenceMapper.java)。
 
 ### 11.11 embed_operation_receipt 嵌入写操作回执表
 

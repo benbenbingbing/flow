@@ -262,13 +262,9 @@ function releaseToken(version) {
 function nativeTarget(version, mode, targetRecordId = null) {
   return {
     entityCode,
-    form: { formId },
-    formRelease: {
-      releaseId: releaseId(version),
-      version,
-      configHash: releaseToken(version)
-    },
-    mode,
+    formId,
+    formConfigHash: releaseToken(version),
+    entryMode: mode,
     recordId: mode === 'VIEW' ? targetRecordId : null,
     listKey,
     initialData: mode === 'CREATE'
@@ -284,7 +280,11 @@ function nativeTarget(version, mode, targetRecordId = null) {
         }
       : {},
     parameters: { source: 'browser-e2e' },
-    runtimeContext: { fixture: 'native-runtime' }
+    runtimeContext: {
+      rootFormId: formId,
+      listKey,
+      ...(targetRecordId ? { recordId: targetRecordId } : {})
+    }
   }
 }
 
@@ -318,14 +318,9 @@ function createBootstrap(session) {
           spec.entryMode === 'VIEW' ? recordId : null
         )
       : {
-          ...nativeTarget(pinnedReleaseVersion, 'CREATE'),
-          mode: 'LIST',
+          ...nativeTarget(pinnedReleaseVersion, 'LIST'),
           defaultFormResolved: true,
-          listRelease: {
-            releaseId: `list_release_native_v${pinnedReleaseVersion}`,
-            version: pinnedReleaseVersion,
-            configHash: `rrt_native_list_v${pinnedReleaseVersion}_0123456789abcdef`
-          }
+          listConfigHash: `rrt_native_list_v${pinnedReleaseVersion}_0123456789abcdef`
         },
     capabilities: capabilities(spec),
     ui: {
@@ -357,6 +352,7 @@ function createListSchema(version) {
     listName: 'Flow 原生嵌入列表',
     releaseId: `list_release_native_v${version}`,
     publishedVersion: version,
+    configHash: `rrt_native_list_v${version}_0123456789abcdef`,
     selectionMode: 'SINGLE',
     selectionConfig: { mode: 'SINGLE', valueField: 'id' },
     viewConfig: { pagination: { pageSize: 20 } },
@@ -754,7 +750,6 @@ async function main() {
     nativeTargetRequests: [],
     actionResolutions: [],
     logoutAcks: [],
-    sessionLimitResponses: [],
     unhandledRequests: [],
     parentOrigin: '',
     embedOrigin: ''
@@ -804,21 +799,17 @@ async function main() {
           })
           return
         }
-        if (request.method === 'GET' && url.pathname === '/embed-assets/embed-main.js') {
-          serveFile(
-            response,
-            path.join(embedAssetsRoot, 'embed-main.js'),
-            'text/javascript;charset=UTF-8'
-          )
-          return
-        }
-        if (request.method === 'GET' && url.pathname === '/embed-assets/embed-main.css') {
-          serveFile(
-            response,
-            path.join(embedAssetsRoot, 'embed-main.css'),
-            'text/css;charset=UTF-8'
-          )
-          return
+        // The built entry imports hashed JavaScript and CSS chunks from this directory.
+        const asset = url.pathname.match(/^\/embed-assets\/([a-zA-Z0-9_-]+\.(js|css))$/)
+        if (request.method === 'GET' && asset) {
+          const filename = path.join(embedAssetsRoot, asset[1])
+          if (existsSync(filename)) {
+            const contentType = asset[2] === 'js'
+              ? 'text/javascript;charset=UTF-8'
+              : 'text/css;charset=UTF-8'
+            serveFile(response, filename, contentType)
+            return
+          }
         }
         if (request.method === 'GET' && url.pathname === '/favicon.ico') {
           send(response, 204, '')
@@ -841,19 +832,6 @@ async function main() {
               errorCode: 'EMBED_LAUNCH_INVALID',
               message: 'fixture launch invalid',
               traceId: 'trace-native-launch-invalid'
-            })
-            return
-          }
-          const actorActive = [...state.sessions.values()].some(session =>
-            session.active && session.spec.actorKey === launch.spec.actorKey
-          )
-          if (actorActive) {
-            state.sessionLimitResponses.push(launch.spec.key)
-            state.exchangeLog.push({ key: launch.spec.key, status: 429 })
-            sendJson(response, 429, {
-              errorCode: 'EMBED_SESSION_LIMIT_EXCEEDED',
-              message: 'Active Embed session limit has been reached',
-              traceId: 'trace-native-session-limit'
             })
             return
           }
@@ -917,10 +895,9 @@ async function main() {
           state.listRequests.push({
             launchKey: session.spec.key, method: request.method, ...coordinates
           })
-          if (coordinates.releaseId !== `list_release_native_v${version}`
-              || Number(coordinates.releaseVersion) !== version
-              || coordinates.configHash
-                !== `rrt_native_list_v${version}_0123456789abcdef`) {
+          if (coordinates.releaseId || coordinates.releaseVersion
+              || (coordinates.configHash
+                && coordinates.configHash !== `rrt_native_list_v${version}_0123456789abcdef`)) {
             sendJson(response, 409, {
               code: 409,
               errorCode: 'EMBED_RELEASE_SIGNATURE_INVALID',
@@ -1013,19 +990,18 @@ async function main() {
           return
         }
         if (request.method === 'GET'
-            && url.pathname === `/api/entity-forms/${formId}/runtime-release`) {
-          const version = Number(url.searchParams.get('version'))
-          const requestedReleaseId = url.searchParams.get('releaseId')
-          const requestedToken = url.searchParams.get('configHash')
+            && url.pathname === `/api/entity-forms/${formId}/runtime`) {
+          // The authenticated fixture Session supplies the published version, just as delegated runtime does.
+          const version = session.pinnedReleaseVersion
+          const context = JSON.parse(url.searchParams.get('runtimeContext') || '{}')
           state.releaseRequests.push({
             launchKey: session.spec.key,
             actorKey: session.spec.actorKey,
             version,
-            releaseId: requestedReleaseId,
-            configHash: requestedToken
+            context
           })
-          if (requestedReleaseId !== releaseId(version)
-              || requestedToken !== releaseToken(version)) {
+          if (context.rootFormId !== formId || url.searchParams.has('releaseId')
+              || url.searchParams.has('version')) {
             sendJson(response, 409, {
               errorCode: 'FORM_RELEASE_COORDINATE_MISMATCH',
               message: 'fixture release coordinate mismatch'
@@ -1058,6 +1034,11 @@ async function main() {
             && url.pathname === `/api/entity-data/entity/${entityCode}/detail/${recordId}/load`) {
           await readJsonBody(request)
           sendJson(response, 200, detailRecord())
+          return
+        }
+        if (request.method === 'GET' && url.pathname === '/api/process-archives') {
+          // The native detail panel probes archives, which are outside the delegated Embed routes.
+          send(response, 404, 'not found')
           return
         }
         if (request.method === 'POST'
@@ -1288,7 +1269,7 @@ async function main() {
     }
 
     async function waitForDialog(selector, description) {
-      return waitFor(() => cdp.frameEvaluate(state.embedOrigin, `(() => {
+      const dialog = waitFor(() => cdp.frameEvaluate(state.embedOrigin, `(() => {
         const dialog = document.querySelector(${JSON.stringify(selector)})
         if (!dialog) return null
         const style = getComputedStyle(dialog)
@@ -1297,6 +1278,14 @@ async function main() {
           ? { title: dialog.querySelector('.el-dialog__title')?.textContent.trim() || '' }
           : null
       })()`), description)
+      return dialog.catch(async error => {
+        const text = await cdp.frameEvaluate(state.embedOrigin, 'document.body?.innerText || ""')
+          .catch(() => '')
+        throw new Error(`${error.message}；iframe=${JSON.stringify(text)}；`
+          + `unhandled=${JSON.stringify(state.unhandledRequests)}；`
+          + `exceptions=${JSON.stringify(exceptions)}；`
+          + `console=${JSON.stringify(consoleMessages.slice(-10))}`)
+      })
     }
 
     /**
@@ -1349,7 +1338,7 @@ async function main() {
       '.entity-form-dialog:not(.entity-approval-dialog)',
       '直接 FORM 原生 EntityDataFormDialog'
     )
-    assert.match(directDialogR1.title, /Flow 原生需求表单 R1/)
+    assert.equal(directDialogR1.title, '新增数据')
 
     const nativeComponentSnapshot = await cdp.frameEvaluate(
       state.embedOrigin,
@@ -1357,8 +1346,12 @@ async function main() {
         const dialog = document.querySelector('.entity-form-dialog:not(.entity-approval-dialog)')
         const labels = [...dialog.querySelectorAll('.node-field .el-form-item__label')]
           .map(label => label.textContent.replace(/\\s+/g, ' ').trim())
+        const textInput = dialog.querySelector('.node-field .text-field .el-input')
+        const fieldContent = textInput?.closest('.el-form-item__content')
         return {
           dialogClass: dialog.className,
+          inputWidth: textInput?.getBoundingClientRect().width,
+          fieldContentWidth: fieldContent?.getBoundingClientRect().width,
           dateCount: dialog.querySelectorAll('.date-field').length,
           selectCount: dialog.querySelectorAll('.select-field').length,
           switchCount: dialog.querySelectorAll('.switch-field').length,
@@ -1372,6 +1365,12 @@ async function main() {
       })()`
     )
     assert.match(nativeComponentSnapshot.dialogClass, /el-dialog/)
+    // 原生表单分块的 CSS 缺失时，输入框会收缩到控件默认宽度，即使弹窗本身已经铺满。
+    assert.ok(
+      nativeComponentSnapshot.fieldContentWidth > 0 &&
+        Math.abs(nativeComponentSnapshot.inputWidth - nativeComponentSnapshot.fieldContentWidth) <= 1,
+      '原生文本输入宽度应占满字段内容区'
+    )
     const defaultPresentation = await cdp.frameEvaluate(state.embedOrigin, `(() => {
       const dialog = document.querySelector('.entity-data-form-dialog')
       const rect = dialog.getBoundingClientRect()
@@ -1467,6 +1466,16 @@ async function main() {
         .find(item => item.querySelector('.el-form-item__label')?.textContent.includes('处理状态'))
       return field?.querySelector('.el-select__wrapper')
     })()`)
+    if (await cdp.frameEvaluate(state.embedOrigin,
+      `document.activeElement?.getAttribute('aria-expanded') === 'false'`
+    )) {
+      await cdp.send('Input.dispatchKeyEvent', {
+        type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40
+      })
+      await cdp.send('Input.dispatchKeyEvent', {
+        type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40
+      })
+    }
     const selectPopup = await waitFor(() => cdp.frameEvaluate(
       state.embedOrigin,
       `(() => {
@@ -1581,13 +1590,12 @@ async function main() {
     await waitFor(() => state.releaseRequests.filter(item =>
       item.launchKey === 'directEditorR1' && item.version === 1
     ).length > r1ReleaseCount, '已打开会话继续读取固定 R1')
-    const refreshedR1Title = await waitFor(() => cdp.frameEvaluate(
+    await waitFor(() => cdp.frameEvaluate(
       state.embedOrigin,
       `document.querySelector(
-        '.entity-form-dialog:not(.entity-approval-dialog) .el-dialog__title'
-      )?.textContent.includes('R1')`
+        '.entity-form-dialog:not(.entity-approval-dialog)'
+      )?.textContent.includes('Flow 原生组件 R1')`
     ), 'R1 会话刷新后仍显示 R1')
-    assert.equal(refreshedR1Title, true)
 
     // 主题必须影响 Teleport 原生弹窗，不能靠整个页面反色伪造暗色。
     await cdp.evaluate("window.__flowHarness.setTheme('dark')")
@@ -1632,7 +1640,10 @@ async function main() {
       '.entity-form-dialog:not(.entity-approval-dialog)',
       '新会话跟随 ACTIVE R2'
     )
-    assert.match(directDialogR2.title, /Flow 原生需求表单 R2/)
+    assert.equal(directDialogR2.title, '新增数据')
+    await waitFor(() => cdp.frameEvaluate(state.embedOrigin,
+      `document.querySelector('.entity-form-dialog')?.textContent.includes('Flow 原生组件 R2')`
+    ), 'R2 会话显示 R2 发布表单内容')
     const dialogPresentation = await cdp.frameEvaluate(state.embedOrigin, `(() => {
       const dialog = document.querySelector('.entity-data-form-dialog')
       return {
@@ -1655,7 +1666,6 @@ async function main() {
     assert.equal(new URL(directR1Url).hash, '')
     assert.equal(new URL(directR2Url).search, '')
     assert.equal(new URL(directR2Url).hash, '')
-    assert.equal(state.sessionLimitResponses.length, 0)
     assert.deepEqual(
       state.exchangeLog.filter(item =>
         ['directEditorR1', 'directEditorR2'].includes(item.key)
@@ -1690,7 +1700,7 @@ async function main() {
       '.entity-form-dialog:not(.entity-approval-dialog)',
       'LIST → CREATE 原生 EntityDataFormDialog'
     )
-    assert.match(listCreateDialog.title, /Flow 原生需求表单 R2/)
+    assert.equal(listCreateDialog.title, '新增数据')
     assert.equal(await cdp.frameEvaluate(state.embedOrigin, `(() => {
       const dialog = document.querySelector(
         '.entity-form-dialog:not(.entity-approval-dialog)'
@@ -1847,7 +1857,7 @@ async function main() {
       `/api/entity/code/${entityCode}`,
       `/api/entity-lists/${entityCode}/${listKey}/schema`,
       `/api/entity-lists/${entityCode}/${listKey}/query`,
-      `/api/entity-forms/${formId}/runtime-release`,
+      `/api/entity-forms/${formId}/runtime`,
       '/api/ui-runtime/form-actions/resolve',
       `/api/entity-data/entity/${entityCode}/detail/${recordId}/load`
     ]
@@ -1882,7 +1892,6 @@ async function main() {
       [],
       `fixture 存在未覆盖请求：${JSON.stringify(state.unhandledRequests)}`
     )
-    assert.deepEqual(state.sessionLimitResponses, [])
     assert.deepEqual(
       [...new Set(state.releaseRequests
         .filter(item => item.launchKey === 'directEditorR1')
@@ -1938,7 +1947,7 @@ async function main() {
       closeServer(embedServer),
       closeServer(parentServer)
     ])
-    rmSync(temporaryDirectory, { recursive: true, force: true })
+    rmSync(temporaryDirectory, { recursive: true, force: true, maxRetries: 5 })
   }
 }
 

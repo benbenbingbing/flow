@@ -24,7 +24,7 @@ public class WebAccessConfiguration {
 
     /**
      * Embed Runtime 由专属 Spring Security 链建立身份，不能再进入普通用户拦截器。
-     * 管理端 /api/embed-management/** 故意不在此列表中，仍沿用普通 Flow 登录态。
+     * 开放集成的嵌入资源配置仍沿用普通 Flow 登录态。
      */
     static final String[] EMBED_RUNTIME_PATH_PATTERNS = {
             "/api/embed/v1/launches/*/exchange",

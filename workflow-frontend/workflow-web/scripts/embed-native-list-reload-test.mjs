@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { babelParse, parse } from '@vue/compiler-sfc'
 import { ref } from 'vue'
+import { resolveListFilterParameters } from '@flow/workflow-core/page-parameters'
 import { normalizeEntityVersionCapabilities } from '../src/shared/entity-version-capabilities.js'
 
 /** 执行组件的真实加载方法，以可控 API/挂载时机验证异步结果，不依赖 DOM 或字符串断言。 */
@@ -90,11 +91,12 @@ async function entityList(overrides = {}) {
     queryForm: {},
     resolvedInputParameters: ref({}),
     relatedContentRuntimeContext: ref(null),
-    props: { embedded: true, configHash: 'graph-fixed' },
+    scopeRuntimeContext: ref(null),
+    props: { embedded: true, configHash: 'graph-fixed', mappedFilterParameters: [] },
     console: { error() {}, warn() {} },
     clearQueryForm() {},
     safeParseConfig: value => value || {},
-    resolvePageParameters: (_viewConfig, parameters) => parameters,
+    resolveListFilterParameters,
     buildRequestFilters: () => ({}),
     loadDefaultForm: async () => {},
     loadEntityStatusMap: async () => {},

@@ -83,8 +83,6 @@ class ApplicationConfigImportTest {
                     Map.entry("workflow.audit.retention-max-seconds", "10"),
                     Map.entry("workflow.security.login-throttle.cleanup-cron", "0 45 3 * * *"),
                     Map.entry("workflow.position.leader-projection-reconcile-ms", "60000"),
-                    Map.entry("workflow.open-api.rate-limit-cleanup-cron", "0 20 3 * * *"),
-                    Map.entry("workflow.open-api.request-lease-cleanup-cron", "0 */10 * * * *"),
                     Map.entry("entity.excel.cleanup-delay-ms", "3600000"))
                     .forEach((property, expected) ->
                             assertThat(environment.getProperty(property)).as(property).isEqualTo(expected));
@@ -117,7 +115,6 @@ class ApplicationConfigImportTest {
     void environmentOverridesSupplementedDefaultsAndIdentityBinding() {
         context(Map.of(
                 "WORKFLOW_IDENTITY_SCAN_PACKAGES", "com.acme.identity,com.workflow.biz",
-                "WORKFLOW_OPEN_API_RATE_LIMIT_CLEANUP_CRON", "0 10 2 * * *",
                 "PROCESS_STORAGE_ZONE", "UTC",
                 "TASK_SLA_BATCH_SIZE", "25",
                 "ASSIGNEE_INCIDENT_RETRY_SCAN_MS", "45000",
@@ -134,7 +131,6 @@ class ApplicationConfigImportTest {
                     assertThat(context).hasNotFailed();
                     var environment = context.getEnvironment();
                     Map.of(
-                            "workflow.open-api.rate-limit-cleanup-cron", "0 10 2 * * *",
                             "workflow.process.storage-zone", "UTC",
                             "workflow.task-sla.batch-size", "25",
                             "workflow.assignee-incident.retry-scan-ms", "45000",

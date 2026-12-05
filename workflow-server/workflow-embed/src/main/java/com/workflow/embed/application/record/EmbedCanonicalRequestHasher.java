@@ -42,16 +42,14 @@ public class EmbedCanonicalRequestHasher {
     public String actorScopeDigest(AuthenticatedEmbedSession session) {
         if (session == null
                 || !StringUtils.hasText(session.applicationId())
-                || !StringUtils.hasText(session.identityProviderId())
-                || !StringUtils.hasText(session.identityBindingId())
+                || !StringUtils.hasText(session.identitySourceKey())
                 || !StringUtils.hasText(session.flowUserId())) {
             throw new IllegalStateException("Embed 会话缺少稳定 Actor 身份");
         }
         Map<String, Object> material = new LinkedHashMap<>();
         material.put("domain", ACTOR_DOMAIN);
         material.put("applicationId", session.applicationId());
-        material.put("identityProviderId", session.identityProviderId());
-        material.put("identityBindingId", session.identityBindingId());
+        material.put("identitySourceKey", session.identitySourceKey());
         material.put("flowUserId", session.flowUserId());
         return digest(material);
     }

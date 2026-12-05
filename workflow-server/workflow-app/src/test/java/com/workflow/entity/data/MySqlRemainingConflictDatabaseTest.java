@@ -9,8 +9,6 @@ import com.workflow.admin.security.context.UserContext;
 import com.workflow.port.entity.EntityFormPort;
 import com.workflow.embed.infrastructure.persistence.adapter.MyBatisEmbedLaunchPersistenceAdapter;
 import com.workflow.embed.infrastructure.persistence.mapper.EmbedLaunchPersistenceMapper;
-import com.workflow.embed.management.domain.EmbedManagementModel.*;
-import com.workflow.embed.management.infrastructure.persistence.MyBatisEmbedManagementRepository;
 import com.workflow.integration.database.api.query.DatabaseQueryDialects;
 import com.workflow.process.assignment.api.request.AssigneeIncidentHandleRequest;
 import com.workflow.process.assignment.application.*;
@@ -47,7 +45,6 @@ import static org.mockito.Mockito.*;
 /** 业务冲突的真实事务边界；所有生产 Mapper/JDBC 表名都重写为随机测试表。 */
 @EnabledIfEnvironmentVariable(named = "FLOW_MYSQL_TEST_URL", matches = ".+")
 class MySqlRemainingConflictDatabaseTest {
-    private static final String EMBED_SCHEMA = "V067__embed_views_identity_and_grants.sql";
     private static final String INCIDENT_SCHEMA = "V054__empty_assignee_policy_incident.sql";
     private static final String CC_CONFIG = """
             {"enabled":true,"timings":["TASK_COMPLETE"],"channels":["IN_APP"],
@@ -201,45 +198,30 @@ class MySqlRemainingConflictDatabaseTest {
 
     @Test void assertionReplayClaimHasOneWinnerAndRollbackAllowsRetry() throws Exception {
         try (var f = new Fixture()) {
-            parent(f, "embed_identity_provider", "provider");
-            table(f, "embed_assertion_replay", EMBED_SCHEMA); effectTable(f);
+            String app = f.table("integration_application", "id VARCHAR(64) COLLATE utf8mb4_bin PRIMARY KEY");
+            f.jdbc.update("INSERT INTO " + app + " VALUES (?)", "application");
+            f.table("embed_assertion_replay",
+                    "application_id VARCHAR(64) COLLATE utf8mb4_bin NOT NULL, jti_digest CHAR(64) NOT NULL, "
+                    + "expires_at DATETIME(6) NOT NULL, create_time DATETIME(6) NOT NULL, update_time DATETIME(6) NOT NULL, "
+                    + "PRIMARY KEY (application_id, jti_digest), FOREIGN KEY (application_id) "
+                    + "REFERENCES " + app + "(id)");
+            effectTable(f);
             var h = new Harness(f, EmbedLaunchPersistenceMapper.class);
             var adapter = new MyBatisEmbedLaunchPersistenceAdapter(h.mapper(EmbedLaunchPersistenceMapper.class), h.attempt);
             Instant now = Instant.parse("2026-01-01T00:00:00Z");
             var claims = concurrent(6, index -> h.tx.execute(status -> {
-                boolean won = adapter.claim("provider", "a".repeat(64), now.plusSeconds(60), now);
+                boolean won = adapter.claim("application", "a".repeat(64), now.plusSeconds(60), now);
                 h.jdbc.update("INSERT INTO conflict_effect VALUES (?)", "worker-" + index);
                 return won;
             }));
             assertEquals(1, claims.stream().filter(Boolean::booleanValue).count());
             assertEquals(6, h.jdbc.queryForObject("SELECT COUNT(*) FROM conflict_effect", Integer.class));
-            h.tx.executeWithoutResult(status -> { assertTrue(adapter.claim("provider", "b".repeat(64), now.plusSeconds(60), now)); status.setRollbackOnly(); });
-            assertEquals(Boolean.TRUE, h.tx.execute(status -> adapter.claim("provider", "b".repeat(64), now.plusSeconds(60), now)));
+            h.tx.executeWithoutResult(status -> { assertTrue(adapter.claim("application", "b".repeat(64), now.plusSeconds(60), now)); status.setRollbackOnly(); });
+            assertEquals(Boolean.TRUE, h.tx.execute(status -> adapter.claim("application", "b".repeat(64), now.plusSeconds(60), now)));
         }
     }
 
-    @Test void grantConflictRestoresTransactionBeforeReadingTheCommittedGrant() throws Exception {
-        try (var f = new Fixture()) {
-            parent(f, "integration_application", "application");
-            parent(f, "embed_view", "view");
-            parent(f, "embed_identity_provider", "provider");
-            table(f, "embed_application_grant", EMBED_SCHEMA);
-            table(f, "embed_allowed_origin", EMBED_SCHEMA); effectTable(f);
-            Class<?> mapperType = Class.forName("com.workflow.embed.management.infrastructure.persistence.EmbedManagementMapper");
-            var h = new Harness(f, mapperType);
-            var repository = (MyBatisEmbedManagementRepository) MyBatisEmbedManagementRepository.class.getConstructors()[0]
-                    .newInstance(h.mapper(mapperType), h.json, mock(EntityFormPort.class), h.attempt);
-            h.tx.executeWithoutResult(status -> repository.insertGrant(grant("winner")));
-            h.tx.executeWithoutResult(status -> {
-                h.jdbc.update("INSERT INTO conflict_effect VALUES ('before')");
-                assertThrows(DuplicateKeyException.class, () -> repository.insertGrant(grant("loser")));
-                assertEquals("winner", repository.lockGrant("view", "application").id());
-                h.jdbc.update("INSERT INTO conflict_effect VALUES ('after')");
-            });
-            assertEquals(1, h.jdbc.queryForObject("SELECT COUNT(*) FROM embed_application_grant", Integer.class));
-            assertEquals(2, h.jdbc.queryForObject("SELECT COUNT(*) FROM conflict_effect", Integer.class));
-        }
-    }
+
 
     private static ProcessCcRuntimeService ccRuntime(Harness h, ProcessCcNotificationPublisher notifications) {
         var cc = h.transactional(new ProcessCcService(h.mapper(ProcessCcRecordMapper.class), mock(ProcessCcSnapshotService.class), h.attempt));
@@ -261,12 +243,7 @@ class MySqlRemainingConflictDatabaseTest {
                 "OPEN", "EMPTY", "无办理人", null, Map.of(), null, null, "ops", 0, 30, 2, null, Map.of());
     }
 
-    private static GrantState grant(String id) {
-        LocalDateTime now = LocalDateTime.of(2026, 1, 1, 0, 0);
-        return new GrantState(id, "application", "view", "provider", SecurityStatus.ACTIVE, true,
-                RevisionMode.FOLLOW_ACTIVE, null, "[]", 2, 600, 60, 60, 5, null, 1L, 1L,
-                List.of(), "actor", now, "actor", now, null, null);
-    }
+
 
     private static void effectTable(Fixture f) { f.table("conflict_effect", "id VARCHAR(64) PRIMARY KEY"); }
     private static void parent(Fixture f, String table, String id) {

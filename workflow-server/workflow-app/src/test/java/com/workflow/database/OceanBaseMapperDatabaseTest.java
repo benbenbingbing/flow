@@ -278,10 +278,10 @@ class OceanBaseMapperDatabaseTest {
     private static final Set<String> DEPENDENT_INSERTS = Set.of(
             "EmbedLaunchPersistenceMapper.insertAssertionReplay", "EmbedLaunchPersistenceMapper.insertLaunch",
             "EmbedOperationReceiptMapper.insert", "EmbedSessionExchangeMapper.insertSession",
-            "EmbedTrafficControlMapper.insertRuntimeLease", "EmbedManagementMapper.insertBinding",
+            "EmbedManagementMapper.insertBinding",
             "EmbedManagementMapper.insertGrant", "EmbedManagementMapper.insertOrigins",
             "EmbedManagementMapper.insertProvider", "EmbedManagementMapper.insertRelease",
-            "EmbedManagementMapper.insertView", "IntegrationApiRequestLeaseMapper.insert");
+            "EmbedManagementMapper.insertView");
 
     /** 注册全仓库真实 Mapper，调用静态/Provider/default 方法并检查所有 Mapper 都有成功执行证据。 */
     @Test
@@ -364,15 +364,6 @@ class OceanBaseMapperDatabaseTest {
             try (var session = factory.openSession(false)) {
                 try {
                     assertFalse(session.getConnection().getAutoCommit(), "探测写入必须处于可回滚事务");
-                    // currentCount 的前置条件是调用者已创建桶，不能把不存在行的 null->int 映射误报为语法问题。
-                    if (label.equals("IntegrationRateLimitMapper.currentCount")) {
-                        String sql = "INSERT INTO integration_rate_limit_bucket"
-                                + "(bucket_key,window_epoch,request_count,update_time) VALUES (?,1,0,CURRENT_TIMESTAMP)";
-                        try (var statement = session.getConnection().prepareStatement(sql)) {
-                            statement.setString(1, MISSING);
-                            statement.executeUpdate();
-                        }
-                    }
                     Object[] values = new Object[method.getParameterCount()];
                     for (int i = 0; i < values.length; i++) {
                         Param named = method.getParameters()[i].getAnnotation(Param.class);
@@ -485,26 +476,23 @@ class OceanBaseMapperDatabaseTest {
     }
 
     /**
-     * 创建完整应用/用户/授权依赖后执行 12 条 INSERT，验证合法数据可落库并全部回滚。
+     * 创建完整应用、用户及授权依赖后执行生产 INSERT，验证合法数据可落库并全部回滚。
      * 不关闭外键或 CHECK，不将预期约束错误当作成功；反射只为调用包级可见的管理 Row 类型。
      */
     private void verifyDependentInserts(SqlSessionFactory factory) throws Exception {
         String management = "com.workflow.embed.management.infrastructure.persistence.EmbedManagementMapper";
+        String access = com.workflow.embed.management.infrastructure.persistence.EmbedAccessMapper.class.getName();
         String persistence = "com.workflow.embed.infrastructure.persistence.mapper.";
         List<String> insertionOrder = List.of(
-                management + ".insertProvider", management + ".insertView", management + ".insertRelease",
-                management + ".insertGrant", management + ".insertOrigins", management + ".insertBinding",
+                access + ".insertSetting", access + ".insertView", management + ".insertRelease", access + ".insertGrant",
                 persistence + "EmbedLaunchPersistenceMapper.insertAssertionReplay",
                 persistence + "EmbedLaunchPersistenceMapper.insertLaunch",
                 persistence + "EmbedSessionExchangeMapper.insertSession",
-                persistence + "EmbedOperationReceiptMapper.insert",
-                persistence + "EmbedTrafficControlMapper.insertRuntimeLease",
-                "com.workflow.openapi.infrastructure.persistence.mapper.IntegrationApiRequestLeaseMapper.insert");
+                persistence + "EmbedOperationReceiptMapper.insert");
         Map<String, String> insertedTables = Map.ofEntries(
-                Map.entry("embed_identity_provider", "id"), Map.entry("embed_view", "id"),
+                Map.entry("embed_application_setting", "application_id"), Map.entry("embed_view", "id"),
                 Map.entry("embed_view_release", "id"), Map.entry("embed_application_grant", "id"),
-                Map.entry("embed_allowed_origin", "grant_id"), Map.entry("embed_external_identity_binding", "id"),
-                Map.entry("embed_assertion_replay", "provider_id"), Map.entry("embed_launch", "id"),
+                Map.entry("embed_assertion_replay", "application_id"), Map.entry("embed_launch", "id"),
                 Map.entry("embed_session", "id"), Map.entry("embed_operation_receipt", "id"));
         try (var session = factory.openSession(false)) {
             try {
@@ -522,7 +510,6 @@ class OceanBaseMapperDatabaseTest {
                 for (var table : insertedTables.entrySet()) {
                     assertEquals(1, countFixtureRows(session.getConnection(), table.getKey(), table.getValue()), table.getKey());
                 }
-                assertEquals(2, countFixtureRows(session.getConnection(), "integration_api_request_lease", "application_id"));
                 // 读回经过生产 Mapper 的 JOIN/结果映射，确认写入后仍可供启动配置和回执查询使用。
                 var launches = session.getMapper(com.workflow.embed.infrastructure.persistence.mapper.EmbedLaunchPersistenceMapper.class);
                 assertEquals(MISSING, launches.findConfiguration(MISSING, MISSING).applicationId());
@@ -540,7 +527,6 @@ class OceanBaseMapperDatabaseTest {
             }
             assertEquals(0, countFixtureRows(session.getConnection(), "integration_application", "id"));
             assertEquals(0, countFixtureRows(session.getConnection(), "sys_user", "id"));
-            assertEquals(0, countFixtureRows(session.getConnection(), "integration_api_request_lease", "application_id"));
             session.rollback(true);
         }
     }
@@ -558,13 +544,10 @@ class OceanBaseMapperDatabaseTest {
             Param named = method.getParameters()[i].getAnnotation(Param.class);
             String name = named == null ? method.getParameters()[i].getName() : named.value();
             arguments[i] = value(method.getGenericParameterTypes()[i], name, 0);
-            // 两个 Mapper 共用租约表，使用不同主键验证两种 INSERT，而不是制造重复键。
-            if (name.equals("leaseId") && type.getSimpleName().equals("IntegrationApiRequestLeaseMapper")) {
-                arguments[i] = MISSING + "_api";
-            }
         }
         method.setAccessible(true);
-        return (Integer) method.invoke(session.getMapper(type), arguments);
+        Object affectedRows = method.invoke(session.getMapper(type), arguments);
+        return method.getReturnType() == void.class ? 1 : (Integer) affectedRows;
     }
 
     private static void executeFixtureInsert(Connection connection, String sql, Object... values) throws Exception {
@@ -590,24 +573,20 @@ class OceanBaseMapperDatabaseTest {
     /** 与数据库 CHECK 对应的合法业务值；其余普通标识统一使用本次唯一的 MISSING。 */
     private static Map<String, Object> dependencyValues() {
         Map<String, Object> values = new HashMap<>();
-        values.put("type", "TRUSTED_EXTERNAL_ID");
         values.put("status", "ACTIVE");
         values.put("surfaceType", "LIST");
         values.put("entryMode", "LIST");
-        values.put("revisionMode", "FOLLOW_ACTIVE");
-        values.put("trustedSubjectAssertion", true);
         values.put("maxSessionSeconds", 1800);
         values.put("parentOrigin", "https://ob-test.invalid");
-        values.put("origins", List.of("https://ob-test.invalid"));
+        values.put("surface", "LIST");
+        values.put("capabilities", "[\"LIST_QUERY\"]");
         values.put("uiTheme", "light");
         values.put("uiFormPresentation", "seamless");
         values.put("uiLocale", "zh-CN");
         values.put("contextCiphertext", "{}");
         values.put("ciphertext", "{}");
         values.put("operation", "EMBED_RECORD_CREATE");
-        for (String nullable : List.of("issuer", "jwksMode", "jwksJson", "jwksUrl", "revokedBy", "revokedAt",
-                "consumedAt", "recordId", "pinnedRevision", "defaultFormId", "formReleaseId", "formReleaseVersion",
-                "publishedReleaseId")) {
+        for (String nullable : List.of("consumedAt", "recordId", "defaultFormId", "formReleaseId", "formReleaseVersion")) {
             values.put(nullable, null);
         }
         return values;

@@ -73,7 +73,10 @@ public final class EmbedRuntimeViews {
             Map<String, Object> initialData,
             Map<String, Object> parameters,
             Map<String, Object> context,
-            Map<String, Object> runtimeContext) {
+            Map<String, Object> runtimeContext,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String formMode,
+            @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            List<com.workflow.port.process.ProcessTaskPermissionPort.ApprovalTask> approvalTasks) {
     }
 
     /**

@@ -9,9 +9,11 @@ import {
 import http from 'node:http'
 import https from 'node:https'
 import {
-  createPrivateKey,
+  createCipheriv,
+  createHash,
+  randomBytes,
   randomUUID,
-  sign as signBytes
+  timingSafeEqual
 } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -23,9 +25,9 @@ const repositoryRoot = path.resolve(frontendRoot, '..')
 const MAX_HOST_REQUEST_BYTES = 16 * 1024
 const MAX_FLOW_RESPONSE_BYTES = 2 * 1024 * 1024
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000
-const SAFE_RECORD_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/
-const SAFE_VIEW_KEY = /^[A-Za-z][A-Za-z0-9._-]{0,99}$/
-const FORM_PRESENTATIONS = new Set(['seamless', 'dialog'])
+const SAFE_RECORD_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/
+const RECORD_ENTRY_MODES = ['VIEW', 'EDIT', 'APPROVE']
+const RESOURCE = /^(list:[A-Za-z0-9_.-]{1,100}:[A-Za-z0-9_.-]{1,100}|form:[A-Za-z0-9_.-]{1,64})$/
 const SDK_FILENAMES = new Set(['index.js', 'FlowEmbedWidget.js', 'protocol.js'])
 const EMBED_CONTROL_PROXY_PREFIXES = [
   '/embed/v1/launches/',
@@ -33,7 +35,6 @@ const EMBED_CONTROL_PROXY_PREFIXES = [
 ]
 const EMBED_DELEGATED_DENIED_PREFIXES = [
   '/api/auth/',
-  '/api/embed-management/',
   '/api/open/',
   '/api/integration-applications/'
 ]
@@ -128,79 +129,6 @@ function resolveConfiguredPath(value, fallback) {
   return path.resolve(repositoryRoot, configured || fallback)
 }
 
-function parseAllowedEntryModes(value) {
-  const values = String(value || 'CREATE,VIEW')
-    .split(',')
-    .map(item => item.trim().toUpperCase())
-    .filter(Boolean)
-  const unique = [...new Set(values)]
-  if (!unique.length || unique.some(item => !['LIST', 'CREATE', 'VIEW'].includes(item))) {
-    throw new DemoConfigurationError('FLOW_DEMO_ALLOWED_ENTRY_MODES 只能包含 LIST、CREATE、VIEW')
-  }
-  return Object.freeze(unique)
-}
-
-function normalizeViewKey(value, label) {
-  const normalized = requiredText(value, label)
-  if (!SAFE_VIEW_KEY.test(normalized)) {
-    throw new DemoConfigurationError(`${label} 格式无效`)
-  }
-  return normalized
-}
-
-function createDemoTarget(key, label, surfaceType, viewKey, allowedEntryModes) {
-  return Object.freeze({
-    key,
-    label,
-    surfaceType,
-    viewKey: normalizeViewKey(viewKey, `${label} View Key`),
-    allowedEntryModes: Object.freeze([...allowedEntryModes])
-  })
-}
-
-/**
- * 默认同时开放仓库内的 LIST 与 FORM 示例；若继续传旧单 View 环境变量，则保持原启动命令语义。
- * 浏览器只能选择这里生成的 target key，不能用请求参数覆盖真实 View Key。
- */
-function buildDemoTargets(env) {
-  const legacyViewKey = String(env.FLOW_DEMO_VIEW_KEY || '').trim()
-  const legacyEntryModes = String(env.FLOW_DEMO_ALLOWED_ENTRY_MODES || '').trim()
-  if (legacyViewKey || legacyEntryModes) {
-    const modes = parseAllowedEntryModes(legacyEntryModes || 'CREATE,VIEW')
-    const listOnly = modes.length === 1 && modes[0] === 'LIST'
-    return Object.freeze([
-      createDemoTarget(
-        'default',
-        listOnly ? '需求列表' : '需求表单',
-        listOnly ? 'LIST' : 'FORM',
-        legacyViewKey || (listOnly ? 'req-list' : 'zdwreq-form-demo'),
-        modes
-      )
-    ])
-  }
-
-  return Object.freeze([
-    createDemoTarget(
-      'list',
-      '需求列表',
-      'LIST',
-      env.FLOW_DEMO_LIST_VIEW_KEY || 'req-list',
-      ['LIST']
-    ),
-    createDemoTarget(
-      'form',
-      '需求表单',
-      'FORM',
-      env.FLOW_DEMO_FORM_VIEW_KEY || 'zdwreq-form-demo',
-      ['CREATE', 'VIEW']
-    )
-  ])
-}
-
-/**
- * 读取不含秘密值的示例配置。实际 Client Secret 和人员断言私钥由启动阶段单独加载，
- * 不进入浏览器配置，也不会被打印到日志。
- */
 export function buildConfig(env = process.env) {
   const hostOrigin = exactHttpsOrigin(
     env.FLOW_DEMO_HOST_ORIGIN || 'https://localhost:3443',
@@ -234,27 +162,9 @@ export function buildConfig(env = process.env) {
     flowCaFile: String(env.FLOW_DEMO_FLOW_CA_FILE || '').trim()
       ? resolveConfiguredPath(env.FLOW_DEMO_FLOW_CA_FILE, '')
       : '',
-    credentialsFile: resolveConfiguredPath(
-      env.FLOW_DEMO_OAUTH_CREDENTIALS_FILE,
-      '.codex-artifacts/embed-demo/oauth-credentials.json'
-    ),
-    assertionPrivateKeyFile: resolveConfiguredPath(
-      env.FLOW_DEMO_ASSERTION_PRIVATE_KEY_FILE,
-      '.codex-artifacts/embed-demo/assertion-private.pem'
-    ),
-    assertionIssuer: String(
-      env.FLOW_DEMO_ASSERTION_ISSUER || 'https://id.embed-demo.local'
-    ).trim(),
-    assertionAudience: String(
-      env.FLOW_DEMO_ASSERTION_AUDIENCE || 'flow-embed-launch'
-    ).trim(),
-    assertionSubject: String(
-      env.FLOW_DEMO_ASSERTION_SUBJECT || 'demo-lisi-001'
-    ).trim(),
-    assertionKeyId: String(
-      env.FLOW_DEMO_ASSERTION_KEY_ID || 'embed-demo-rs256-20260828'
-    ).trim(),
-    targets: buildDemoTargets(env),
+    applicationId: String(env.FLOW_DEMO_APPLICATION_ID || '').trim(),
+    username: String(env.FLOW_DEMO_USERNAME || 'demo').trim(),
+    externalUserId: String(env.FLOW_DEMO_EXTERNAL_USER_ID || ''),
     tlsCertificateFile: resolveConfiguredPath(
       env.FLOW_DEMO_TLS_CERT_FILE,
       'workflow-frontend/examples/embed-local-demo/.runtime/localhost-cert.pem'
@@ -267,7 +177,9 @@ export function buildConfig(env = process.env) {
     sdkRoot: path.resolve(frontendRoot, 'workflow-web/packages/flow-embed-sdk/src'),
     publicRoot: path.resolve(demoDirectory, 'public'),
     clientId: String(env.FLOW_DEMO_CLIENT_ID || '').trim(),
-    clientSecret: String(env.FLOW_DEMO_CLIENT_SECRET || '').trim()
+    clientSecret: String(env.FLOW_DEMO_CLIENT_SECRET || ''),
+    identityKey: String(env.FLOW_DEMO_IDENTITY_KEY || ''),
+    hostPassword: String(env.FLOW_DEMO_PASSWORD || '')
   })
 }
 
@@ -278,89 +190,52 @@ function assertPrivatePermissions(filename, label) {
   }
 }
 
-function readPrivateFile(filename, label) {
-  if (!existsSync(filename)) {
-    throw new DemoConfigurationError(`${label} 不存在：${filename}`)
-  }
-  assertPrivatePermissions(filename, label)
-  return readFileSync(filename, 'utf8')
-}
-
-/** 加载只在第三方后端内存中使用的 OAuth 凭据和人员断言私钥。 */
+/** 配置只在宿主服务端使用，外部用户由本地示例登录账号映射得到。 */
 export function loadSecrets(config) {
-  let clientId = config.clientId
-  let clientSecret = config.clientSecret
-  if (!clientId || !clientSecret) {
-    const text = readPrivateFile(config.credentialsFile, 'OAuth 凭据文件')
-    let document
-    try {
-      document = JSON.parse(text)
-    } catch {
-      throw new DemoConfigurationError('OAuth 凭据文件不是合法 JSON')
-    }
-    clientId = clientId || String(document?.clientId || '').trim()
-    clientSecret = clientSecret || String(document?.clientSecret || '').trim()
+  const clientId = requiredText(config.clientId, 'FLOW_DEMO_CLIENT_ID')
+  const clientSecret = requiredText(config.clientSecret, 'FLOW_DEMO_CLIENT_SECRET')
+  const applicationId = requiredText(config.applicationId, 'FLOW_DEMO_APPLICATION_ID')
+  requiredText(config.externalUserId, 'FLOW_DEMO_EXTERNAL_USER_ID')
+  const identityKey = Buffer.from(config.identityKey, 'base64')
+  if (identityKey.length !== 32 || identityKey.toString('base64') !== config.identityKey) {
+    throw new DemoConfigurationError('FLOW_DEMO_IDENTITY_KEY 必须是 32 字节密钥的标准 Base64')
   }
-  if (!clientId || !clientSecret) {
-    throw new DemoConfigurationError('OAuth Client ID/Secret 未配置完整')
-  }
-
-  const assertionPrivateKey = readPrivateFile(
-    config.assertionPrivateKeyFile,
-    '人员断言私钥'
-  )
-  try {
-    createPrivateKey(assertionPrivateKey)
-  } catch {
-    throw new DemoConfigurationError('人员断言私钥不是可用的 PEM 私钥')
-  }
-  return Object.freeze({ clientId, clientSecret, assertionPrivateKey })
+  const hostPassword = requiredText(config.hostPassword, 'FLOW_DEMO_PASSWORD')
+  return Object.freeze({ clientId, clientSecret, applicationId, identityKey, hostPassword })
 }
 
-function base64urlJson(value) {
-  return Buffer.from(JSON.stringify(value), 'utf8').toString('base64url')
+/** 将已认证宿主用户、目标和来源绑定到一个短效、一次性的 AES-GCM 信封。 */
+export function encryptIdentity({ identityKey, applicationId, externalUserId, target, parentOrigin }) {
+  const iv = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', identityKey, iv)
+  cipher.setAAD(Buffer.from(`flow-embed-identity/1\n${applicationId}`))
+  const payload = Buffer.from(JSON.stringify({
+    externalUserId, target, parentOrigin,
+    jti: randomUUID(), expiresAt: Math.floor(Date.now() / 1000) + 45
+  }))
+  return Buffer.concat([iv, cipher.update(payload), cipher.final(), cipher.getAuthTag()]).toString('base64url')
 }
 
-/** 使用 RS256 签发一次性、短生命周期且带唯一 jti 的外部人员断言。 */
-export function signUserAssertion({
-  privateKey,
-  issuer,
-  audience,
-  subject,
-  keyId,
-  nowSeconds = Math.floor(Date.now() / 1000),
-  jwtId = randomUUID()
-}) {
-  for (const [label, value] of Object.entries({ issuer, audience, subject, keyId, jwtId })) {
-    if (!String(value || '').trim()) throw new DemoConfigurationError(`JWT ${label} 未配置`)
-  }
-  const encodedHeader = base64urlJson({ alg: 'RS256', kid: keyId, typ: 'JWT' })
-  const encodedClaims = base64urlJson({
-    iss: issuer,
-    sub: subject,
-    aud: audience,
-    iat: nowSeconds,
-    exp: nowSeconds + 60,
-    jti: jwtId
-  })
-  const signingInput = `${encodedHeader}.${encodedClaims}`
-  const signature = signBytes('RSA-SHA256', Buffer.from(signingInput), privateKey)
-    .toString('base64url')
-  return `${signingInput}.${signature}`
+function basic(username, password) {
+  return `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`
 }
 
-/**
- * 宿主浏览器只能选择管理员预先允许的入口意图；View、人员、Origin 和 Context 均由
- * 第三方后端固定，不能通过浏览器请求覆盖。
- */
-export function normalizeLaunchIntent(value, allowedEntryModes = ['CREATE', 'VIEW']) {
+function authenticatedUser(request, config, secrets) {
+  const hash = value => createHash('sha256').update(value).digest()
+  return timingSafeEqual(hash(request.headers.authorization || ''), hash(basic(config.username, secrets.hostPassword)))
+    ? config.externalUserId
+    : null
+}
+
+/** 浏览器可选择资源别名和入口模式，人员身份由已认证的宿主请求提供。 */
+export function normalizeLaunchIntent(value, allowedEntryModes = ['CREATE', ...RECORD_ENTRY_MODES]) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new FlowRemoteError('启动参数必须是 JSON 对象', {
       status: 400,
       errorCode: 'FLOW_DEMO_REQUEST_INVALID'
     })
   }
-  const allowedKeys = new Set(['mode', 'recordId', 'theme', 'formPresentation'])
+  const allowedKeys = new Set(['mode', 'recordId'])
   if (Object.keys(value).some(key => !allowedKeys.has(key))) {
     throw new FlowRemoteError('启动参数包含未开放字段', {
       status: 400,
@@ -375,51 +250,32 @@ export function normalizeLaunchIntent(value, allowedEntryModes = ['CREATE', 'VIE
     })
   }
   const recordIdPresent = Object.prototype.hasOwnProperty.call(value, 'recordId')
-  const recordId = String(value.recordId || '').trim()
-  if (mode === 'VIEW' && (!recordIdPresent || !SAFE_RECORD_ID.test(recordId))) {
-    throw new FlowRemoteError('VIEW 模式必须提供合法 recordId', {
+  const recordId = typeof value.recordId === 'string' ? value.recordId.trim() : ''
+  const existingRecord = RECORD_ENTRY_MODES.includes(mode)
+  if (existingRecord && !SAFE_RECORD_ID.test(recordId)) {
+    throw new FlowRemoteError('查看、编辑和审批必须提供合法 recordId', {
       status: 400,
       errorCode: 'FLOW_DEMO_RECORD_INVALID'
     })
   }
-  if (mode !== 'VIEW' && recordIdPresent) {
+  if (!existingRecord && recordIdPresent) {
     throw new FlowRemoteError('LIST/CREATE 模式必须省略 recordId', {
       status: 400,
       errorCode: 'FLOW_DEMO_RECORD_FORBIDDEN'
     })
   }
-  const theme = String(value.theme || 'light').trim().toLowerCase()
-  if (!['light', 'dark', 'system'].includes(theme)) {
-    throw new FlowRemoteError('theme 只支持 light、dark、system', {
-      status: 400,
-      errorCode: 'FLOW_DEMO_THEME_INVALID'
-    })
-  }
-  // 缺失/null 沿用平台默认值；显式输入必须精确命中公开枚举，避免代理层悄悄改写客户端意图。
-  const formPresentation = value.formPresentation == null ? 'seamless' : value.formPresentation
-  if (typeof formPresentation !== 'string' || !FORM_PRESENTATIONS.has(formPresentation)) {
-    throw new FlowRemoteError('formPresentation 只支持 seamless、dialog', {
-      status: 400,
-      errorCode: 'FLOW_DEMO_FORM_PRESENTATION_INVALID'
-    })
-  }
-  return Object.freeze({
-    mode,
-    ...(mode === 'VIEW' ? { recordId } : {}),
-    theme,
-    formPresentation
-  })
+  return Object.freeze({ mode, ...(existingRecord ? { recordId } : {}) })
 }
 
-/** 从后端固定目标白名单解析浏览器意图，绝不接受浏览器直接提交 View Key。 */
-export function normalizeLaunchRequest(value, targets) {
+/** 校验宿主请求形状。资源授权由 Flow 在查询记录和签发时实时检查。 */
+export function normalizeLaunchRequest(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new FlowRemoteError('启动参数必须是 JSON 对象', {
       status: 400,
       errorCode: 'FLOW_DEMO_REQUEST_INVALID'
     })
   }
-  const allowedKeys = new Set(['targetKey', 'mode', 'recordId', 'theme', 'formPresentation'])
+  const allowedKeys = new Set(['targetKey', 'mode', 'recordId'])
   if (Object.keys(value).some(key => !allowedKeys.has(key))) {
     throw new FlowRemoteError('启动参数包含未开放字段', {
       status: 400,
@@ -427,23 +283,17 @@ export function normalizeLaunchRequest(value, targets) {
     })
   }
 
-  const configuredTargets = Array.isArray(targets) ? targets : []
-  const requestedTargetKey = String(value.targetKey || '').trim()
-  const target = requestedTargetKey
-    ? configuredTargets.find(candidate => candidate.key === requestedTargetKey)
-    : configuredTargets.length === 1 ? configuredTargets[0] : undefined
-  if (!target) {
-    throw new FlowRemoteError('目标页面未被本示例授权', {
+  const { targetKey: target, ...rawIntent } = value
+  if (typeof target !== 'string' || !RESOURCE.test(target)) {
+    throw new FlowRemoteError('请选择有效的表单或列表', {
       status: 400,
-      errorCode: 'FLOW_DEMO_TARGET_NOT_ALLOWED'
+      errorCode: 'FLOW_DEMO_TARGET_INVALID'
     })
   }
 
-  const { targetKey: ignoredTargetKey, ...rawIntent } = value
-  void ignoredTargetKey
   return Object.freeze({
     target,
-    intent: normalizeLaunchIntent(rawIntent, target.allowedEntryModes)
+    intent: normalizeLaunchIntent(rawIntent, target.startsWith('list:') ? ['LIST'] : undefined)
   })
 }
 
@@ -521,42 +371,15 @@ function loadOptionalCa(config) {
   return readFileSync(config.flowCaFile)
 }
 
-async function issueMachineToken(config, secrets) {
-  const body = new URLSearchParams({
-    grant_type: 'client_credentials'
-  }).toString()
-  const response = await requestBuffer(new URL('/oauth2/token', config.flowBaseUrl), {
-    method: 'POST',
-    ca: loadOptionalCa(config),
-    headers: {
-      Accept: 'application/json',
-      Authorization: `Basic ${Buffer.from(
-        `${secrets.clientId}:${secrets.clientSecret}`,
-        'utf8'
-      ).toString('base64')}`,
-      'Content-Type': 'application/x-www-form-urlencoded',
-      'Content-Length': Buffer.byteLength(body)
-    },
-    body
-  })
-  const document = parseJsonBuffer(response.body, 'OAuth token endpoint')
-  if (response.status !== 200
-    || !document?.access_token
-    || String(document.token_type || '').toLowerCase() !== 'bearer') {
-    throw new FlowRemoteError(`Flow OAuth 拒绝了请求（HTTP ${response.status}）`, {
-      status: response.status >= 400 && response.status < 500 ? response.status : 502,
-      errorCode: document?.error || document?.errorCode || 'FLOW_DEMO_OAUTH_REJECTED'
-    })
-  }
-  return document.access_token
-}
-
-export function validateLaunchDocument(response, target) {
+export function validateLaunchDocument(response) {
   const document = parseJsonBuffer(response.body, 'Embed Launch endpoint')
   const data = document?.data
   if (response.status !== 201 || document?.code !== 201 || !data
     || !/^lch_[A-Za-z0-9_-]{16,60}$/.test(String(data.launchId || ''))
-    || !/^[A-Za-z0-9_-]{43,128}$/.test(String(data.launchCode || ''))) {
+    || !/^[A-Za-z0-9_-]{43,128}$/.test(String(data.launchCode || ''))
+    || typeof data.channelId !== 'string' || !data.channelId
+    || data.protocolVersion !== 'flow-embed/1'
+    || !(Date.parse(data.expiresAt) > Date.now())) {
     throw new FlowRemoteError(
       document?.message || `Flow Launch 被拒绝（HTTP ${response.status}）`,
       {
@@ -566,66 +389,58 @@ export function validateLaunchDocument(response, target) {
       }
     )
   }
-  if (String(data.view?.key || '') !== target.viewKey
-    || String(data.view?.surfaceType || '').toUpperCase() !== target.surfaceType) {
-    throw new FlowRemoteError('Flow 返回的嵌入目标与宿主授权目标不一致', {
-      errorCode: 'FLOW_DEMO_LAUNCH_TARGET_MISMATCH',
-      traceId: document?.traceId
-    })
-  }
   return data
 }
 
-/**
- * 组装发给 Flow 的 Launch 文档。target 与 intent 必须已通过本文件的白名单校验，浏览器原始
- * 输入不能直接传入；展示偏好因此与 View、Origin、人员断言共享同一条可信后端边界。
- */
-export function buildFlowLaunchPayload(config, target, intent, assertion, channelId) {
-  const entry = intent.mode === 'VIEW'
-    ? { mode: intent.mode, recordId: intent.recordId }
-    : { mode: intent.mode }
-  return {
-    viewKey: target.viewKey,
-    parentOrigin: config.hostOrigin,
-    channelId,
-    subject: { type: 'SIGNED_JWT', assertion },
-    entry,
-    context: {},
-    ui: {
-      locale: 'zh-CN',
-      theme: intent.theme,
-      formPresentation: intent.formPresentation
+/** 本地 Demo 每次从 Flow 查询当前接入系统的发布目录，机器凭据始终留在宿主后端。 */
+export async function loadResourceCatalog(config, secrets) {
+  const response = await requestBuffer(new URL('/api/open/v1/embed-account-resources', config.flowBaseUrl), {
+    method: 'GET',
+    ca: loadOptionalCa(config),
+    headers: {
+      Accept: 'application/json',
+      Authorization: basic(secrets.clientId, secrets.clientSecret),
+      'X-Trace-Id': `embed-demo-${randomUUID()}`
     }
+  })
+  const document = parseJsonBuffer(response.body, 'Embed resource catalog endpoint')
+  const entities = document?.data?.entities
+  if (response.status !== 200 || document?.code !== 200 || !Array.isArray(entities)
+    || !entities.every(entity => entity && typeof entity.entityCode === 'string' && entity.entityCode
+      && typeof entity.entityName === 'string' && Array.isArray(entity.resources)
+      && entity.resources.every(resource => resource && typeof resource.name === 'string'
+        && typeof resource.target === 'string' && RESOURCE.test(resource.target)
+        && (resource.surfaceType === 'FORM' && resource.target.startsWith('form:')
+          || resource.surfaceType === 'LIST' && resource.target.startsWith(`list:${entity.entityCode}:`))))) {
+    throw new FlowRemoteError(document?.message || 'Flow 无法读取嵌入资源目录', {
+      status: response.status >= 400 && response.status < 500 ? response.status : 502,
+      errorCode: document?.errorCode || 'FLOW_DEMO_RESOURCE_CATALOG_FAILED',
+      traceId: document?.traceId
+    })
   }
+  return entities.map(({ entityCode, entityName, resources }) => ({
+    entityCode, entityName,
+    resources: resources.map(({ target, name, surfaceType }) => ({ target, name, surfaceType }))
+  }))
 }
 
-/** 第三方后端完整执行 OAuth + 人员断言 + 一次性 Launch，浏览器看不到机器凭据。 */
-export async function createEmbedLaunch(config, secrets, rawIntent) {
-  const { target, intent } = normalizeLaunchRequest(rawIntent, config.targets)
-  const accessToken = await issueMachineToken(config, secrets)
-  const assertion = signUserAssertion({
-    privateKey: secrets.assertionPrivateKey,
-    issuer: config.assertionIssuer,
-    audience: config.assertionAudience,
-    subject: config.assertionSubject,
-    keyId: config.assertionKeyId
+/** 每次宿主调用都用自己的登录用户生成新密文，查询的凭证不会用于签发。 */
+function callFlow(config, secrets, externalUserId, target, intent, route) {
+  const identityEnvelope = encryptIdentity({
+    identityKey: secrets.identityKey, applicationId: secrets.applicationId,
+    externalUserId, target, parentOrigin: config.hostOrigin
   })
-  const channelId = randomUUID()
-  const body = JSON.stringify(buildFlowLaunchPayload(
-    config,
-    target,
-    intent,
-    assertion,
-    channelId
-  ))
-  const response = await requestBuffer(
-    new URL('/api/open/v1/embed-launches', config.flowBaseUrl),
+  const body = JSON.stringify({
+    ...intent, target, parentOrigin: config.hostOrigin, identityEnvelope
+  })
+  return requestBuffer(
+    new URL(route, config.flowBaseUrl),
     {
       method: 'POST',
       ca: loadOptionalCa(config),
       headers: {
         Accept: 'application/json',
-        Authorization: `Bearer ${accessToken}`,
+        Authorization: basic(secrets.clientId, secrets.clientSecret),
         'Content-Type': 'application/json;charset=UTF-8',
         'Content-Length': Buffer.byteLength(body),
         'X-Trace-Id': `embed-demo-${randomUUID()}`
@@ -633,7 +448,35 @@ export async function createEmbedLaunch(config, secrets, rawIntent) {
       body
     }
   )
-  const launch = validateLaunchDocument(response, target)
+}
+
+/** 只把 Flow 已授权的打开方式返回给宿主页面，无须签发 Launch。 */
+export async function queryRecordEntryOptions(config, secrets, externalUserId, request) {
+  if (!request || typeof request !== 'object' || Array.isArray(request)
+    || Object.keys(request).some(key => !['targetKey', 'recordId'].includes(key))) {
+    throw new FlowRemoteError('记录查询参数无效', { status: 400, errorCode: 'FLOW_DEMO_REQUEST_INVALID' })
+  }
+  const { target, intent } = normalizeLaunchRequest({ ...request, mode: 'VIEW' })
+  const response = await callFlow(config, secrets, externalUserId, target, { recordId: intent.recordId },
+    '/api/open/v1/embed-account-form-entry-options')
+  const document = parseJsonBuffer(response.body, 'Embed form entry options endpoint')
+  const modes = document?.data?.modes
+  if (response.status !== 200 || document?.code !== 200 || !Array.isArray(modes)
+    || !modes.includes('VIEW') || modes.some(mode => !RECORD_ENTRY_MODES.includes(mode))) {
+    throw new FlowRemoteError(document?.message || 'Flow 无法读取记录可用方式', {
+      status: response.status >= 400 && response.status < 500 ? response.status : 502,
+      errorCode: document?.errorCode || 'FLOW_DEMO_ENTRY_OPTIONS_FAILED',
+      traceId: document?.traceId
+    })
+  }
+  return { modes: [...new Set(modes)] }
+}
+
+/** 使用接入凭据签发 Launch，只将一次性凭据交给宿主浏览器。 */
+export async function createEmbedLaunch(config, secrets, externalUserId, rawIntent) {
+  const { target, intent } = normalizeLaunchRequest(rawIntent)
+  const response = await callFlow(config, secrets, externalUserId, target, intent, '/api/open/v1/embed-account-launches')
+  const launch = validateLaunchDocument(response)
   let returnedOrigin
   try {
     returnedOrigin = new URL(launch.embedUrl).origin
@@ -642,7 +485,8 @@ export async function createEmbedLaunch(config, secrets, rawIntent) {
       errorCode: 'FLOW_DEMO_EMBED_URL_INVALID'
     })
   }
-  if (returnedOrigin !== config.embedOrigin) {
+  if (returnedOrigin !== config.embedOrigin
+    || launch.embedUrl !== `${config.embedOrigin}/embed/v1/launches/${launch.launchId}`) {
     throw new FlowRemoteError(
       `Flow 返回的 Embed Origin 为 ${returnedOrigin}，预期 ${config.embedOrigin}`,
       { errorCode: 'FLOW_DEMO_EMBED_ORIGIN_MISMATCH' }
@@ -653,9 +497,8 @@ export async function createEmbedLaunch(config, secrets, rawIntent) {
     embedUrl: launch.embedUrl,
     launchCode: launch.launchCode,
     expiresAt: launch.expiresAt,
-    view: launch.view,
     protocolVersion: launch.protocolVersion,
-    channelId,
+    channelId: launch.channelId,
     targetKey: target.key,
     targetOrigin: config.embedOrigin
   })
@@ -809,7 +652,7 @@ function hasExpectedHost(request, expected) {
 
 /**
  * 3443 只暴露第三方宿主页、真实 SDK 源码和同源 Launch BFF；POST 还要求精确 Origin，
- * 浏览器因此无法直接接触 OAuth 凭据或覆盖 Flow 资源坐标。
+ * 浏览器因此无法直接接触 接入凭据或覆盖 Flow 资源坐标。
  */
 function createHostHandler(config, secrets) {
   return async (request, response) => {
@@ -818,6 +661,13 @@ function createHostHandler(config, secrets) {
       return
     }
     const url = new URL(request.url, config.hostOrigin)
+    const externalUserId = authenticatedUser(request, config, secrets)
+    if (!externalUserId) {
+      send(response, 401, '请登录本地 Embed 示例', {
+        'WWW-Authenticate': 'Basic realm="Flow Embed Demo", charset="UTF-8"'
+      })
+      return
+    }
     if (request.method === 'GET' && url.pathname === '/') {
       serveFile(
         response,
@@ -861,19 +711,19 @@ function createHostHandler(config, secrets) {
       return
     }
     if (request.method === 'GET' && url.pathname === '/partner-api/demo-config') {
-      const subjectHint = config.assertionSubject.length > 4
-        ? `${config.assertionSubject.slice(0, 2)}***${config.assertionSubject.slice(-2)}`
-        : '***'
-      sendJson(response, 200, {
-        hostOrigin: config.hostOrigin,
-        embedOrigin: config.embedOrigin,
-        targets: config.targets,
-        defaultTargetKey: config.targets[0].key,
-        subjectHint
-      })
+      try {
+        sendJson(response, 200, {
+          hostOrigin: config.hostOrigin,
+          embedOrigin: config.embedOrigin,
+          entities: await loadResourceCatalog(config, secrets)
+        })
+      } catch (error) {
+        sendPublicError(response, error)
+      }
       return
     }
-    if (request.method === 'POST' && url.pathname === '/partner-api/embed-launch') {
+    const isRecordOptions = url.pathname === '/partner-api/embed-form-entry-options'
+    if (request.method === 'POST' && (url.pathname === '/partner-api/embed-launch' || isRecordOptions)) {
       if (String(request.headers.origin || '') !== config.hostOrigin) {
         sendPublicError(response, new FlowRemoteError('请求 Origin 不受信任', {
           status: 403,
@@ -900,8 +750,11 @@ function createHostHandler(config, secrets) {
             errorCode: 'FLOW_DEMO_REQUEST_INVALID'
           })
         }
-        const launch = await createEmbedLaunch(config, secrets, body)
-        sendJson(response, 201, launch)
+        if (isRecordOptions) {
+          sendJson(response, 200, await queryRecordEntryOptions(config, secrets, externalUserId, body))
+        } else {
+          sendJson(response, 201, await createEmbedLaunch(config, secrets, externalUserId, body))
+        }
       } catch (error) {
         sendPublicError(response, error)
       }
@@ -993,7 +846,7 @@ export function isApprovedEmbedProxyRequest(request, pathname) {
     && /^Bearer [A-Za-z0-9_-]{43,128}$/.test(authorization)
 }
 
-/** 独立 Embed Origin 只开放固定资源、控制面及已认证的原生 Flow 委托请求。 */
+/** 独立 Embed Origin 只开放 Embed 构建资源、控制面及已认证的原生 Flow 委托请求。 */
 function createEmbedHandler(config) {
   return (request, response) => {
     if (!hasExpectedHost(request, config.embedHeader)) {
@@ -1002,15 +855,17 @@ function createEmbedHandler(config) {
     }
     const url = new URL(request.url, config.embedOrigin)
     if (request.method === 'GET' && url.pathname.startsWith('/embed-assets/')) {
-      const filename = path.basename(url.pathname)
-      if (!['embed-main.js', 'embed-main.css'].includes(filename)
-        || url.pathname !== `/embed-assets/${filename}`) {
+      // Vite 会生成带哈希的 JS 分包和独立样式，只从 Embed 构建目录读取同层的脚本和样式。
+      const filename = url.pathname.slice('/embed-assets/'.length)
+      const asset = path.join(config.embedAssetsRoot, filename)
+      if (!/^[A-Za-z0-9_-]+\.(?:js|css)$/.test(filename)
+        || !statSync(asset, { throwIfNoEntry: false })?.isFile()) {
         send(response, 404, 'not found', { 'Content-Type': 'text/plain;charset=UTF-8' })
         return
       }
       serveFile(
         response,
-        path.join(config.embedAssetsRoot, filename),
+        asset,
         filename.endsWith('.js')
           ? 'text/javascript;charset=UTF-8'
           : 'text/css;charset=UTF-8'
@@ -1053,7 +908,7 @@ export async function startDemo(config = buildConfig(), secrets = loadSecrets(co
   return Object.freeze({ hostServer, embedServer })
 }
 
-/** 只准备本地 TLS 与前端构建产物，不读取 OAuth 或人员断言秘密。 */
+/** 准备本地 HTTPS 和 Embed 静态资源。 */
 export function setupDemo(config = buildConfig()) {
   ensureRuntimeFiles(config)
   loadTls(config)
@@ -1064,20 +919,14 @@ export function setupDemo(config = buildConfig()) {
   })
 }
 
-export function checkDemo(config = buildConfig(), secrets = loadSecrets(config)) {
+export async function checkDemo(config = buildConfig(), secrets = loadSecrets(config)) {
   ensureRuntimeFiles(config)
   loadTls(config)
-  signUserAssertion({
-    privateKey: secrets.assertionPrivateKey,
-    issuer: config.assertionIssuer,
-    audience: config.assertionAudience,
-    subject: config.assertionSubject,
-    keyId: config.assertionKeyId
-  })
+  const entities = await loadResourceCatalog(config, secrets)
   return Object.freeze({
     hostOrigin: config.hostOrigin,
     embedOrigin: config.embedOrigin,
-    targets: config.targets
+    entities
   })
 }
 
@@ -1093,11 +942,11 @@ async function main() {
   }
   const secrets = loadSecrets(config)
   if (process.argv.includes('--check')) {
-    const checked = checkDemo(config, secrets)
+    const checked = await checkDemo(config, secrets)
     console.log(
       `配置检查通过：host=${checked.hostOrigin}，embed=${checked.embedOrigin}，`
-        + `targets=${checked.targets.map(target => `${target.key}:${target.viewKey}`
-          + `[${target.allowedEntryModes.join('/')}]`).join(',')}`
+        + `授权实体 ${checked.entities.length} 个，共 ${checked.entities
+          .reduce((count, entity) => count + entity.resources.length, 0)} 个资源`
     )
     return
   }

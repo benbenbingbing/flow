@@ -10,6 +10,7 @@ import org.flowable.engine.HistoryService;
 import org.flowable.engine.TaskService;
 import org.junit.jupiter.api.Test;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -44,6 +45,18 @@ class ProcessVariableContractTest {
         assertThrows(IllegalArgumentException.class, () -> ProcessValues.snapshotValue(new Object()));
         List<Object> cyclic = new ArrayList<>(); cyclic.add(cyclic);
         assertThrows(IllegalArgumentException.class, () -> ProcessValues.snapshotValue(cyclic));
+    }
+
+    @Test
+    void snapshotPreservesCalendarDaysAndTimestampsWithTheirOwnFormats() {
+        var date = LocalDate.of(2024, 2, 29);
+        var instant = Instant.parse("2024-02-29T23:59:59.123Z");
+        var snapshot = ProcessValues.snapshot(Map.of(
+                "period", List.of(java.sql.Date.valueOf(date), date.plusDays(1)),
+                "time", java.sql.Timestamp.from(instant)));
+
+        assertEquals(List.of("2024-02-29", "2024-03-01"), snapshot.get("period"));
+        assertEquals(instant, snapshot.get("time"));
     }
 
     @Test

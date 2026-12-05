@@ -28,6 +28,7 @@ import com.workflow.entity.list.infrastructure.persistence.mapper.EntityListFiel
 import com.workflow.admin.authorization.menu.infrastructure.persistence.mapper.SysMenuMapper;
 import com.workflow.entity.ui.infrastructure.persistence.mapper.UiConfigReleaseMapper;
 import com.workflow.entity.permission.application.DataPermissionEngine;
+import com.workflow.entity.permission.application.EntityActionCapabilityService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -104,12 +105,18 @@ public class UiDataSourceExecutionAccessService {
     private final SysMenuMapper menuMapper;
     private final SysUserService userService;
     private final DataPermissionEngine dataPermissionEngine;
+    private final EntityActionCapabilityService actionCapabilities;
     private final UiConfigurationAccessService configurationAccessService;
     private final UiConfigReleaseService releaseService;
     private final ObjectMapper objectMapper;
     /** 同一请求的校验和 Provider 执行使用同一配置，避免中途发布造成二次解析切换。 */
     @org.springframework.beans.factory.annotation.Autowired
     private CurrentFormRuntimeContext currentRuntime;
+
+    /** 表单已验证绑定后，按实体元数据权限校验状态目录读取，覆盖没有业务记录读取权限的新增场景。 */
+    void requireEntityMetadataAccess(String entityCode) {
+        actionCapabilities.requireEntityMetadataAccess(entityCode);
+    }
 
     /**
      * 授权草稿预览执行，要求来源为当前管理员可维护的 FORM/LIST/ENTITY 草稿绑定。

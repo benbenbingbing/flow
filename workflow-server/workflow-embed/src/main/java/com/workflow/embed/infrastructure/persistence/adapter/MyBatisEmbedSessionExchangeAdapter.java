@@ -2,27 +2,18 @@ package com.workflow.embed.infrastructure.persistence.adapter;
 
 import com.workflow.embed.application.port.EmbedLaunchExchangeLookupPort;
 import com.workflow.embed.application.port.EmbedSessionExchangeTransactionPort;
-import com.workflow.embed.domain.EmbedApplicationSnapshot;
 import com.workflow.embed.domain.EmbedErrorCode;
 import com.workflow.embed.domain.EmbedException;
-import com.workflow.embed.domain.EmbedExternalIdentityBinding;
-import com.workflow.embed.domain.EmbedFlowUser;
-import com.workflow.embed.domain.EmbedGrantSnapshot;
-import com.workflow.embed.domain.EmbedIdentityProviderSnapshot;
 import com.workflow.embed.domain.EmbedLaunchExchangeCandidate;
 import com.workflow.embed.domain.EmbedSessionExchangePlan;
-import com.workflow.embed.domain.EmbedViewSnapshot;
 import com.workflow.embed.domain.PersistedEmbedLaunch;
 import com.workflow.embed.domain.ProtectedContext;
 import com.workflow.embed.infrastructure.persistence.mapper.EmbedSessionExchangeMapper;
 import com.workflow.embed.infrastructure.persistence.record.EmbedApplicationLockRow;
-import com.workflow.embed.infrastructure.persistence.record.EmbedBindingLockRow;
 import com.workflow.embed.infrastructure.persistence.record.EmbedFlowUserRow;
 import com.workflow.embed.infrastructure.persistence.record.EmbedGrantLockRow;
 import com.workflow.embed.infrastructure.persistence.record.EmbedLaunchExchangeRow;
 import com.workflow.embed.infrastructure.persistence.record.EmbedLaunchLockRow;
-import com.workflow.embed.infrastructure.persistence.record.EmbedProviderLockRow;
-import com.workflow.embed.infrastructure.persistence.record.EmbedSessionCounterRow;
 import com.workflow.embed.infrastructure.persistence.record.EmbedViewLockRow;
 import java.time.Instant;
 import java.time.Clock;
@@ -31,8 +22,6 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.Map;
 import java.util.List;
-import com.workflow.core.database.jdbc.JdbcLockedRow;
-import java.util.Set;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataAccessException;
@@ -48,22 +37,18 @@ public class MyBatisEmbedSessionExchangeAdapter implements
 
     private final EmbedSessionExchangeMapper mapper;
     private final Clock clock;
-    private final JdbcLockedRow lockedRows;
 
     /**
      * 初始化MyBatis嵌入式会话交换适配器，保存构造参数供后续方法使用。
      *
      * @param mapper 映射器依赖，保存到当前对象供后续业务方法调用
      * @param clock 时钟依赖，保存到当前对象供后续业务方法调用
-     * @param lockedRows 已锁定行依赖，保存到当前对象供后续业务方法调用
      */
     public MyBatisEmbedSessionExchangeAdapter(
             EmbedSessionExchangeMapper mapper,
-            @Qualifier("embedClock") Clock clock,
-            JdbcLockedRow lockedRows) {
+            @Qualifier("embedClock") Clock clock) {
         this.mapper = mapper;
         this.clock = clock;
-        this.lockedRows = lockedRows;
     }
 
     /**
@@ -83,8 +68,7 @@ public class MyBatisEmbedSessionExchangeAdapter implements
     }
 
     /**
-     * Locks security roots in the documented global order, then Counter before Launch. The guarded
-     * counter update, conditional launch consumption and session insert share one transaction.
+     * 按顺序锁定授权和用户后，再次校验启动凭据。一次性凭据的消费和新会话写入在同一事务内。
      *
      * @param plan 执行方案，后续决定操作步骤和校验约束
      */
@@ -96,28 +80,11 @@ public class MyBatisEmbedSessionExchangeAdapter implements
             EmbedApplicationLockRow application = mapper.lockApplication(candidate.applicationId());
             EmbedViewLockRow view = mapper.lockView(candidate.viewId());
             EmbedGrantLockRow grant = mapper.lockGrant(candidate.grantId());
-            EmbedProviderLockRow provider = mapper.lockProvider(candidate.identityProviderId());
-            EmbedBindingLockRow binding = mapper.lockBinding(candidate.identityBindingId());
+            String sourceUser = mapper.lockSourceUser(candidate.identitySourceKey());
             EmbedFlowUserRow user = mapper.lockFlowUser(candidate.flowUserId());
             Instant initialNow = clock.instant();
             validateSecuritySnapshot(
-                    candidate, application, view, grant, provider, binding, user, initialNow);
-
-            // 初始化不能覆盖已有会话计数；锁一直持有到本次兑换事务提交/回滚。
-            lockedRows.ensureAndLock("embed_session_counter",
-                    Map.of("grant_id", candidate.grantId(), "flow_user_id", candidate.flowUserId(),
-                            "active_count", 0, "lock_version", 0L,
-                            "create_time", local(initialNow), "update_time", local(initialNow)),
-                    List.of("grant_id", "flow_user_id"));
-            EmbedSessionCounterRow counter = mapper.lockCounter(
-                    candidate.grantId(), candidate.flowUserId());
-            if (counter == null || counter.activeCount() >= grant.maxActiveSessionsPerUser()) {
-                throw new EmbedException(
-                        429,
-                        EmbedErrorCode.EMBED_SESSION_LIMIT_EXCEEDED,
-                        "Active Embed session limit has been reached",
-                        1L);
-            }
+                    candidate, application, view, grant, sourceUser, user, initialNow);
 
             EmbedLaunchLockRow launch = mapper.lockLaunch(candidate.id());
             // A row-lock wait may outlive the 60-second Launch TTL, so time is sampled again only
@@ -125,7 +92,7 @@ public class MyBatisEmbedSessionExchangeAdapter implements
             Instant transactionNow = clock.instant();
             validateLockedLaunch(candidate, launch, transactionNow);
             validateSecuritySnapshot(
-                    candidate, application, view, grant, provider, binding, user, transactionNow);
+                    candidate, application, view, grant, sourceUser, user, transactionNow);
             long plannedSessionSeconds = java.time.Duration.between(
                     plan.issuedAt(), plan.absoluteExpiresAt()).getSeconds();
             if (plannedSessionSeconds <= 0
@@ -133,15 +100,6 @@ public class MyBatisEmbedSessionExchangeAdapter implements
                     || !plan.idleExpiresAt().isAfter(transactionNow)
                     || !plan.absoluteExpiresAt().isAfter(transactionNow)) {
                 throw launchInvalid();
-            }
-            if (mapper.incrementCounter(
-                    candidate.grantId(), candidate.flowUserId(),
-                    grant.maxActiveSessionsPerUser(), local(transactionNow)) != 1) {
-                throw new EmbedException(
-                        429,
-                        EmbedErrorCode.EMBED_SESSION_LIMIT_EXCEEDED,
-                        "Active Embed session limit has been reached",
-                        1L);
             }
             if (mapper.consumeLaunch(
                     candidate.id(), plan.sessionId(), candidate.launchCodeDigest(),
@@ -169,8 +127,7 @@ public class MyBatisEmbedSessionExchangeAdapter implements
      * @param application 应用，供本方法校验安全快照时使用
      * @param view 视图，作为 {@code equals} 的输入影响后续处理
      * @param grant 授权，作为 {@code expired} 的输入影响后续处理
-     * @param provider 提供者，供本方法校验安全快照时使用
-     * @param binding 绑定，作为 {@code expired} 的输入影响后续处理
+     * @param sourceUser 用户目录里当前可用的 Flow 用户 ID
      * @param user 目标用户信息，后续用于权限计算或业务规则判断
      * @param now 当前时间，供本方法校验安全快照时使用
      */
@@ -179,12 +136,10 @@ public class MyBatisEmbedSessionExchangeAdapter implements
             EmbedApplicationLockRow application,
             EmbedViewLockRow view,
             EmbedGrantLockRow grant,
-            EmbedProviderLockRow provider,
-            EmbedBindingLockRow binding,
+            String sourceUser,
             EmbedFlowUserRow user,
             Instant now) {
-        if (application == null || view == null || grant == null || provider == null
-                || binding == null || user == null
+        if (application == null || view == null || grant == null || user == null
                 || !"ACTIVE".equals(application.status())
                 || expired(application.expiresAt(), now)
                 || application.version() != launch.applicationVersion()
@@ -193,14 +148,7 @@ public class MyBatisEmbedSessionExchangeAdapter implements
                 || !"ACTIVE".equals(grant.status())
                 || expired(grant.expiresAt(), now)
                 || grant.securityVersion() != launch.grantSecurityVersion()
-                || !"ACTIVE".equals(provider.status())
-                || provider.securityVersion() != launch.providerSecurityVersion()
-                || !"ACTIVE".equals(binding.status())
-                || binding.bindingVersion() != launch.bindingVersion()
-                || !launch.flowUserId().equals(binding.flowUserId())
-                || binding.effectiveAt() == null
-                || binding.effectiveAt().isAfter(local(now))
-                || expired(binding.expiresAt(), now)
+                || !launch.flowUserId().equals(sourceUser)
                 || !"0".equals(user.status())
                 || user.deleted() != 0
                 || user.passwordResetRequired() != 0) {
@@ -227,73 +175,30 @@ public class MyBatisEmbedSessionExchangeAdapter implements
                 || !expected.grantId().equals(actual.grantId())
                 || !expected.viewId().equals(actual.viewId())
                 || !expected.viewReleaseId().equals(actual.viewReleaseId())
-                || !expected.identityProviderId().equals(actual.identityProviderId())
-                || !expected.identityBindingId().equals(actual.identityBindingId())
+                || !expected.identitySourceKey().equals(actual.identitySourceKey())
                 || !expected.flowUserId().equals(actual.flowUserId())
                 || !expected.launchCodeDigest().equals(actual.launchCodeDigest())
                 || !expected.channelId().equals(actual.channelId())
                 || !expected.parentOrigin().equals(actual.parentOrigin())
                 || expected.applicationVersion() != actual.applicationVersion()
                 || expected.grantSecurityVersion() != actual.grantSecurityVersion()
-                || expected.viewSecurityVersion() != actual.viewSecurityVersion()
-                || expected.providerSecurityVersion() != actual.providerSecurityVersion()
-                || expected.bindingVersion() != actual.bindingVersion()) {
+                || expected.viewSecurityVersion() != actual.viewSecurityVersion()) {
             throw launchInvalid();
         }
     }
 
-    /**
-     * 处理映射候选人，并将结果传给后续步骤。
-     *
-     * @param row 行，作为 {@code PersistedEmbedLaunch} 的输入影响后续处理
-     * @return 处理后的映射候选人结果，供调用方继续处理
-     */
     private EmbedLaunchExchangeCandidate mapCandidate(EmbedLaunchExchangeRow row) {
-        PersistedEmbedLaunch launch = new PersistedEmbedLaunch(
+        var launch = new PersistedEmbedLaunch(
                 row.id(), row.applicationId(), row.grantId(), row.viewId(), row.viewReleaseId(),
-                row.identityProviderId(), row.providerSecurityVersion(), row.applicationVersion(),
-                row.grantSecurityVersion(), row.viewSecurityVersion(), row.flowUserId(),
-                row.identityBindingId(), row.bindingVersion(), row.subjectDigest(),
-                row.subjectDigestKeyVersion(), row.parentOrigin(), row.channelId(), row.entryMode(),
-                row.recordId(), new ProtectedContext(
-                        row.contextCiphertext(), row.contextCipherKeyVersion(),
-                        row.contextDigest(), row.contextDigestKeyVersion()),
-                row.uiLocale(), row.uiTheme(), row.uiFormPresentation(),
-                row.launchCodeDigest(), instant(row.expiresAt()),
-                row.traceId(), row.requestId(), instant(row.createTime()));
-        EmbedIdentityProviderSnapshot provider = new EmbedIdentityProviderSnapshot(
-                row.identityProviderId(), row.providerType(), row.providerStatus(),
-                row.providerIssuer(), row.subjectNamespace(), row.audiencesJson(),
-                row.algorithmsJson(), row.jwksMode(), row.jwksJson(), row.jwksUrl(),
-                row.clockSkewSeconds(), row.maxAssertionLifetimeSeconds(),
-                row.providerKeyVersion(), row.currentProviderSecurityVersion());
-        EmbedGrantSnapshot grant = new EmbedGrantSnapshot(
-                row.grantId(), row.applicationId(), row.viewId(), row.grantStatus(),
-                row.trustedSubjectAssertion(), row.grantCapabilitiesJson(),
-                row.maxActiveSessionsPerUser(), row.maxSessionSeconds(),
-                row.launchLimitPerMinute(), row.runtimeLimitPerMinute(),
-                row.maxConcurrency(),
-                instant(row.grantExpiresAt()), row.currentGrantSecurityVersion(), provider, Set.of());
-        EmbedExternalIdentityBinding binding = new EmbedExternalIdentityBinding(
-                row.identityBindingId(), row.bindingApplicationId(), row.bindingProviderId(),
-                row.bindingSubjectDigest(), row.bindingSubjectDigestKeyVersion(),
-                row.bindingFlowUserId(), row.bindingStatus(), row.currentBindingVersion(),
-                instant(row.bindingEffectiveAt()), instant(row.bindingExpiresAt()));
-        return new EmbedLaunchExchangeCandidate(
-                launch, row.launchStatus(), instant(row.consumedAt()), instant(row.revokedAt()),
-                row.maxActiveSessionsPerUser(), row.maxSessionSeconds(),
-                row.releaseCapabilitiesJson(), row.grantCapabilitiesJson(),
-                new EmbedApplicationSnapshot(
-                        row.applicationId(), row.applicationStatus(),
-                        instant(row.applicationExpiresAt()), row.currentApplicationVersion()),
-                new EmbedViewSnapshot(
-                        row.viewId(), row.viewKey(), row.viewSurfaceType(), row.viewStatus(),
-                        row.currentViewSecurityVersion()),
-                grant,
-                binding,
-                new EmbedFlowUser(
-                        row.flowUserId(), row.flowUsername(), "0".equals(row.flowUserStatus()),
-                        row.flowUserDeleted() != 0, row.flowUserPasswordResetRequired() != 0));
+                row.applicationVersion(), row.grantSecurityVersion(), row.viewSecurityVersion(),
+                row.flowUserId(), row.identitySourceKey(), row.parentOrigin(), row.channelId(),
+                row.entryMode(), row.recordId(), new ProtectedContext(row.contextCiphertext(),
+                        row.contextCipherKeyVersion(), row.contextDigest(), row.contextDigestKeyVersion()),
+                row.uiLocale(), row.uiTheme(), row.uiFormPresentation(), row.launchCodeDigest(),
+                instant(row.expiresAt()), row.traceId(), row.requestId(), instant(row.createTime()));
+        return new EmbedLaunchExchangeCandidate(launch, row.launchStatus(), instant(row.consumedAt()),
+                instant(row.revokedAt()), row.maxSessionSeconds(),
+                row.releaseCapabilitiesJson(), row.grantCapabilitiesJson());
     }
 
     /**

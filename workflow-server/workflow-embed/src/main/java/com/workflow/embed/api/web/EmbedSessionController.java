@@ -17,8 +17,6 @@ import com.workflow.embed.infrastructure.web.EmbedSessionAuthenticationFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import java.net.InetAddress;
-import java.net.UnknownHostException;
 import java.time.Instant;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.CacheControl;
@@ -78,8 +76,7 @@ public class EmbedSessionController {
         EmbedSessionIssued issued = exchangeService.exchange(
                 new EmbedSessionExchangeCommand(
                         launchId, request.launchCode(), request.channelId(), request.parentOrigin(),
-                        request.parentNonce(), request.childNonce(), request.sdkVersion(),
-                        normalizePeerAddress(servletRequest.getRemoteAddr())),
+                        request.parentNonce(), request.childNonce(), request.sdkVersion()),
                 correlation(servletRequest));
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
@@ -168,29 +165,6 @@ public class EmbedSessionController {
         return EmbedAuditCorrelation.of(
                 CorrelationContext.businessTraceId(request),
                 CorrelationContext.requestId(request));
-    }
-
-    /**
-     * 只使用 Servlet 连接对端，不信任浏览器可伪造的 X-Forwarded-For。
-     * 
-     * <p>生产网关未提供可验证的代理链时，多个用户会共享代理对端 bucket，
-     * 这是安全保守的降级；不得为了精细限流直接信任请求头。</p>
-     *
-     * @param value 待规范化{@code peer}地址的原始输入，结果供调用方继续使用
-     * @return 规范化后的{@code peer}地址文本，供调用方比较或展示
-     */
-    static String normalizePeerAddress(String value) {
-        if (value == null
-                || value.isBlank()
-                || value.length() > 45
-                || !value.matches("[0-9A-Fa-f:.]+")) {
-            return "unknown";
-        }
-        try {
-            return InetAddress.getByName(value).getHostAddress();
-        } catch (UnknownHostException error) {
-            return "unknown";
-        }
     }
 
     /**

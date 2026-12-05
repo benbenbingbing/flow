@@ -35,6 +35,13 @@ public interface ProcessTaskPermissionPort {
     /** 同一用户/记录下最新可办理任务及实际办理人身份；候选审批能力与办理人身份分别保存。 */
     record TaskCapability(String taskId, String taskName, boolean currentAssignee) {}
 
+    /** 枚举同一已授权记录及流程实例上，当前用户可办理的任务，供并行待办选择。 */
+    default List<ApprovalTask> listActionableTasks(String userId, RecordCoordinates record) {
+        return List.of();
+    }
+
+    record ApprovalTask(String taskId, String taskName) {}
+
     /**
      * 查找该记录上当前用户可审批的任务，包含已指派任务和未认领的真实候选任务。
      *

@@ -4,20 +4,34 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.workflow.port.embed.EmbedPublishedListDependencyPort;
-import com.workflow.port.embed.model.runtime.EmbedNativeListDependencyClosure.ListCoordinate;
-import com.workflow.port.entity.EntityFormPort;
+import com.workflow.core.error.ForbiddenException;
+import com.workflow.embed.application.runtime.EmbedDirectFormAccess;
+import com.workflow.embed.domain.EmbedDirectTarget;
+import com.workflow.embed.domain.EmbedErrorCode;
+import com.workflow.embed.domain.EmbedException;
+import com.workflow.embed.domain.EmbedFlowUser;
 import com.workflow.embed.domain.EmbedReleaseSnapshot;
 import com.workflow.embed.management.domain.EmbedManagementModel.ResolvedResource;
 import com.workflow.embed.management.support.InMemoryEmbedManagementRepository;
+import com.workflow.port.embed.EmbedFormPermissionPort;
+import com.workflow.port.embed.EmbedListDataPort;
+import com.workflow.port.embed.EmbedPublishedListDependencyPort;
+import com.workflow.port.embed.EmbedRequestUserScopePort;
+import com.workflow.port.embed.model.runtime.EmbedNativeListDependencyClosure.ListCoordinate;
+import com.workflow.port.entity.EntityFormPort;
+import com.workflow.port.process.ProcessTaskPermissionPort;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,12 +39,19 @@ import org.junit.jupiter.api.Test;
 
 class EmbedLaunchRuntimeSnapshotMaterializerTest {
 
+    private static final Instant NOW = Instant.parse("2026-08-31T01:00:00Z");
+    private static final EmbedFlowUser USER = new EmbedFlowUser("user-1", "alice", true, false, false);
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final InMemoryEmbedManagementRepository repository =
             new InMemoryEmbedManagementRepository();
     private EmbedLaunchRuntimeSnapshotMaterializer materializer;
     private EmbedPublishedListDependencyPort dependencyPort;
     private EntityFormPort newDataFormRuntimePort;
+    private final EmbedListDataPort lists = mock(EmbedListDataPort.class);
+    private final EmbedFormPermissionPort forms = mock(EmbedFormPermissionPort.class);
+    private final ProcessTaskPermissionPort tasks = mock(ProcessTaskPermissionPort.class);
+    private final EmbedRequestUserScopePort userScope = mock(EmbedRequestUserScopePort.class);
+    private final EmbedRequestUserScopePort.Scope scope = mock(EmbedRequestUserScopePort.Scope.class);
 
     @BeforeEach
     void setUp() {
@@ -42,6 +63,7 @@ class EmbedLaunchRuntimeSnapshotMaterializerTest {
                         target.listReleaseId(), target.listReleaseVersion()),
                 List.of());
         newDataFormRuntimePort = mock(EntityFormPort.class);
+        when(userScope.open(USER.id(), USER.username(), "lch-direct")).thenReturn(scope);
         rebuildMaterializer();
     }
 
@@ -52,6 +74,127 @@ class EmbedLaunchRuntimeSnapshotMaterializerTest {
                 objectMapper,
                 dependencyPort,
                 newDataFormRuntimePort);
+    }
+
+    @Test
+    void directListPinsTheCheckedVersionAndRechecksPermissionOnSnapshotReuse() {
+        var target = EmbedDirectTarget.parse("list:work_order:supplier_open", null);
+        var service = directTargets();
+
+        EmbedReleaseSnapshot snapshot = service.materialize(target, "view-1", USER, "lch-direct", NOW, Map.of()).snapshot();
+
+        assertEquals("list-release-1", repository.releases.get("view-1").get(0).listReleaseId());
+        var ordered = inOrder(userScope, lists, scope);
+        ordered.verify(userScope).open(USER.id(), USER.username(), "lch-direct");
+        ordered.verify(lists).loadListSchema("work_order", "supplier_open", "list-release-1", 3);
+        ordered.verify(scope).close();
+        assertEquals(snapshot.id(), service.materialize(target, "view-1", USER, "lch-direct", NOW, Map.of()).snapshot().id());
+        when(lists.loadListSchema("work_order", "supplier_open", "list-release-1", 3))
+                .thenThrow(new ForbiddenException("no list access"));
+
+        var denied = assertThrows(EmbedException.class,
+                () -> service.materialize(target, "view-1", USER, "lch-direct", NOW, Map.of()));
+        assertEquals(EmbedErrorCode.EMBED_OPERATION_NOT_ALLOWED, denied.getErrorCode());
+        assertEquals(1, repository.releases.get("view-1").size());
+    }
+
+    @Test
+    void directFormRequiresRecordAccessOrAnAuthorizedCreateActionBeforePersisting() {
+        repository.resolvedResource = new ResolvedResource("work_order", null, "form-1",
+                null, null, "form-release-1", 5L,
+                List.of(), List.of("title"), List.of(), List.of(), List.of("saveAndStart"), true);
+        var permissions = new EmbedFormPermissionPort.Target(
+                "work_order", "form-1", "form-release-1", 5, null, null, null);
+        var service = directTargets();
+
+        var view = EmbedDirectTarget.parse("form:form-1", "record-2");
+        var denied = assertThrows(EmbedException.class,
+                () -> service.materialize(view, "view-1", USER, "lch-direct", NOW, Map.of()));
+        assertEquals(EmbedErrorCode.EMBED_OPERATION_NOT_ALLOWED, denied.getErrorCode());
+        assertTrue(repository.releases.isEmpty());
+        when(forms.authorizeView(permissions, "record-2", Map.of()))
+                .thenReturn(Optional.of(new EmbedFormPermissionPort.ViewAccess("process-1", null)));
+        service.materialize(view, "view-1", USER, "lch-direct", NOW, Map.of());
+
+        doThrow(new EmbedFormPermissionPort.OperationNotAllowedException("save unavailable"))
+                .when(forms).requireCreateAction(permissions, "save");
+        var create = EmbedDirectTarget.parse("form:form-1", null);
+        service.materialize(create, "view-1", USER, "lch-direct", NOW, Map.of());
+        var ordered = inOrder(forms);
+        ordered.verify(forms).requireCreateAction(permissions, "save");
+        ordered.verify(forms).requireCreateAction(permissions, "saveAndStart");
+        assertEquals(2, repository.releases.get("view-1").size());
+        assertEquals("form-release-1", repository.releases.get("view-1").get(1).formReleaseId());
+    }
+
+    @Test
+    void directEditFixesTheRecordAndProtectsValidatedParameters() {
+        var permissionTarget = directFormTarget();
+        var edit = EmbedDirectTarget.parse("form:form-1", "record-2", "EDIT", null);
+        assertEquals(com.workflow.embed.domain.EmbedEntryMode.VIEW, edit.mode());
+        var service = directTargets();
+        doThrow(new EmbedFormPermissionPort.OperationNotAllowedException("no edit access"))
+                .doNothing().when(forms).requireEditAction(permissionTarget, "record-2");
+        when(forms.resolvePageParameters(permissionTarget, Map.of("sourceNo", "WO-7421")))
+                .thenReturn(Map.of("sourceNo", "WO-7421"));
+
+        assertEquals(403, assertThrows(EmbedException.class, () -> service.materialize(
+                edit, "view-1", USER, "lch-direct", NOW, Map.of())).getStatus());
+        assertTrue(repository.releases.isEmpty());
+
+        var result = service.materialize(edit, "view-1", USER, "lch-direct", NOW, Map.of("sourceNo", "WO-7421"));
+        assertEquals(Map.of("formMode", "EDIT", "parameters", Map.of("sourceNo", "WO-7421")), result.context());
+    }
+
+    @Test
+    void directApprovalChecksTasksAgainstTheBoundRecordAndPinsAnExplicitOrUniqueTask() {
+        directFormTarget();
+        var record = new ProcessTaskPermissionPort.RecordCoordinates("work_order", "record-2", "process-1");
+        var review = new ProcessTaskPermissionPort.ApprovalTask("task-1", "初审");
+        var finance = new ProcessTaskPermissionPort.ApprovalTask("task-2", "财务审批");
+        when(tasks.listActionableTasks(USER.id(), record)).thenReturn(List.of(review, finance));
+        var service = directTargets();
+        var wrongTask = EmbedDirectTarget.parse("form:form-1", "record-2", "APPROVE", "other-task");
+
+        assertEquals(403, assertThrows(EmbedException.class, () -> service.materialize(
+                wrongTask, "view-1", USER, "lch-direct", NOW, Map.of())).getStatus());
+        assertTrue(repository.releases.isEmpty());
+
+        var approval = EmbedDirectTarget.parse("form:form-1", "record-2", "APPROVE", null);
+        var chooser = service.materialize(approval, "view-1", USER, "lch-direct", NOW, Map.of());
+        assertEquals(Map.of("formMode", "APPROVE"), chooser.context());
+
+        var explicit = EmbedDirectTarget.parse("form:form-1", "record-2", "APPROVE", "task-2");
+        var chosen = service.materialize(explicit, "view-1", USER, "lch-direct", NOW, Map.of());
+        assertEquals(chooser.snapshot().id(), chosen.snapshot().id());
+        assertEquals(Map.of("formMode", "APPROVE", "taskId", "task-2"), chosen.context());
+
+        when(tasks.listActionableTasks(USER.id(), record)).thenReturn(List.of(review));
+        assertEquals(Map.of("formMode", "APPROVE", "taskId", "task-1"),
+                service.materialize(approval, "view-1", USER, "lch-direct", NOW, Map.of()).context());
+    }
+
+    @Test
+    void directFormRejectsModeAndCoordinateMismatches() {
+        assertThrows(EmbedException.class, () -> EmbedDirectTarget.parse("form:form-1", null, "EDIT", null));
+        assertThrows(EmbedException.class, () -> EmbedDirectTarget.parse("form:form-1", "rec", "VIEW", "task-1"));
+        assertThrows(EmbedException.class, () -> EmbedDirectTarget.parse("form:form-1", "rec", "CREATE", null));
+        assertThrows(EmbedException.class, () -> EmbedDirectTarget.parse("list:work_order:default", null, "APPROVE", null));
+    }
+
+    private EmbedFormPermissionPort.Target directFormTarget() {
+        repository.resolvedResource = new ResolvedResource("work_order", null, "form-1",
+                null, null, "form-release-1", 5L,
+                List.of(), List.of("title"), List.of(), List.of(), List.of("save"), true);
+        var target = new EmbedFormPermissionPort.Target("work_order", "form-1", "form-release-1", 5, null, null, null);
+        when(forms.authorizeView(target, "record-2", Map.of()))
+                .thenReturn(Optional.of(new EmbedFormPermissionPort.ViewAccess("process-1", null)));
+        return target;
+    }
+
+    private EmbedDirectTargetService directTargets() {
+        return new EmbedDirectTargetService(repository, materializer, lists, forms, userScope,
+                objectMapper, new EmbedDirectFormAccess(forms, tasks));
     }
 
     @Test
@@ -155,7 +298,7 @@ class EmbedLaunchRuntimeSnapshotMaterializerTest {
                 "LIST",
                 currentConfig(),
                 "app-1",
-                Instant.parse("2026-08-31T01:00:00Z"));
+                Instant.parse("2026-08-31T01:00:00Z"), ignored -> {});
     }
 
     private static ResolvedResource resolved(

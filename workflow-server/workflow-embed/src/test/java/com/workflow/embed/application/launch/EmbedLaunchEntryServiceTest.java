@@ -54,9 +54,7 @@ class EmbedLaunchEntryServiceTest {
                 1, 1, "ACTIVE", null,
                 1, 1, "ACTIVE", null,
                 1, 1, "ACTIVE",
-                1, 1, "ACTIVE",
-                1, 1, "ACTIVE",
-                NOW.minusSeconds(60), null,
+                1,
                 "0", false);
     }
 
@@ -75,9 +73,7 @@ class EmbedLaunchEntryServiceTest {
                 value.grantSecurityVersion(), value.currentGrantSecurityVersion(),
                 value.grantStatus(), value.grantExpiresAt(),
                 viewVersion, currentViewVersion, viewStatus,
-                value.providerSecurityVersion(), value.currentProviderSecurityVersion(),
-                value.providerStatus(), value.bindingVersion(), value.currentBindingVersion(),
-                value.bindingStatus(), value.bindingEffectiveAt(), value.bindingExpiresAt(),
+                value.identityActive(),
                 value.flowUserStatus(), value.flowUserDeleted());
     }
 }

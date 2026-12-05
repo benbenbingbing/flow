@@ -19,6 +19,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workflow.port.process.model.ProcessCatalogItem;
 import com.workflow.port.process.ProcessDefinitionConfigPort;
+import com.workflow.port.embed.context.runtime.EmbedDelegatedRequestContext.AuthorizedTarget;
 import com.workflow.port.process.ProcessRecordPermissionPort;
 import com.workflow.port.process.ProcessTaskPermissionPort.ActionableTaskContext;
 import com.workflow.core.serialization.JsonDocumentCodec;
@@ -60,6 +61,8 @@ class EntityFormActionServiceTest {
             mock(UiConfigReleaseService.class);
     private final ProcessDefinitionConfigPort processCatalogPort =
             mock(ProcessDefinitionConfigPort.class);
+    private final com.workflow.entity.permission.application.EntityListActionConfigService listConfigs =
+            mock(com.workflow.entity.permission.application.EntityListActionConfigService.class);
     private final ObjectMapper objectMapper =
             new ObjectMapper().findAndRegisterModules();
 
@@ -72,6 +75,7 @@ class EntityFormActionServiceTest {
                 formMapper, formNodeMapper, definitionMapper, dataService,
                 capabilityService, new EntityFormActionConfigPolicy(),
                 releaseService, processCatalogPort, mock(ProcessRecordPermissionPort.class),
+                listConfigs,
                 new JsonDocumentCodec(objectMapper), objectMapper);
         definition = new EntityDefinition();
         definition.setId("entity-1");
@@ -111,6 +115,23 @@ class EntityFormActionServiceTest {
     }
 
     @Test
+    void embeddedViewButtonsUseTheVerifiedRecordList() {
+        var request = editResolveRequest("{}");
+        request.setMode("view");
+        request.setListKey("browser-list");
+        var target = new AuthorizedTarget("work_order", request.getFormId(), "release", 1,
+                "VIEW", "record-1", "default-list");
+        EntityDataDTO row = new EntityDataDTO();
+        row.setId("record-1");
+        row.setStatus("DRAFT");
+        when(dataService.findAccessibleById("work_order", "record-1", "default-list")).thenReturn(row);
+
+        service.resolve(request, target);
+
+        verify(dataService).findAccessibleById("work_order", "record-1", "default-list");
+    }
+
+    @Test
     void businessFieldDependenciesKeepAggregateForVisibleAndEnabledRules() {
         for (String condition : List.of("visibleWhen", "enabledWhen")) {
             org.mockito.Mockito.clearInvocations(dataService);
@@ -137,6 +158,22 @@ class EntityFormActionServiceTest {
         assertThrows(ForbiddenException.class, () -> service.resolve(request));
         verifyNoInteractions(capabilityService);
         verify(dataService, org.mockito.Mockito.never()).findAccessibleById(anyString(), anyString(), any());
+    }
+
+    @Test
+    void standaloneEditButtonsUseTheSameDefaultListScopeAsDetail() {
+        FormActionResolveRequest request = editResolveRequest("{}");
+        request.setListKey(null);
+        var defaultList = new com.workflow.entity.list.infrastructure.persistence.record.EntityListConfig();
+        defaultList.setListKey("orders");
+        when(listConfigs.resolveListConfig("work_order", null)).thenReturn(defaultList);
+        var row = new EntityDataDTO();
+        row.setId("record-1");
+        row.setStatus("DRAFT");
+        when(dataService.findAccessibleActionSummaryById("work_order", "record-1", "orders")).thenReturn(row);
+
+        assertTrue(service.resolve(request).stream().anyMatch(action -> "save".equals(action.getKey()) && action.isEnabled()));
+        verify(dataService).findAccessibleActionSummaryById("work_order", "record-1", "orders");
     }
 
     @Test

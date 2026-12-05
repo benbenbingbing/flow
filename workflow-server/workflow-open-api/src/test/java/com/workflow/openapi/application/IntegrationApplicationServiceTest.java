@@ -97,8 +97,6 @@ class IntegrationApplicationServiceTest {
                 "Project system",
                 "Starts project change workflows",
                 "org-1",
-                120,
-                8,
                 List.of("10.10.0.0/16", "2001:db8::/32"),
                 NOW.plusSeconds(86_400)));
 
@@ -114,7 +112,6 @@ class IntegrationApplicationServiceTest {
                 secret.substring(secret.length() - 8),
                 credential.getCredentialHint());
         assertEquals("ACTIVE", result.application().status());
-        assertEquals(120, result.application().rateLimitPerMinute());
         assertEquals(
                 List.of("10.10.0.0/16", "2001:db8::/32"),
                 result.application().allowedSourceCidrs());
@@ -283,8 +280,6 @@ class IntegrationApplicationServiceTest {
         application.setClientId("flow_client");
         application.setApplicationName("Project system");
         application.setStatus(status);
-        application.setRateLimitPerMinute(60);
-        application.setMaxConcurrency(10);
         application.setAllowedSourceCidrs("[]");
         application.setVersion(version);
         application.setCreatedBy("admin-1");

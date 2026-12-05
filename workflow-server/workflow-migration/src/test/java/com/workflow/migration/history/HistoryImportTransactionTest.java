@@ -5,6 +5,7 @@ import com.workflow.admin.authorization.application.PermissionUtil;
 import com.workflow.admin.security.context.UserContext;
 import com.workflow.port.entity.model.mutation.*;
 import com.workflow.port.entity.TrustedEntityRecordMutationPort;
+import com.workflow.port.embed.context.runtime.EmbedDelegatedRequestContext.AuthorizedTarget;
 import com.workflow.port.migration.model.history.HistoryImportModels.*;
 import com.workflow.core.error.ForbiddenException;
 import com.workflow.entity.data.api.response.EntityDataDTO;
@@ -94,7 +95,8 @@ class HistoryImportTransactionTest {
         var name = new EntityField(); name.setFieldCode("name"); name.setFieldName("名称"); name.setFieldType(EntityField.FieldType.STRING); name.setIsRequired(true);
         snapshot.setFields(List.of(name)); when(snapshots.getLatestByEntityCode("expense")).thenReturn(snapshot);
         guard = new EntityHistoryWriteGuard(sourceMapper);
-        entities = new EntityHistoryImportService(definitions, snapshots, access, mutations, records, sourceMapper, json, relations, rules, tables);
+        entities = new EntityHistoryImportService(definitions, snapshots, access, mutations, records, sourceMapper,
+                json, relations, rules, tables, mock(com.workflow.entity.data.application.EntityDataActionService.class));
         when(mutations.execute(any())).thenAnswer(call -> {
             EntityMutationCommand command = call.getArgument(0);
             assertFalse((Boolean)command.payload().get("startProcess"));
@@ -188,8 +190,8 @@ class HistoryImportTransactionTest {
         doThrow(new ForbiddenException("权限收回")).when(records)
                 .requireAccessibleById(eq("expense"), anyString(), isNull());
         String id = jdbc.queryForObject("SELECT id FROM process_archive_instance", String.class);
-        assertThrows(ForbiddenException.class, () -> archives.listForUser("expense", "000"));
-        assertThrows(ForbiddenException.class, () -> archives.detailForUser(id));
+        assertThrows(ForbiddenException.class, () -> archives.listForUser("expense", "000", null));
+        assertThrows(ForbiddenException.class, () -> archives.detailForUser(id, null));
         assertEquals(2, ((List<?>) archives.detail(id).get("events")).size());
     }
     @Test void entityViewerCanReadImportedHistoryWithoutImportManagementPermissions() throws Exception {
@@ -198,14 +200,30 @@ class HistoryImportTransactionTest {
         String archiveId = jdbc.queryForObject("SELECT id FROM process_archive_instance", String.class);
         // 普通查看者不持有导入权限；实体查看和数据范围仍由真实实体读取服务校验。
         permissions.when(() -> PermissionUtil.hasPermission(anyString())).thenReturn(false);
-        assertEquals(archiveId, archives.listForUser("expense", recordId).get(0).get("id"));
-        assertEquals(2, ((List<?>) archives.detailForUser(archiveId).get("events")).size());
+        assertEquals(archiveId, archives.listForUser("expense", recordId, null).get(0).get("id"));
+        assertEquals(2, ((List<?>) archives.detailForUser(archiveId, null).get("events")).size());
         assertThrows(ForbiddenException.class, () -> service.catalog());
         assertThrows(ForbiddenException.class, () -> service.create(plan));
         doThrow(new ForbiddenException("没有实体查看权限")).when(access)
                 .requireStandardPermission("expense", EntityPermissionAction.VIEW);
-        assertThrows(ForbiddenException.class, () -> archives.listForUser("expense", recordId));
-        assertThrows(ForbiddenException.class, () -> archives.detailForUser(archiveId));
+        assertThrows(ForbiddenException.class, () -> archives.listForUser("expense", recordId, null));
+        assertThrows(ForbiddenException.class, () -> archives.detailForUser(archiveId, null));
+    }
+
+    @Test void embedArchiveDetailChecksTheDocumentRecordBeforeApplyingListScope() throws Exception {
+        execute(batch(true, "嵌入历史数据"), false);
+        String recordId = jdbc.queryForObject("SELECT id FROM test_business", String.class);
+        String archiveId = jdbc.queryForObject("SELECT id FROM process_archive_instance", String.class);
+        var record = new EntityDataDTO();
+        record.setId(recordId);
+        record.setData(Map.of("name", "嵌入历史数据"));
+        when(records.findAccessibleById("expense", recordId, "expense_list")).thenReturn(record);
+        when(records.findAccessibleById("expense", recordId, null)).thenThrow(new ForbiddenException("普通范围不可读"));
+        var target = new AuthorizedTarget("expense", "form", "release", 1, "VIEW", recordId, "expense_list");
+        var other = new AuthorizedTarget("expense", "form", "release", 1, "VIEW", "other", "expense_list");
+
+        assertEquals(2, ((List<?>) archives.detailForUser(archiveId, target).get("events")).size());
+        assertThrows(ForbiddenException.class, () -> archives.detailForUser(archiveId, other));
     }
     @Test void concurrentSameGroupRequestsCommitOnlyOnce() throws Exception {
         var batch = batch(false, "并发记录");

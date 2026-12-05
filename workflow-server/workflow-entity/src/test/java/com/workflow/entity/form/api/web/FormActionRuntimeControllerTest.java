@@ -3,13 +3,17 @@ package com.workflow.entity.form.api.web;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.workflow.entity.form.api.request.FormActionResolveRequest;
 import com.workflow.entity.form.api.response.FormActionRuntimeDTO;
 import com.workflow.entity.form.application.EntityFormActionService;
+import com.workflow.port.embed.context.runtime.EmbedDelegatedRequestContext;
+import com.workflow.port.embed.context.runtime.EmbedDelegatedRequestContext.AuthorizedTarget;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
 
 class FormActionRuntimeControllerTest {
 
@@ -20,12 +24,16 @@ class FormActionRuntimeControllerTest {
         FormActionRuntimeDTO save = action("save", "builtin");
         FormActionRuntimeDTO custom = action("approve-extra", "custom");
         FormActionRuntimeDTO close = action("close", "builtin");
-        when(service.resolve(body)).thenReturn(List.of(save, custom, close));
+        var request = new MockHttpServletRequest();
+        var target = new AuthorizedTarget("order", "form", "release", 1, "VIEW", "record", "default");
+        request.setAttribute(EmbedDelegatedRequestContext.TARGET_ATTRIBUTE, target);
+        when(service.resolve(body, target)).thenReturn(List.of(save, custom, close));
         FormActionRuntimeController controller =
                 new FormActionRuntimeController(service);
 
-        controller.resolve(body);
+        controller.resolve(body, request);
 
+        verify(service).resolve(body, target);
         assertTrue(save.isVisible());
         assertTrue(save.isEnabled());
         assertTrue(custom.isVisible());
@@ -44,8 +52,8 @@ class FormActionRuntimeControllerTest {
         deniedByFlow.setVisible(false);
         deniedByFlow.setEnabled(false);
         deniedByFlow.setReason("Flow 数据权限拒绝");
-        when(service.resolve(body)).thenReturn(List.of(allowed, deniedByFlow));
-        new FormActionRuntimeController(service).resolve(body);
+        when(service.resolve(body, null)).thenReturn(List.of(allowed, deniedByFlow));
+        new FormActionRuntimeController(service).resolve(body, new MockHttpServletRequest());
 
         assertTrue(allowed.isVisible());
         assertTrue(allowed.isEnabled());

@@ -77,6 +77,7 @@
             <el-button type="primary" @click="handleSearch">查询</el-button>
           </div>
 
+          <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" />
           <el-table
             v-loading="loading"
             :data="rows"
@@ -241,6 +242,11 @@ const props = defineProps({
     type: Object,
     default: () => ({})
   },
+  // 不同管理页可沿用自己的查看权限，数据源仍返回通用实体选项和分页结果。
+  optionSource: {
+    type: Object,
+    default: () => entityApi
+  },
   excludeValues: {
     type: Array,
     default: () => []
@@ -271,6 +277,7 @@ const emit = defineEmits(['update:modelValue', 'change', 'selected', 'resolved']
 
 const visible = ref(false)
 const loading = ref(false)
+const loadError = ref('')
 const rows = ref([])
 const total = ref(0)
 const pageNum = ref(1)
@@ -332,7 +339,7 @@ async function resolveCommittedSelection() {
     const payload = props.valueKey === 'id'
       ? { ids: values }
       : { entityCodes: values }
-    const resolved = await entityApi.resolveOptions(payload)
+    const resolved = await props.optionSource.resolveOptions(payload)
     if (sequence !== resolveSequence) return
     selectedItems.value = reconcileEntitySelection(
       values,
@@ -360,8 +367,9 @@ async function loadOptions() {
   if (!visible.value) return
   const sequence = ++requestSequence
   loading.value = true
+  loadError.value = ''
   try {
-    const page = await entityApi.getOptions({
+    const page = await props.optionSource.getOptions({
       ...props.query,
       keyword: keyword.value.trim() || undefined,
       status: props.query.status || status.value || undefined,
@@ -372,6 +380,10 @@ async function loadOptions() {
     if (sequence !== requestSequence) return
     rows.value = page?.records || []
     total.value = Number(page?.total || 0)
+  } catch (error) {
+    if (sequence !== requestSequence) return
+    rows.value = []
+    loadError.value = error?.message || '实体加载失败，请重试'
   } finally {
     if (sequence === requestSequence) loading.value = false
   }
@@ -437,6 +449,9 @@ function clearCommittedSelection() {
 }
 
 function resetTransientState() {
+  requestSequence++
+  loading.value = false
+  loadError.value = ''
   keyword.value = ''
   status.value = ''
   lifecycleMode.value = ''

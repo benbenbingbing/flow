@@ -6,13 +6,12 @@ info:
   description: |
     Flow Embed 的第三方服务端 Launch、iframe Entry、Session 和受限 Runtime 契约。
 
-    V1 入口只支持 `LIST`、`CREATE`、`VIEW`；公开能力只支持
+    列表入口为 `LIST`，表单支持 `CREATE`、`VIEW`、`EDIT`、`APPROVE`。SDK Bridge 能力包括
     `LIST_QUERY`、`SELECTION_RETURN`、`RECORD_VIEW`、`RECORD_CREATE`、
     `ACTION_EXECUTE`。
-    浏览器不能提交 entity、form、list、release、Flow 用户或任意 Provider 坐标。
+    运行时资源和用户来自已兑换的会话，iframe 使用会话固定的 Flow 发布坐标。
 
-    本文只把已经注册的 HTTP 路由放入 `paths`。尚未实现的编辑、独立流程启动和
-    宿主导航事件列在 `x-flow-deferred`，不能据此调用不存在的接口。
+    宿主后端负责读取当前用户身份并创建 Launch，浏览器使用一次性 Launch 挂载 SDK。
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -21,7 +20,7 @@ servers:
     description: Flow 服务同源地址；生产 iframe 应使用专用 Embed Origin
 tags:
   - name: Machine launch
-    description: 第三方后端使用机器 Access Token 签发一次性 Launch
+    description: 第三方后端使用应用凭据和加密用户身份签发一次性 Launch
   - name: Iframe entry
     description: 返回带精确 frame-ancestors 的动态 iframe HTML
   - name: Session
@@ -164,49 +163,21 @@ x-flow-embed-message-protocol:
     - destroy
 
 paths:
-  /oauth2/token:
+  /api/open/v1/embed-account-launches:
     post:
       tags:
         - Machine launch
-      operationId: issueMachineAccessToken
-      summary: 获取机器 Access Token
-      description: 复用现有 OAuth 2.0 Client Credentials；Client Secret 只能保存在第三方后端。
-      security:
-        - clientBasic: []
-      requestBody:
-        required: true
-        content:
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/ClientCredentialsTokenRequest'
-      responses:
-        '200':
-          description: Access Token 已签发
-          headers:
-            Cache-Control:
-              $ref: '#/components/headers/NoStore'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AccessTokenResponse'
-        '400':
-          description: OAuth 请求无效
-        '401':
-          description: Client 凭据无效
-        '429':
-          $ref: '#/components/responses/RateLimited'
-
-  /api/open/v1/embed-launches:
-    post:
-      tags:
-        - Machine launch
-      operationId: issueEmbedLaunch
-      summary: 签发一次性 Embed Launch
+      operationId: issueEmbedAccountLaunch
+      summary: 以集成应用账号直连签发一次性 Launch
       description: |
-        第三方后端提交 View、精确父 Origin、人员断言和入口模式。Flow 将人员精确映射到
-        已存在且启用的 Flow 用户。响应中的 `launchCode` 只返回一次，不得记录或放入 URL Query。
+        第三方后端以应用 Client ID/Secret 认证，从自己的登录会话取得 `externalUserId`。
+        宿主使用应用的身份加密密钥生成 `identityEnvelope`。Flow 解密后按应用配置的用户来源
+        和外部用户 ID 查找已同步且启用的 Flow 用户，并校验目标发布状态、应用授权和用户权限。
+        只选择实体时允许该实体下所有已发布表单和列表。具体资源授权仅覆盖保存的坐标。
+        表单支持新建、查看、编辑和审批。多条可办理待办由 iframe 展示选择；明确传入 taskId 时固定该待办。
+        宿主可先查询指定记录的可用方式，正式打开时仍会重新检查记录权限和待办状态。
       security:
-        - machineOAuth: []
+        - embedAccountBasic: []
       parameters:
         - $ref: '#/components/parameters/TraceId'
       requestBody:
@@ -214,44 +185,137 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/EmbedLaunchRequest'
-            examples:
-              signedJwtList:
-                value:
-                  viewKey: supplier-work-orders
-                  parentOrigin: https://portal.partner.example
-                  channelId: 66f82f09-89ec-4a5a-b81b-f54f02d22262
-                  subject:
-                    type: SIGNED_JWT
-                    assertion: eyJhbGciOiJSUzI1NiIsImtpZCI6Ii4uLiJ9...
-                  entry:
-                    mode: LIST
-                  context:
-                    supplierId: S-10086
-                  ui:
-                    locale: zh-CN
-                    theme: light
-                    formPresentation: seamless
+              $ref: '#/components/schemas/EmbedAccountLaunchRequest'
+            example:
+              target: list:work_order:supplier_open
+              parentOrigin: https://portal.partner.example
+              identityEnvelope: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       responses:
         '201':
-          description: Launch 已签发
+          description: 一次性 Launch 已签发
           headers:
             Cache-Control:
               $ref: '#/components/headers/NoStore'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/EmbedLaunchEnvelope'
+                $ref: '#/components/schemas/EmbedAccountLaunchEnvelope'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
-          $ref: '#/components/responses/InvalidMachineToken'
+          description: 应用凭据缺失、无效或无法从当前来源使用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
         '403':
-          $ref: '#/components/responses/LaunchForbidden'
+          description: 应用、授权、Origin、人员绑定或目标权限校验失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
-        '429':
-          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/TemporarilyUnavailable'
+
+  /api/open/v1/embed-account-resources:
+    get:
+      tags:
+        - Machine launch
+      operationId: listEmbedAccountResources
+      summary: 查询当前接入系统获准嵌入的实体、表单和列表
+      description: |
+        宿主后端使用接入系统的 Client ID 和 Client Secret 查询。只返回该系统的有效授权及当前已发布资源。
+        省略 entityCode 时返回全部授权实体，传入完整编码时只返回匹配的一个实体及其授权资源。
+        整体授权会包含该实体当前已发布的表单和列表。实体不存在、未发布或未授权时，entities 为空数组。
+        宿主可以使用返回的 target 启动嵌入，正式打开时 Flow 会校验加密用户身份和用户权限。
+      security:
+        - embedAccountBasic: []
+      parameters:
+        - $ref: '#/components/parameters/TraceId'
+        - name: entityCode
+          in: query
+          required: false
+          description: 完整的实体编码，按编码匹配。传入时须包含非空白字符。
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+          example: ZDWREQ
+      responses:
+        '200':
+          description: 当前系统的嵌入资源目录
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmbedAccountResourceCatalogEnvelope'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          description: 应用凭据缺失、无效或无法从当前来源使用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: 当前来源未通过应用网络策略校验
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '503':
+          $ref: '#/components/responses/TemporarilyUnavailable'
+
+  /api/open/v1/embed-account-form-entry-options:
+    post:
+      tags:
+        - Machine launch
+      operationId: queryEmbedAccountFormEntryOptions
+      summary: 查询当前用户对指定表单记录可用的打开方式
+      description: |
+        由宿主后端发起。Flow 检查应用授权、独立生成的加密身份凭证、当前表单发布版本、记录读取权限和可用待办。
+        可读记录返回 VIEW；原生编辑权限生效时返回 EDIT；当前用户有可办理待办时返回 APPROVE。
+        查询不会创建 Launch 或会话。查询和正式签发各使用一份新的身份密文。无法查看记录时返回 403。
+      security:
+        - embedAccountBasic: []
+      parameters:
+        - $ref: '#/components/parameters/TraceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmbedAccountFormEntryOptionsRequest'
+      responses:
+        '200':
+          description: 当前可用的记录打开方式
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmbedAccountFormEntryOptionsEnvelope'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          description: 应用凭据缺失、无效或无法从当前来源使用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: 应用、身份或记录权限校验失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/TemporarilyUnavailable'
 
@@ -363,8 +427,6 @@ paths:
           $ref: '#/components/responses/LaunchExpired'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
-        '429':
-          $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/RuntimeUnavailable'
 
@@ -392,8 +454,6 @@ paths:
           $ref: '#/components/responses/SessionInvalid'
         '403':
           $ref: '#/components/responses/SessionForbidden'
-        '429':
-          $ref: '#/components/responses/RateLimited'
     post:
       tags:
         - Session
@@ -448,8 +508,6 @@ paths:
           $ref: '#/components/responses/SessionInvalid'
         '403':
           $ref: '#/components/responses/SessionForbidden'
-        '429':
-          $ref: '#/components/responses/RateLimited'
 
   /api/embed/v1/runtime/bootstrap:
     get:
@@ -478,8 +536,6 @@ paths:
           $ref: '#/components/responses/SessionInvalid'
         '403':
           $ref: '#/components/responses/SessionForbidden'
-        '429':
-          $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/RuntimeUnavailable'
 
@@ -508,8 +564,6 @@ paths:
           $ref: '#/components/responses/SessionInvalid'
         '403':
           $ref: '#/components/responses/OperationNotAllowed'
-        '429':
-          $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/RuntimeUnavailable'
 
@@ -550,8 +604,6 @@ paths:
           $ref: '#/components/responses/OperationNotAllowed'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
-        '429':
-          $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/RuntimeUnavailable'
 
@@ -597,8 +649,6 @@ paths:
           $ref: '#/components/responses/OperationNotAllowed'
         '404':
           $ref: '#/components/responses/ResourceNotFound'
-        '429':
-          $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/RuntimeUnavailable'
 
@@ -649,24 +699,15 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '422':
           $ref: '#/components/responses/FormValidationFailed'
-        '429':
-          $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/RuntimeUnavailable'
 
 components:
   securitySchemes:
-    clientBasic:
+    embedAccountBasic:
       type: http
       scheme: basic
-      description: 仅用于 OAuth Token 端点的 Client ID/Secret
-    machineOAuth:
-      type: oauth2
-      description: 第三方后端机器 Token，不得进入浏览器
-      flows:
-        clientCredentials:
-          tokenUrl: /oauth2/token
-          scopes: {}
+      description: 仅用于 Embed 账号直连端点的应用 Client ID/Secret，由宿主后端保管
     embedBearer:
       type: http
       scheme: bearer
@@ -747,12 +788,6 @@ components:
             errorCode: INVALID_REQUEST
             data: null
             traceId: trace-001
-    InvalidMachineToken:
-      description: 机器 Access Token 缺失、无效或已过期
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorEnvelope'
     LaunchForbidden:
       description: View Grant、Origin、身份断言、绑定或 Flow 用户校验失败
       content:
@@ -856,15 +891,6 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
-    RateLimited:
-      description: 应用、Grant 或 Runtime 配额已超限
-      headers:
-        Retry-After:
-          $ref: '#/components/headers/RetryAfter'
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorEnvelope'
     RuntimeUnavailable:
       description: 固定发布快照损坏或 Runtime 依赖暂不可用
       headers:
@@ -882,225 +908,184 @@ components:
             $ref: '#/components/schemas/ErrorEnvelope'
 
   schemas:
-    ClientCredentialsTokenRequest:
+    EmbedAccountResourceCatalogEnvelope:
       type: object
-      required:
-        - grant_type
+      required: [code, message, errorCode, data, traceId]
       properties:
-        grant_type:
-          type: string
-          const: client_credentials
+        code: { const: 200 }
+        message: { const: ok }
+        errorCode: { type: 'null' }
+        data:
+          type: object
+          required: [entities]
+          properties:
+            entities:
+              type: array
+              items:
+                type: object
+                required: [entityCode, entityName, resources]
+                properties:
+                  entityCode: { type: string }
+                  entityName: { type: string }
+                  resources:
+                    type: array
+                    items:
+                      type: object
+                      required: [target, name, surfaceType]
+                      properties:
+                        target:
+                          $ref: '#/components/schemas/EmbedAccountLaunchRequest/properties/target'
+                        name: { type: string }
+                        surfaceType:
+                          type: string
+                          enum: [LIST, FORM]
+        traceId: { type: string }
+    EmbedAccountFormEntryOptionsRequest:
+      type: object
+      required: [target, parentOrigin, identityEnvelope, recordId]
       additionalProperties: false
-    AccessTokenResponse:
-      type: object
-      required:
-        - access_token
-        - token_type
-        - expires_in
       properties:
-        access_token:
+        target:
           type: string
-        token_type:
-          type: string
-          const: Bearer
-        expires_in:
-          type: integer
-          minimum: 1
-      additionalProperties: true
-
-    EmbedLaunchRequest:
+          pattern: '^form:[A-Za-z0-9_.-]{1,64}$'
+        parentOrigin:
+          $ref: '#/components/schemas/EmbedAccountLaunchRequest/properties/parentOrigin'
+        identityEnvelope:
+          $ref: '#/components/schemas/EmbedAccountLaunchRequest/properties/identityEnvelope'
+        recordId:
+          $ref: '#/components/schemas/EmbedAccountLaunchRequest/properties/recordId'
+    EmbedAccountFormEntryOptionsEnvelope:
       type: object
-      required:
-        - viewKey
-        - parentOrigin
-        - channelId
-        - subject
-        - entry
+      required: [code, message, errorCode, data, traceId]
       properties:
-        viewKey:
+        code: { const: 200 }
+        message: { const: ok }
+        errorCode: { type: 'null' }
+        data:
+          type: object
+          required: [modes]
+          properties:
+            modes:
+              type: array
+              minItems: 1
+              uniqueItems: true
+              items:
+                type: string
+                enum: [VIEW, EDIT, APPROVE]
+        traceId: { type: string }
+    EmbedAccountLaunchRequest:
+      type: object
+      required: [target, parentOrigin, identityEnvelope]
+      properties:
+        target:
           type: string
-          pattern: '^[A-Za-z][A-Za-z0-9._-]{0,99}$'
+          pattern: '^(list:[A-Za-z0-9_.-]{1,100}:[A-Za-z0-9_.-]{1,100}|form:[A-Za-z0-9_.-]{1,64})$'
+          description: 列表为 list:<entityCode>:<listKey>，表单为 form:<formId>
         parentOrigin:
           type: string
+          format: uri
           maxLength: 255
-          description: 规范化的精确 scheme://host[:port]；生产仅 HTTPS，不含 path/query/fragment
-        channelId:
-          $ref: '#/components/schemas/ChannelId'
-        subject:
-          $ref: '#/components/schemas/LaunchSubject'
-        entry:
-          $ref: '#/components/schemas/LaunchEntry'
-        context:
-          type: object
-          maxProperties: 32
-          description: 仅提交业务值且必须符合已发布 Context Schema；V1 发布端禁止该 Schema 使用 pattern 关键字
-          additionalProperties: true
-        ui:
-          $ref: '#/components/schemas/LaunchUi'
-      additionalProperties: false
-    LaunchSubject:
-      oneOf:
-        - $ref: '#/components/schemas/SignedJwtSubject'
-        - $ref: '#/components/schemas/TrustedExternalIdSubject'
-      discriminator:
-        propertyName: type
-        mapping:
-          SIGNED_JWT: '#/components/schemas/SignedJwtSubject'
-          TRUSTED_EXTERNAL_ID: '#/components/schemas/TrustedExternalIdSubject'
-    SignedJwtSubject:
-      type: object
-      required:
-        - type
-        - assertion
-      properties:
-        type:
-          type: string
-          const: SIGNED_JWT
-        assertion:
+          description: 管理员绑定的精确 HTTPS Origin
+        identityEnvelope:
           type: string
           minLength: 1
-          maxLength: 16384
-      additionalProperties: false
-    TrustedExternalIdSubject:
-      type: object
-      required:
-        - type
-        - namespace
-        - externalUserId
-      properties:
-        type:
-          type: string
-          const: TRUSTED_EXTERNAL_ID
-        namespace:
-          type: string
-          minLength: 1
-          maxLength: 128
-        externalUserId:
-          type: string
-          minLength: 1
-          maxLength: 128
-      additionalProperties: false
-    LaunchEntry:
-      oneOf:
-        - $ref: '#/components/schemas/ListEntry'
-        - $ref: '#/components/schemas/CreateEntry'
-        - $ref: '#/components/schemas/ViewEntry'
-      discriminator:
-        propertyName: mode
-        mapping:
-          LIST: '#/components/schemas/ListEntry'
-          CREATE: '#/components/schemas/CreateEntry'
-          VIEW: '#/components/schemas/ViewEntry'
-    ListEntry:
-      type: object
-      required:
-        - mode
-      properties:
-        mode:
-          type: string
-          const: LIST
-      additionalProperties: false
-    CreateEntry:
-      type: object
-      required:
-        - mode
-      properties:
-        mode:
-          type: string
-          const: CREATE
-      additionalProperties: false
-    ViewEntry:
-      type: object
-      required:
-        - mode
-        - recordId
-      properties:
-        mode:
-          type: string
-          const: VIEW
+          maxLength: 4096
+          pattern: '^[A-Za-z0-9_-]+$'
+          description: |
+            AES-256-GCM 信封，Base64URL 无填充。二进制依次包含 12 字节随机 IV、密文、16 字节认证标签。
+            AAD 为 UTF-8 的 flow-embed-identity/1 加一个换行，再连接接入系统 ID。
+            明文为 UTF-8 JSON，字段为 externalUserId、target、parentOrigin、jti、expiresAt。
+            externalUserId 取自宿主后端的当前登录用户；target 和 parentOrigin 须与请求一致。
+            jti 每次生成新 UUID；expiresAt 为当前时间之后最多 60 秒的整数 Unix 秒。
         recordId:
           type: string
-          minLength: 1
-          maxLength: 64
+          pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$'
+          description: Flow 记录 ID。查看、编辑、审批必填，新建必须省略。
+        mode:
+          type: string
+          enum: [LIST, CREATE, VIEW, EDIT, APPROVE]
+          description: 省略时，列表沿用 LIST，表单根据是否提供 recordId 选择 VIEW 或 CREATE。
+        taskId:
+          type: string
+          pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$'
+          description: 仅 APPROVE 接受。必须是当前记录及流程实例中映射用户可办理的有效任务。
+        parameters:
+          type: object
+          maxProperties: 32
+          description: 仅表单接受业务参数。字段名与类型取自目标当前发布的输入参数声明。
+          additionalProperties: true
+      allOf:
+        - if:
+            required: [recordId]
+          then:
+            properties:
+              target:
+                pattern: '^form:'
+        - if:
+            required: [mode]
+            properties:
+              mode: { enum: [VIEW, EDIT, APPROVE] }
+          then:
+            required: [recordId]
+        - if:
+            required: [mode]
+            properties:
+              mode: { const: CREATE }
+          then:
+            not: { required: [recordId] }
+        - if:
+            required: [mode]
+            properties:
+              mode: { const: LIST }
+          then:
+            properties:
+              target: { pattern: '^list:' }
+        - if:
+            properties:
+              target: { pattern: '^list:' }
+          then:
+            properties:
+              mode: { const: LIST }
+              parameters: { maxProperties: 0 }
+        - if:
+            required: [taskId]
+          then:
+            required: [mode]
+            properties:
+              mode: { const: APPROVE }
       additionalProperties: false
-    LaunchUi:
+    EmbedAccountLaunchEnvelope:
       type: object
-      properties:
-        locale:
-          type: string
-          maxLength: 32
-        theme:
-          type: string
-          enum:
-            - light
-            - dark
-            - system
-        formPresentation:
-          type: string
-          description: 表单展示方式；seamless 铺满嵌入框，dialog 保留模态弹窗
-          default: seamless
-          enum:
-            - seamless
-            - dialog
-      additionalProperties: false
-    EmbedLaunch:
-      type: object
-      required:
-        - launchId
-        - embedUrl
-        - launchCode
-        - expiresAt
-        - view
-        - protocolVersion
-      properties:
-        launchId:
-          type: string
-          pattern: '^lch_[A-Za-z0-9_-]{16,60}$'
-        embedUrl:
-          type: string
-          format: uri
-        launchCode:
-          type: string
-          description: 一次性高熵秘密，只返回一次
-        expiresAt:
-          type: string
-          format: date-time
-        view:
-          $ref: '#/components/schemas/LaunchView'
-        protocolVersion:
-          type: string
-          const: flow-embed/1
-      additionalProperties: false
-    LaunchView:
-      type: object
-      required:
-        - key
-        - surfaceType
-      properties:
-        key:
-          type: string
-        surfaceType:
-          $ref: '#/components/schemas/SurfaceType'
-      additionalProperties: false
-    EmbedLaunchEnvelope:
-      type: object
-      required:
-        - code
-        - message
-        - errorCode
-        - data
-        - traceId
+      required: [code, message, errorCode, data, traceId]
       properties:
         code:
-          type: integer
           const: 201
         message:
-          type: string
           const: created
         errorCode:
           type: 'null'
         data:
-          $ref: '#/components/schemas/EmbedLaunch'
+          type: object
+          required: [embedUrl, launchId, launchCode, channelId, expiresAt, protocolVersion]
+          properties:
+            embedUrl:
+              type: string
+              format: uri
+            launchId:
+              type: string
+              pattern: '^lch_[A-Za-z0-9_-]{16,60}$'
+            launchCode:
+              type: string
+              description: 一次性秘密，通过 SDK 握手发送
+            channelId:
+              type: string
+              format: uuid
+            expiresAt:
+              type: string
+              format: date-time
+            protocolVersion:
+              const: flow-embed/1
+          additionalProperties: false
         traceId:
           type: string
       additionalProperties: false
@@ -1790,6 +1775,20 @@ components:
           $ref: '#/components/schemas/RecordId'
         processInstanceId:
           $ref: '#/components/schemas/RecordId'
+        formMode:
+          type: string
+          enum: [EDIT, APPROVE]
+          description: 服务端在已有记录入口确认的直连表单操作。
+        approvalTasks:
+          type: array
+          description: 审批入口当前用户在该记录上可办理的任务。只有一项时 iframe 直接打开。
+          items:
+            type: object
+            required: [taskId]
+            properties:
+              taskId: { type: string }
+              taskName: { type: [string, 'null'] }
+            additionalProperties: false
         formConfigHash:
           type: string
           description: 当前表单及依赖配置摘要，仅用于检测配置变化，无签名和有效期
@@ -1802,8 +1801,7 @@ components:
             $ref: '#/components/schemas/ScalarValue'
         parameters:
           type: object
-          additionalProperties:
-            $ref: '#/components/schemas/ScalarValue'
+          additionalProperties: true
         context:
           type: object
           additionalProperties:
@@ -1996,8 +1994,6 @@ components:
         - EMBED_SESSION_INVALID
         - EMBED_SESSION_EXPIRED
         - EMBED_SESSION_REVOKED
-        - EMBED_SESSION_LIMIT_EXCEEDED
-        - RATE_LIMIT_EXCEEDED
         - EMBED_RESOURCE_NOT_FOUND
         - EMBED_IDEMPOTENCY_KEY_REUSED
         - EMBED_REQUEST_IN_PROGRESS

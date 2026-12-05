@@ -10,7 +10,7 @@
     <div v-loading="loading" class="process-round-content">
       <el-empty v-if="failed" description="该轮流程加载失败，请重新选择" />
       <ProcessArchivePanel v-else-if="selectedRound?.archiveId"
-        :key="selectedRound.archiveId" :archive-id="selectedRound.archiveId" :view="view" />
+        :key="selectedRound.archiveId" :archive-id="selectedRound.archiveId" :form-context="archiveFormContext" :view="view" />
       <EntityApprovalDiagram v-else-if="view === 'diagram'"
         :bpmn-xml="displayXml" :progress-data="displayProgress" :process-instance-id="selectedInstanceId" />
       <EntityApprovalHistory v-else :process-history="displayHistory" />
@@ -33,6 +33,7 @@ const props = defineProps<{
   processHistory: any[]
   view: 'diagram' | 'history'
   archiveRounds?: any[]
+  archiveFormContext?: Record<string, any>
 }>()
 const selectedKey = ref('')
 const loading = ref(false)

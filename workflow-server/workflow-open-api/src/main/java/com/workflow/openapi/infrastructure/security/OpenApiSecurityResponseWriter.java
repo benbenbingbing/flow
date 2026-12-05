@@ -32,7 +32,6 @@ public class OpenApiSecurityResponseWriter {
      * @param status 目标状态，写入记录后供流程分支或列表查询使用
      * @param errorCode 错误编码，后续用于写入打开API安全响应写入器时定位或关联目标
      * @param message 消息，供本方法写入打开API安全响应写入器时使用
-     * @param retryAfterSeconds 重试之后秒数，作为 {@code response.setHeader} 的输入影响后续处理
      * @throws IOException 读取或写入外部资源失败时抛出
      */
     public void write(
@@ -40,19 +39,13 @@ public class OpenApiSecurityResponseWriter {
             HttpServletResponse response,
             int status,
             String errorCode,
-            String message,
-            Long retryAfterSeconds) throws IOException {
+            String message) throws IOException {
         response.setStatus(status);
         response.setContentType(
                 "application/json;charset=UTF-8");
         response.setHeader(
                 HttpHeaders.CACHE_CONTROL,
                 "no-store");
-        if (retryAfterSeconds != null) {
-            response.setHeader(
-                    HttpHeaders.RETRY_AFTER,
-                    String.valueOf(retryAfterSeconds));
-        }
         objectMapper.writeValue(
                 response.getOutputStream(),
                 OpenApiResponse.error(

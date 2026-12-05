@@ -93,28 +93,15 @@ class EmbedSessionAuthenticationServiceTest {
     }
 
     @Test
-    void revokesWhenLiveBindingNoLongerPointsToTheSameActorCoordinates() {
-        List<String[]> mismatches = List.of(
-                new String[]{"other-app", "provider-1", "user-1"},
-                new String[]{"app-1", "other-provider", "user-1"},
-                new String[]{"app-1", "provider-1", "other-user"});
+    void revokesWhenTheSynchronizedIdentityIsInactiveOrNoLongerMatches() {
+        Fixture fixture = new Fixture();
+        fixture.persistence.snapshot = fixture.snapshot(
+                "ACTIVE", NOW.plusSeconds(120), NOW.plusSeconds(600), 3, NOW.minusSeconds(31), 0);
 
-        for (String[] coordinates : mismatches) {
-            Fixture fixture = new Fixture();
-            fixture.persistence.snapshot = fixture.snapshot(
-                    "ACTIVE", NOW.plusSeconds(120), NOW.plusSeconds(600),
-                    3, NOW.minusSeconds(31),
-                    coordinates[0], coordinates[1], coordinates[2]);
-
-            EmbedException error = assertThrows(
-                    EmbedException.class,
-                    () -> fixture.service.authenticateAuthorization(
-                            "Bearer " + TOKEN, CORRELATION));
-
-            assertEquals(EmbedErrorCode.EMBED_SESSION_REVOKED,
-                    error.getErrorCode());
-            assertEquals("REVOKED", fixture.persistence.lastTerminalStatus);
-        }
+        EmbedException error = assertThrows(EmbedException.class,
+                () -> fixture.service.authenticateAuthorization("Bearer " + TOKEN, CORRELATION));
+        assertEquals(EmbedErrorCode.EMBED_SESSION_REVOKED, error.getErrorCode());
+        assertEquals("REVOKED", fixture.persistence.lastTerminalStatus);
     }
 
     @Test
@@ -206,7 +193,7 @@ class EmbedSessionAuthenticationServiceTest {
             return snapshot(
                     status, idleExpiry, absoluteExpiry,
                     currentApplicationVersion, lastSeen,
-                    "app-1", "provider-1", "user-1");
+                    1);
         }
 
         private EmbedSessionSecuritySnapshot snapshot(
@@ -215,27 +202,21 @@ class EmbedSessionAuthenticationServiceTest {
                 Instant absoluteExpiry,
                 long currentApplicationVersion,
                 Instant lastSeen,
-                String currentBindingApplicationId,
-                String currentBindingIdentityProviderId,
-                String currentBindingFlowUserId) {
+                int identityActive) {
             ProtectedContext context = protection.protectSession(
                     "app-1", "session-1", Map.of("supplierId", "S-1"));
             return new EmbedSessionSecuritySnapshot(
                     "session-1", new Sha256EmbedDigest().sha256(TOKEN),
-                    "app-1", "grant-1", "view-1", "release-1", "provider-1",
-                    "user-1", "alice", "binding-1", "https://portal.partner.example",
+                    "app-1", "grant-1", "view-1", "release-1",
+                    "user-1", "alice", "a".repeat(64), "https://portal.partner.example",
                     "channel-1234567890", "LIST", null,
                     context.ciphertext(), context.cipherKeyVersion(), "[\"LIST_QUERY\"]",
-                    3, 5, 6, 4, 7, status, !"ACTIVE".equals(status),
+                    3, 5, 6, status,
                     lastSeen, idleExpiry, absoluteExpiry,
                     "ACTIVE", null, currentApplicationVersion,
                     "ACTIVE", null, 5,
                     "ACTIVE", 6,
-                    "ACTIVE", 4,
-                    "ACTIVE", currentBindingApplicationId,
-                    currentBindingIdentityProviderId,
-                    currentBindingFlowUserId,
-                    NOW.minusSeconds(60), null, 7,
+                    identityActive,
                     true, false, false);
         }
     }
@@ -279,24 +260,18 @@ class EmbedSessionAuthenticationServiceTest {
             EmbedSessionSecuritySnapshot value = snapshot;
             snapshot = new EmbedSessionSecuritySnapshot(
                     value.id(), value.tokenDigest(), value.applicationId(), value.grantId(),
-                    value.viewId(), value.viewReleaseId(), value.identityProviderId(),
-                    value.flowUserId(), value.flowUsername(), value.identityBindingId(),
+                    value.viewId(), value.viewReleaseId(),
+                    value.flowUserId(), value.flowUsername(), value.identitySourceKey(),
                     value.parentOrigin(), value.channelId(), value.entryMode(), value.recordId(),
                     value.contextCiphertext(), value.contextCipherKeyVersion(),
                     value.capabilitySnapshotJson(), value.applicationVersion(),
                     value.grantSecurityVersion(), value.viewSecurityVersion(),
-                    value.providerSecurityVersion(), value.bindingVersion(), value.status(),
-                    value.slotReleased(), now, requestedIdleExpiry, value.absoluteExpiresAt(),
+                    value.status(),
+                    now, requestedIdleExpiry, value.absoluteExpiresAt(),
                     value.applicationStatus(), value.applicationExpiresAt(),
                     value.currentApplicationVersion(), value.grantStatus(), value.grantExpiresAt(),
                     value.currentGrantSecurityVersion(), value.viewStatus(),
-                    value.currentViewSecurityVersion(), value.providerStatus(),
-                    value.currentProviderSecurityVersion(), value.bindingStatus(),
-                    value.currentBindingApplicationId(),
-                    value.currentBindingIdentityProviderId(),
-                    value.currentBindingFlowUserId(),
-                    value.bindingEffectiveAt(), value.bindingExpiresAt(),
-                    value.currentBindingVersion(), value.flowUserEnabled(),
+                    value.currentViewSecurityVersion(), value.identityActive(), value.flowUserEnabled(),
                     value.flowUserDeleted(), value.flowUserPasswordResetRequired());
             return Optional.of(snapshot);
         }

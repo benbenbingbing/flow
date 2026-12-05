@@ -18,8 +18,6 @@ import com.workflow.embed.application.audit.EmbedLifecycleMetrics;
 import com.workflow.embed.application.audit.EmbedAuditCorrelation;
 import com.workflow.embed.application.audit.EmbedRuntimeAudit;
 import com.workflow.embed.application.session.EmbedSessionAuthenticationService;
-import com.workflow.embed.application.port.EmbedTrafficControlPort;
-import com.workflow.embed.application.port.EmbedTrafficControlPort.RuntimeRequestClass;
 import com.workflow.embed.domain.AuthenticatedEmbedSession;
 import com.workflow.embed.domain.EmbedErrorCode;
 import com.workflow.embed.domain.EmbedException;
@@ -123,16 +121,12 @@ class EmbedRuntimeSecurityEnabledTest {
         EmbedSessionAuthenticationFilter embedSessionAuthenticationFilter(
                 EmbedSessionAuthenticationService authenticationService,
                 EmbedRequestUserScopePort userContextPort,
-                EmbedTrafficControlPort trafficControlPort,
                 com.fasterxml.jackson.databind.ObjectMapper objectMapper,
-                EmbedLifecycleMetrics metrics,
                 EmbedRuntimeAudit runtimeAudit) {
             return new EmbedSessionAuthenticationFilter(
                     authenticationService,
                     userContextPort,
-                    trafficControlPort,
                     objectMapper,
-                    metrics,
                     runtimeAudit);
         }
 
@@ -146,14 +140,6 @@ class EmbedRuntimeSecurityEnabledTest {
             return mock(EmbedRuntimeAudit.class);
         }
 
-        @Bean
-        EmbedTrafficControlPort trafficControlPort() {
-            EmbedTrafficControlPort port = mock(EmbedTrafficControlPort.class);
-            when(port.acquireRuntime(
-                    "app-1", "grant-1", "session-1", RuntimeRequestClass.READ))
-                    .thenReturn(new EmbedTrafficControlPort.RuntimeLease("lease-1"));
-            return port;
-        }
     }
 
     @RestController

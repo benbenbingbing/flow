@@ -2,15 +2,9 @@
 
 ## 契约边界
 
-当前对外只保留以下机器接入边界：
+开放集成的 Embed 机器入口为 `POST /api/open/v1/embed-account-launches`，使用应用凭据和加密的宿主用户身份。请求、响应、错误和安全要求以 [Embed OpenAPI](embed-v1.yaml) 为准。
 
-- OAuth 2.0 Client Credentials Token 端点 `/oauth2/token`；
-- Embed Launch 端点 `POST /api/open/v1/embed-launches`。
-
-请求、响应、错误和安全要求以
-[`embed-v1.yaml`](embed-v1.yaml) 为准。OAuth 不签发或校验业务 Scope；有效机器令牌只能
-访问上述 Embed Launch 路由。管理 API、管理页面、数据库结构、内部 Java 类型以及未写入
-该 OpenAPI 的端点不构成外部兼容承诺。
+V152 在首次开放前切换了试用契约。以下兼容要求从正式发布的外部契约起生效。管理页面、数据库结构和内部 Java 类型属于内部实现。
 
 同一主版本允许新增可选请求能力和可选响应字段，但不得删除字段、缩窄取值、改变字段
 语义、认证方式或既有错误码。客户端必须忽略未知响应字段，并对未知枚举值安全兜底。

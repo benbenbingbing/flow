@@ -78,7 +78,7 @@ class EmbedCanonicalRequestHasherTest {
             String bindingId,
             String sessionId) {
         return new AuthenticatedEmbedSession(
-                sessionId, "app-1", "grant-1", "provider-1", bindingId,
+                sessionId, "app-1", "grant-1", bindingId,
                 "view-1", "release-1", "user-1", "zhangsan",
                 "https://portal.example.com", "channel-1234567890", "CREATE",
                 null, Map.of("supplier", "S-1"), Set.of("RECORD_CREATE"),

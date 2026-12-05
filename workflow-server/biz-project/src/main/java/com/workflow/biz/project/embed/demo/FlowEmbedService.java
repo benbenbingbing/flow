@@ -4,6 +4,15 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.net.URI;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.SecureRandom;
+import java.util.Base64;
+import java.util.UUID;
+import javax.crypto.Cipher;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Set;
@@ -17,58 +26,62 @@ import org.springframework.stereotype.Service;
 class FlowEmbedService {
     private final EmbedDemoProperties properties;
     private final FlowHttpClient http;
-    private final FlowMachineTokenService tokens;
-    private final PartnerAssertionService assertions;
+    private final SecureRandom random = new SecureRandom();
     private final ObjectMapper mapper;
     private final Clock clock;
 
-    FlowEmbedService(EmbedDemoProperties properties, FlowHttpClient http, FlowMachineTokenService tokens,
-            PartnerAssertionService assertions, ObjectMapper mapper, @Qualifier("partnerEmbedDemoClock") Clock clock) {
+    FlowEmbedService(EmbedDemoProperties properties, FlowHttpClient http, ObjectMapper mapper, @Qualifier("partnerEmbedDemoClock") Clock clock) {
         this.properties = properties;
         this.http = http;
-        this.tokens = tokens;
-        this.assertions = assertions;
         this.mapper = mapper;
         this.clock = clock;
     }
 
     /**
      * 为当前登录用户创建 Launch。login 必须来自服务端认证上下文；参数/业务授权失败时不调用 Flow。
-     * 仅对明确的机器 401 刷新后重试一次；网络超时、429 等不会自动重复签发 Launch。
      */
     Launch createLaunch(String login, HostLaunchRequest request, String traceId) {
         var host = properties.host();
         if (!host.username().equals(login)) {
             throw new EmbedDemoException(403, "HOST_USER_NOT_ALLOWED", traceId, null);
         }
-        ObjectNode entry = authorizeEntry(request.entry(), traceId);
-        for (int attempt = 0; attempt < 2; attempt++) {
-            String token = tokens.getToken(traceId);
-            ObjectNode body = mapper.createObjectNode();
-            body.put("viewKey", properties.flow().viewKey());
-            body.put("parentOrigin", properties.flow().parentOrigin().toString());
-            body.put("channelId", request.channelId());
-            // 重试也重新签发断言，避免 Flow 的 jti 防重放规则拒绝第二次请求。
-            body.putObject("subject").put("type", "SIGNED_JWT")
-                    .put("assertion", assertions.sign(host.externalSubject()));
-            body.set("entry", entry);
-            body.set("context", mapper.valueToTree(host.context()));
-            body.putObject("ui").put("locale", "zh-CN").put("theme", "light")
-                    .put("formPresentation", request.formPresentation() == null ? "seamless" : request.formPresentation());
-            var reply = http.post("/api/open/v1/embed-launches", "Bearer " + token,
-                    "application/json", body.toString(), traceId);
-            if (reply.status() == 401) {
-                tokens.invalidate(token);
-                if (attempt == 0) {
-                    continue;
-                }
-            }
-            if (reply.status() != 201) {
-                throw reply.failure(traceId);
-            }
-            return validateLaunch(reply.body(), traceId);
+        ObjectNode body = authorizeEntry(request.entry(), traceId);
+        var flow = properties.flow();
+        body.put("target", flow.target());
+        body.put("parentOrigin", flow.parentOrigin().toString());
+        body.put("identityEnvelope", encryptIdentity(host.externalUserId(), traceId));
+        String credentials = flow.clientId() + ":" + flow.clientSecret();
+        String basic = Base64.getEncoder().encodeToString(credentials.getBytes(StandardCharsets.UTF_8));
+        var reply = http.post("/api/open/v1/embed-account-launches", "Basic " + basic,
+                "application/json", body.toString(), traceId);
+        if (reply.status() != 201) {
+            throw reply.failure(traceId);
         }
-        throw new EmbedDemoException(502, "FLOW_AUTHENTICATION_FAILED", traceId, null);
+        return validateLaunch(reply.body(), traceId);
+    }
+
+    /** 将宿主认证用户的稳定 ID 加密，密文同时绑定目标、父 Origin 和接入系统。 */
+    private String encryptIdentity(String externalUserId, String traceId) {
+        var flow = properties.flow();
+        ObjectNode identity = mapper.createObjectNode()
+                .put("externalUserId", externalUserId)
+                .put("target", flow.target())
+                .put("parentOrigin", flow.parentOrigin().toString())
+                .put("jti", UUID.randomUUID().toString())
+                .put("expiresAt", clock.instant().getEpochSecond() + 45);
+        try {
+            byte[] iv = new byte[12];
+            random.nextBytes(iv);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(Base64.getDecoder().decode(flow.identityKey()), "AES"),
+                    new GCMParameterSpec(128, iv));
+            cipher.updateAAD(("flow-embed-identity/1\n" + flow.applicationId()).getBytes(StandardCharsets.UTF_8));
+            byte[] ciphertext = cipher.doFinal(identity.toString().getBytes(StandardCharsets.UTF_8));
+            return Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(ByteBuffer.allocate(iv.length + ciphertext.length).put(iv).put(ciphertext).array());
+        } catch (GeneralSecurityException exception) {
+            throw new EmbedDemoException(500, "HOST_IDENTITY_ENCRYPTION_FAILED", traceId, null);
+        }
     }
 
     /** LIST/CREATE 不接受 recordId（含显式 null）；VIEW 同时要求宿主业务授权和 Flow 后续权限校验。 */
@@ -108,8 +121,7 @@ class FlowEmbedService {
             if (envelope.path("code").asInt() != 201 || launch.launchId() == null
                     || !launch.launchId().matches("lch_[A-Za-z0-9_-]{16,60}")
                     || launch.launchCode() == null || !launch.launchCode().matches("[A-Za-z0-9_-]{43,128}")
-                    || launch.view() == null || !properties.flow().viewKey().equals(launch.view().key())
-                    || !properties.flow().surfaceType().equals(launch.view().surfaceType())
+                    || launch.channelId() == null || launch.channelId().isBlank()
                     || !expectedUrl.equals(launch.embedUrl())
                     || !"https".equals(URI.create(launch.embedUrl()).getScheme())
                     || !"flow-embed/1".equals(launch.protocolVersion())
@@ -124,12 +136,10 @@ class FlowEmbedService {
 
     /** 一次性 Launch 只返回当前浏览器，不持久化；toString 脱敏防止意外日志泄露。 */
     public record Launch(String launchId, String embedUrl, String launchCode, Instant expiresAt,
-            View view, String protocolVersion) {
+            String channelId, String protocolVersion) {
         @Override
         public String toString() {
             return "Launch[launchId=" + launchId + ", launchCode=<redacted>]";
         }
     }
-
-    public record View(String key, String surfaceType) { }
 }

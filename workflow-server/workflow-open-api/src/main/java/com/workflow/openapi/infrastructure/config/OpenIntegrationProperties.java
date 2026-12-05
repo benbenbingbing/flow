@@ -18,8 +18,6 @@ public class OpenIntegrationProperties {
     private String privateKeyLocation;
     private String publicKeyLocation;
     private String previousPublicKeys = "";
-    private int tokenClientLimitPerMinute = 30;
-    private int tokenAddressLimitPerMinute = 300;
     private boolean trustForwardedHeaders;
     private List<String> trustedProxyCidrs = List.of();
 
@@ -165,42 +163,6 @@ public class OpenIntegrationProperties {
      */
     public void setPreviousPublicKeys(String value) {
         this.previousPublicKeys = value;
-    }
-
-    /**
-     * 读取令牌客户端上限每分钟；查询结果供调用方展示或继续处理。
-     *
-     * @return 符合条件的打开集成属性集合结果，供调用方继续处理
-     */
-    public int getTokenClientLimitPerMinute() {
-        return tokenClientLimitPerMinute;
-    }
-
-    /**
-     * 设置令牌客户端上限每分钟；后续读取或执行将使用更新后的状态。
-     *
-     * @param value 待设置令牌客户端上限每分钟的原始输入，结果供调用方继续使用
-     */
-    public void setTokenClientLimitPerMinute(int value) {
-        this.tokenClientLimitPerMinute = value;
-    }
-
-    /**
-     * 读取令牌地址上限每分钟；查询结果供调用方展示或继续处理。
-     *
-     * @return 符合条件的打开集成属性集合结果，供调用方继续处理
-     */
-    public int getTokenAddressLimitPerMinute() {
-        return tokenAddressLimitPerMinute;
-    }
-
-    /**
-     * 设置令牌地址上限每分钟；后续读取或执行将使用更新后的状态。
-     *
-     * @param value 待设置令牌地址上限每分钟的原始输入，结果供调用方继续使用
-     */
-    public void setTokenAddressLimitPerMinute(int value) {
-        this.tokenAddressLimitPerMinute = value;
     }
 
     /**

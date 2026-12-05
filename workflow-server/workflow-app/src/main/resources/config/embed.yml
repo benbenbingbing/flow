@@ -1,8 +1,8 @@
-# 第三方嵌入配置：入口、会话、请求限流、维护与版本化密钥；所有时间和容量上限由服务端控制。
+# 第三方嵌入配置：入口、会话、维护与版本化密钥；所有时间和容量上限由服务端控制。
 
 # 应用自定义配置，保持此前缀以兼容现有属性绑定和部署变量。
 workflow:
-  # 第三方嵌入页面的入口、会话、限流、清理及密钥配置。
+  # 第三方嵌入页面的入口、会话、清理及密钥配置。
   embed:
     # 是否启用嵌入能力，默认关闭，启用前需完成接入与密钥配置。
     enabled: ${WORKFLOW_EMBED_ENABLED:false}
@@ -26,18 +26,6 @@ workflow:
     max-payload-bytes: ${WORKFLOW_EMBED_MAX_PAYLOAD_BYTES:1048576}
     # 嵌入操作可同时选择的记录数量上限，约束批量操作范围。
     max-selection-size: ${WORKFLOW_EMBED_MAX_SELECTION_SIZE:100}
-    # 单个 Launch 每分钟允许的 code 兑换尝试次数。
-    exchange-launch-limit-per-minute: ${WORKFLOW_EMBED_EXCHANGE_LAUNCH_LIMIT_PER_MINUTE:10}
-    # 同一直连对端地址每分钟允许的 code 兑换尝试次数。
-    exchange-address-limit-per-minute: ${WORKFLOW_EMBED_EXCHANGE_ADDRESS_LIMIT_PER_MINUTE:120}
-    # 单个嵌入会话每分钟所有已认证请求的总次数上限。
-    runtime-session-limit-per-minute: ${WORKFLOW_EMBED_RUNTIME_SESSION_LIMIT_PER_MINUTE:120}
-    # 单个嵌入会话每分钟写请求次数上限。
-    write-session-limit-per-minute: ${WORKFLOW_EMBED_WRITE_SESSION_LIMIT_PER_MINUTE:30}
-    # 单个嵌入会话每分钟心跳请求次数上限。
-    heartbeat-session-limit-per-minute: ${WORKFLOW_EMBED_HEARTBEAT_SESSION_LIMIT_PER_MINUTE:12}
-    # 并发请求租约的故障回收时长，单位秒；正常响应后立即释放，请求超时应小于此值。
-    runtime-request-lease-seconds: ${WORKFLOW_EMBED_RUNTIME_REQUEST_LEASE_SECONDS:300}
     # 扫描并终结过期嵌入会话的固定延迟，单位毫秒。
     session-expiry-scan-ms: ${WORKFLOW_EMBED_SESSION_EXPIRY_SCAN_MS:60000}
     # 清理维护批次之间的固定延迟，单位毫秒，避免高频维护形成数据库压力。

@@ -9,17 +9,10 @@ import com.workflow.port.embed.EmbedRequestUserScopePort;
 import com.workflow.port.embed.context.runtime.EmbedDelegatedRequestContext;
 import com.workflow.core.web.CorrelationContext;
 import com.workflow.embed.application.audit.EmbedAuditCorrelation;
-import com.workflow.embed.application.audit.EmbedLifecycleMetrics;
-import com.workflow.embed.application.audit.EmbedLifecycleMetrics.Outcome;
-import com.workflow.embed.application.audit.EmbedLifecycleMetrics.Reason;
-import com.workflow.embed.application.audit.EmbedLifecycleMetrics.Surface;
 import com.workflow.embed.application.audit.EmbedRuntimeAudit;
 import com.workflow.embed.application.audit.EmbedRuntimeAudit.RequestOperation;
 import com.workflow.embed.application.session.EmbedSessionAuthenticationService;
 import com.workflow.embed.application.validation.EmbedOriginNormalizer;
-import com.workflow.embed.application.port.EmbedTrafficControlPort;
-import com.workflow.embed.application.port.EmbedTrafficControlPort.RuntimeLease;
-import com.workflow.embed.application.port.EmbedTrafficControlPort.RuntimeRequestClass;
 import com.workflow.embed.infrastructure.config.EmbedProperties;
 import com.workflow.embed.domain.AuthenticatedEmbedSession;
 import com.workflow.embed.domain.EmbedException;
@@ -37,8 +30,6 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -55,8 +46,6 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @ConditionalOnProperty(prefix = "workflow.embed", name = "enabled", havingValue = "true")
 public class EmbedSessionAuthenticationFilter extends OncePerRequestFilter {
 
-    private static final Logger LOGGER = LoggerFactory.getLogger(
-            EmbedSessionAuthenticationFilter.class);
 
     public static final String AUTHENTICATED_SESSION_ATTRIBUTE =
             EmbedSessionAuthenticationFilter.class.getName() + ".session";
@@ -64,9 +53,7 @@ public class EmbedSessionAuthenticationFilter extends OncePerRequestFilter {
 
     private final EmbedSessionAuthenticationService authenticationService;
     private final EmbedRequestUserScopePort userContextPort;
-    private final EmbedTrafficControlPort trafficControlPort;
     private final ObjectMapper objectMapper;
-    private final EmbedLifecycleMetrics metrics;
     private final EmbedRuntimeAudit runtimeAudit;
     private final String delegatedClientOrigin;
 
@@ -75,9 +62,7 @@ public class EmbedSessionAuthenticationFilter extends OncePerRequestFilter {
      *
      * @param authenticationService 认证服务，保存在对象中供后续校验、查询或展示
      * @param userContextPort 用户上下文端口，保存在对象中供后续校验、查询或展示
-     * @param trafficControlPort {@code traffic}{@code control}端口，保存在对象中供后续校验、查询或展示
      * @param objectMapper 对象映射器，保存在对象中供后续校验、查询或展示
-     * @param metrics 指标集合，保存在对象中供后续校验、查询或展示
      * @param runtimeAudit 运行时审计，保存在对象中供后续校验、查询或展示
      * @param properties 属性集合，保存在对象中供后续校验、查询或展示
      */
@@ -85,17 +70,13 @@ public class EmbedSessionAuthenticationFilter extends OncePerRequestFilter {
     public EmbedSessionAuthenticationFilter(
             EmbedSessionAuthenticationService authenticationService,
             EmbedRequestUserScopePort userContextPort,
-            EmbedTrafficControlPort trafficControlPort,
             ObjectMapper objectMapper,
-            EmbedLifecycleMetrics metrics,
             EmbedRuntimeAudit runtimeAudit,
             EmbedProperties properties) {
         this(
                 authenticationService,
                 userContextPort,
-                trafficControlPort,
                 objectMapper,
-                metrics,
                 runtimeAudit,
                 properties == null
                         ? null
@@ -109,24 +90,18 @@ public class EmbedSessionAuthenticationFilter extends OncePerRequestFilter {
      *
      * @param authenticationService 认证服务，保存在对象中供后续校验、查询或展示
      * @param userContextPort 用户上下文端口，保存在对象中供后续校验、查询或展示
-     * @param trafficControlPort {@code traffic}{@code control}端口，保存在对象中供后续校验、查询或展示
      * @param objectMapper 对象映射器，保存在对象中供后续校验、查询或展示
-     * @param metrics 指标集合，保存在对象中供后续校验、查询或展示
      * @param runtimeAudit 运行时审计，保存在对象中供后续校验、查询或展示
      */
     public EmbedSessionAuthenticationFilter(
             EmbedSessionAuthenticationService authenticationService,
             EmbedRequestUserScopePort userContextPort,
-            EmbedTrafficControlPort trafficControlPort,
             ObjectMapper objectMapper,
-            EmbedLifecycleMetrics metrics,
             EmbedRuntimeAudit runtimeAudit) {
         this(
                 authenticationService,
                 userContextPort,
-                trafficControlPort,
                 objectMapper,
-                metrics,
                 runtimeAudit,
                 "http://localhost:8080");
     }
@@ -136,9 +111,7 @@ public class EmbedSessionAuthenticationFilter extends OncePerRequestFilter {
      *
      * @param authenticationService 认证服务依赖，保存到当前对象供后续业务方法调用
      * @param userContextPort 用户上下文端口依赖，保存到当前对象供后续业务方法调用
-     * @param trafficControlPort {@code traffic}{@code control}端口依赖，保存到当前对象供后续业务方法调用
      * @param objectMapper 对象映射器依赖，保存到当前对象供后续业务方法调用
-     * @param metrics 指标集合依赖，保存到当前对象供后续业务方法调用
      * @param runtimeAudit 运行时审计依赖，保存到当前对象供后续业务方法调用
      * @param delegatedClientOrigin 委托客户端来源依赖，保存到当前对象供后续业务方法调用
      * @throws IllegalArgumentException 输入参数或目标数据不满足方法前置条件时抛出
@@ -146,16 +119,12 @@ public class EmbedSessionAuthenticationFilter extends OncePerRequestFilter {
     private EmbedSessionAuthenticationFilter(
             EmbedSessionAuthenticationService authenticationService,
             EmbedRequestUserScopePort userContextPort,
-            EmbedTrafficControlPort trafficControlPort,
             ObjectMapper objectMapper,
-            EmbedLifecycleMetrics metrics,
             EmbedRuntimeAudit runtimeAudit,
             String delegatedClientOrigin) {
         this.authenticationService = authenticationService;
         this.userContextPort = userContextPort;
-        this.trafficControlPort = trafficControlPort;
         this.objectMapper = objectMapper;
-        this.metrics = metrics;
         this.runtimeAudit = runtimeAudit;
         if (delegatedClientOrigin == null
                 || delegatedClientOrigin.isBlank()) {
@@ -207,7 +176,6 @@ public class EmbedSessionAuthenticationFilter extends OncePerRequestFilter {
                 request.getMethod(), request.getRequestURI()).orElse(null);
         String traceId = CorrelationContext.businessTraceId(request);
         String requestId = CorrelationContext.requestId(request);
-        RuntimeLease lease = null;
         AuthenticatedEmbedSession session = null;
         boolean completionObserved = false;
         boolean delegated = isDelegatedRequest(request);
@@ -239,12 +207,6 @@ public class EmbedSessionAuthenticationFilter extends OncePerRequestFilter {
             session = authenticationService.authenticateAuthorization(
                     request.getHeader(HttpHeaders.AUTHORIZATION),
                     EmbedAuditCorrelation.of(traceId, requestId));
-            // Runtime 业务路由、Session 状态查询和 Heartbeat 都在认证后计入
-            // Grant runtime quota，防止辅助端点成为绕过通道。Logout 由幂等专用
-            // guard 处理且故意不计费，保证超限时用户仍能释放会话。
-            lease = trafficControlPort.acquireRuntime(
-                    session.applicationId(), session.grantId(), session.sessionId(),
-                    trafficClass(request));
             request.setAttribute(AUTHENTICATED_SESSION_ATTRIBUTE, session);
             EmbedContextHolder.set(session);
             MDC.put("embedSessionId", session.sessionId());
@@ -306,10 +268,6 @@ public class EmbedSessionAuthenticationFilter extends OncePerRequestFilter {
                         null,
                         elapsedMillis(startedNanos));
             }
-            if (error.getErrorCode()
-                    == com.workflow.embed.domain.EmbedErrorCode.RATE_LIMIT_EXCEEDED) {
-                metrics.record(Surface.RUNTIME, Outcome.REJECTED, Reason.RATE_LIMIT);
-            }
             writeError(request, response, error);
         } catch (ServletException | IOException | RuntimeException | Error error) {
             if (session != null && !completionObserved) {
@@ -320,19 +278,6 @@ public class EmbedSessionAuthenticationFilter extends OncePerRequestFilter {
                         elapsedMillis(startedNanos));
             }
             throw error;
-        } finally {
-            if (lease != null) {
-                try {
-                    // 当前 Runtime Controller 均为同步 Servlet 响应；filter chain 返回即代表
-                    // 业务响应已完成。租约释放失败时由数据库 TTL 回收，不覆盖已完成响应。
-                    trafficControlPort.releaseRuntime(lease);
-                } catch (RuntimeException releaseFailure) {
-                    LOGGER.warn(
-                            "Embed runtime concurrency lease release failed; "
-                                    + "TTL cleanup will recover it",
-                            releaseFailure);
-                }
-            }
         }
     }
 
@@ -464,32 +409,6 @@ public class EmbedSessionAuthenticationFilter extends OncePerRequestFilter {
         body.put("data", null);
         body.put("traceId", CorrelationContext.businessTraceId(request));
         objectMapper.writeValue(response.getOutputStream(), body);
-    }
-
-    /**
-     * 仅精确列出 V1 的读取型 POST；未来新增的其他非 GET 路由默认归入
-     * WRITE，避免新写接口因忘记更新分类而绕过更低的写配额。
-     *
-     * @param request 本次请求，后续经校验后用于处理{@code traffic}{@code class}
-     * @return 处理后的{@code traffic}{@code class}结果，供调用方继续处理
-     */
-    private static RuntimeRequestClass trafficClass(HttpServletRequest request) {
-        String method = request.getMethod();
-        String path = request.getRequestURI();
-        if ("/api/embed/v1/session/heartbeat".equals(path)) {
-            return RuntimeRequestClass.HEARTBEAT;
-        }
-        if ("GET".equalsIgnoreCase(method)) {
-            return RuntimeRequestClass.READ;
-        }
-        boolean readPost = "POST".equalsIgnoreCase(method)
-                && ("/api/embed/v1/runtime/list/query".equals(path)
-                || "/api/ui-runtime/form-actions/resolve".equals(path)
-                || path != null && path.matches(
-                        "^/api/entity-form/[^/]+/unique-precheck$")
-                || path != null && path.matches(
-                        "^/api/entity-data/entity/[^/]+/detail/[^/]+/load$"));
-        return readPost ? RuntimeRequestClass.READ : RuntimeRequestClass.WRITE;
     }
 
     /** 已读取 body 的可重放请求，保证中央策略校验后 MVC 仍能正常反序列化。 */

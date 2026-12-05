@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.workflow.dbmigrator.runner.MySqlV062CompatibilityCallback;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -23,6 +24,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -32,6 +34,7 @@ import org.junit.jupiter.api.Test;
  */
 abstract class AbstractEmbedRuntimeMigrationTest {
 
+    private static final MigrationVersion HISTORICAL_SCHEMA_VERSION = MigrationVersion.fromVersion("79");
     private static final int MYSQL_LOCK_WAIT_TIMEOUT = 1205;
     private static final int STATEMENT_TIMEOUT_SECONDS = 3;
     private static final int CONCURRENCY_TIMEOUT_SECONDS = 8;
@@ -47,13 +50,13 @@ abstract class AbstractEmbedRuntimeMigrationTest {
     void freshDatabaseCreatesTheEmbedRuntimeSchema() throws Exception {
         Flyway flyway = migrateEmbedSchema();
 
-        assertSchemaIsCurrent(flyway);
+        assertHistoricalSchemaVersion(flyway);
         assertEquals(10, countRows("""
                 SELECT COUNT(*)
                   FROM flyway_schema_history
                  WHERE success = 1
                    AND version IN (
-                       '62', '63', '64', '65', '66', '67', '68', '69', '70', '71')
+                       '062', '063', '064', '065', '066', '067', '068', '069', '070', '071')
                 """));
         assertEquals(1, countRows("""
                 SELECT COUNT(*)
@@ -1455,41 +1458,9 @@ abstract class AbstractEmbedRuntimeMigrationTest {
             String status,
             int slotReleased,
             String slotReleasedAt) throws Exception {
-        String releasedAt = slotReleasedAt == null ? "NULL" : slotReleasedAt;
-        execute("""
-                INSERT INTO embed_session (
-                  id, session_token_digest, launch_id, application_id, grant_id,
-                  view_id, view_release_id, identity_provider_id, provider_security_version,
-                  flow_user_id, identity_binding_id, binding_version, parent_origin,
-                  channel_id, entry_mode, parent_nonce_digest, child_nonce_digest,
-                  context_ciphertext, context_cipher_key_version, context_digest,
-                  context_digest_key_version, ui_locale, ui_theme, capability_snapshot_json,
-                  application_version, grant_security_version, view_security_version,
-                  status, slot_released, slot_released_at, issued_at, last_seen_at,
-                  idle_expires_at, absolute_expires_at
-                ) VALUES (
-                  '%s', '%s', '%s', 'embed-application', 'embed-grant',
-                  'embed-view', 'embed-release', 'embed-provider', 1,
-                  'embed-flow-user', 'embed-binding', 1, 'https://portal.example.test',
-                  'channel-1', 'LIST', '%s', '%s',
-                  JSON_OBJECT('alg', 'A256GCM', 'kid', 'context-v1',
-                    'nonce', 'nonce', 'ciphertext', 'ciphertext', 'tag', 'tag'),
-                  'context-v1', '%s', 'context-hmac-v1', 'zh-CN', 'light', JSON_ARRAY(),
-                  0, 1, 1, '%s', %d, %s, CURRENT_TIMESTAMP(6), CURRENT_TIMESTAMP(6),
-                  TIMESTAMPADD(MINUTE, 1, CURRENT_TIMESTAMP(6)),
-                  TIMESTAMPADD(MINUTE, 5, CURRENT_TIMESTAMP(6))
-                )
-                """.formatted(
-                sessionId,
-                hex('e'),
-                launchId,
-                hex('f'),
-                hex('0'),
-                hex('1'),
-                hex('c'),
-                status,
-                slotReleased,
-                releasedAt));
+        try (Connection connection = connection()) {
+            insertRuntimeSession(connection, sessionId, launchId, status, slotReleased, slotReleasedAt);
+        }
     }
 
     private void insertReceipt(String receiptId, String idempotencyRecordId)
@@ -1508,9 +1479,8 @@ abstract class AbstractEmbedRuntimeMigrationTest {
     }
 
     /**
-     * Builds the exact Flyway configuration used by both cleanup and migration. The
-     * Embed contract deliberately executes every immutable migration from V001 through
-     * the current version so an isolated higher-version test cannot hide history gaps.
+     * 这些用例断言 V079 时的历史结构和并发语义。固定目标版本，避免 V152 起的结构退役改变测试基线。
+     * 全量升级到当前结构由空库和当前版本迁移测试覆盖。
      */
     private Flyway flyway() {
         return Flyway.configure()
@@ -1519,12 +1489,15 @@ abstract class AbstractEmbedRuntimeMigrationTest {
                         databaseUsername(),
                         databasePassword())
                 .locations("classpath:db/migration")
+                .target(HISTORICAL_SCHEMA_VERSION)
+                .placeholderReplacement(false)
+                .callbacks(new MySqlV062CompatibilityCallback())
                 .cleanDisabled(false)
                 .load();
     }
 
     /**
-     * Executes the production classpath migration chain without ignore or repair rules.
+     * 使用生产迁移和 V062 的兼容回调建立历史测试结构。
      */
     private Flyway migrateEmbedSchema() {
         Flyway flyway = flyway();
@@ -1532,11 +1505,9 @@ abstract class AbstractEmbedRuntimeMigrationTest {
         return flyway;
     }
 
-    private void assertSchemaIsCurrent(Flyway flyway) throws Exception {
+    private void assertHistoricalSchemaVersion(Flyway flyway) throws Exception {
         assertEquals(0, flyway.info().pending().length);
-        // 该契约执行完整生产迁移链；并行功能占用的新版本也必须进入历史，
-        // 否则把最高版本固定在 Embed 自身的 V068 会掩盖真实 classpath 漂移。
-        assertEquals("79", flyway.info().current().getVersion().getVersion());
+        assertEquals(HISTORICAL_SCHEMA_VERSION, flyway.info().current().getVersion());
         try (Connection connection = connection();
              Statement statement = connection.createStatement();
              ResultSet result = statement.executeQuery("""
@@ -1547,7 +1518,7 @@ abstract class AbstractEmbedRuntimeMigrationTest {
                       LIMIT 1
                      """)) {
             assertTrue(result.next());
-            assertEquals(flyway.info().current().getVersion().getVersion(), result.getString(1));
+            assertEquals(HISTORICAL_SCHEMA_VERSION, MigrationVersion.fromVersion(result.getString(1)));
         }
     }
 

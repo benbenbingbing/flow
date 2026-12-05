@@ -298,8 +298,6 @@ class SchemaRequiredTablesTest {
         for (String retainedTable : List.of(
                 "integration_application",
                 "integration_application_credential",
-                "integration_rate_limit_bucket",
-                "integration_api_request_lease",
                 "integration_idempotency_record")) {
             assertFalse(removal.contains(
                             "DROP TABLE `" + retainedTable + "`"),

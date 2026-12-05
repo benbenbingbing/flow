@@ -73,7 +73,7 @@ class EntityEmbedRecordCreateAdapterTest {
                 "form-1", "form-release-4", 4,
                 UiRuntimeResolutionContext.historical(null, null)))
                 .thenReturn(new ResolvedEntityFormRelease(
-                        form, "form-release-4", 4, true));
+                        form, "form-release-4", 4));
         EntityDefinition definition = new EntityDefinition();
         definition.setId("entity-1");
         definition.setEntityCode("work_order");
@@ -104,7 +104,7 @@ class EntityEmbedRecordCreateAdapterTest {
     }
 
     @Test
-    void rechecksPermissionAndPinnedReleaseThenUsesUnifiedMutationPort() {
+    void rechecksPermissionAndCurrentReleaseThenUsesUnifiedMutationPort() {
         com.workflow.port.embed.EmbedRecordCreatePort.CreatedRecord result = adapter.create(command());
 
         assertEquals("record-1", result.recordId());
@@ -224,12 +224,12 @@ class EntityEmbedRecordCreateAdapterTest {
     }
 
     @Test
-    void nonPinnedOrMismatchedReleaseStopsBeforeSubmission() {
+    void mismatchedCurrentReleaseStopsBeforeSubmission() {
         when(releaseService.resolveRuntimeFormRelease(
                 "form-1", "form-release-4", 4,
                 UiRuntimeResolutionContext.historical(null, null)))
                 .thenReturn(new ResolvedEntityFormRelease(
-                        form, "form-release-4", 4, false));
+                        form, "form-release-5", 4));
 
         assertThrows(IllegalStateException.class, () -> adapter.create(command()));
 

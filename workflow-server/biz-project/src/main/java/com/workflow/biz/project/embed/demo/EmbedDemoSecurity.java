@@ -27,11 +27,11 @@ class EmbedDemoSecurity {
                 .roles("EMBED_USER").build());
     }
 
-    /** JWKS 公开，Launch 和 CSRF 接口必须登录；保留 CSRF，支持浏览器登录与命令行 Basic 联调。 */
+    /** Launch 和 CSRF 接口必须登录，保留 CSRF，支持浏览器登录与命令行 Basic 联调。 */
     @Bean
     SecurityFilterChain security(HttpSecurity http, ObjectMapper mapper) throws Exception {
         return http.authorizeHttpRequests(authorize -> authorize
-                        .requestMatchers("/.well-known/jwks.json", "/error").permitAll()
+                        .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated())
                 .formLogin(Customizer.withDefaults())
                 .httpBasic(basic -> basic.authenticationEntryPoint((request, response, exception) ->

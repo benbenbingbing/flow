@@ -18,6 +18,7 @@ import com.workflow.entity.list.application.EntityListRuntimeContext;
 import com.workflow.entity.list.application.EntityListRuntimeService;
 import com.workflow.entity.permission.api.response.EntityActionCapabilityDTO;
 import com.workflow.entity.ui.application.UiConfigReleaseService;
+import com.workflow.entity.ui.application.PageParameterPolicy;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -99,6 +100,36 @@ public class EntityEmbedNativeFormAccessAdapter
         }
     }
 
+    /** 先读取有权访问的记录，再复用原生编辑按钮的更新权限与业务状态规则。 */
+    @Override
+    public void requireEditAction(Target target, String recordId) {
+        RuntimeForm runtime = resolve(target);
+        EntityDataDTO row = dataActionService.getDetailReadOnly(
+                target.entityCode(), recordId, target.listKey(), pinnedListReleaseContext(target));
+        if (row == null || !Objects.equals(row.getId(), recordId)) {
+            throw denied("当前记录不可编辑");
+        }
+        var actions = formActionService.resolveTrustedPublishedSnapshot(runtime.form(), runtime.definition(), "edit", row);
+        if (actions.stream().noneMatch(action -> "built-in".equals(action.getType())
+                && Set.of("save", "saveAndStart", "restartProcess").contains(action.getKey())
+                && action.isVisible() && action.isEnabled())) {
+            throw denied("当前用户无权执行原生编辑操作");
+        }
+    }
+
+    /** 业务值只按已发布的表单参数声明进入页面，旧表单未声明参数时只接受空输入。 */
+    @Override
+    public Map<String, Object> resolvePageParameters(Target target, Map<String, Object> parameters) {
+        Map<String, Object> config = PageParameterPolicy.map(resolve(target).form().getViewConfig());
+        Map<String, Object> schema = PageParameterPolicy.map(config.get("inputParameterSchema"));
+        Map<String, Object> properties = PageParameterPolicy.map(schema.get("properties"));
+        Map<String, Object> supplied = parameters == null ? Map.of() : parameters;
+        if (supplied.size() > 32 || !properties.keySet().containsAll(supplied.keySet())) {
+            throw new IllegalArgumentException("表单输入包含未声明的参数");
+        }
+        return PageParameterPolicy.resolve(config, supplied);
+    }
+
     /**
      * 先校验固定 List Release 的成员关系，再走普通详情读取和固定过滤条件；任何
      * 一层拒绝都折叠为空，避免记录枚举。
@@ -117,16 +148,17 @@ public class EntityEmbedNativeFormAccessAdapter
         if (!StringUtils.hasText(recordId)) {
             throw new IllegalArgumentException("Embed VIEW 记录坐标不完整");
         }
-        // 精确解析固定 Form Release 只校验归属，不读取字段/组件。
+        // 先校验表单归属和已发布摘要，再读取实际记录。
         resolve(target);
         try {
             if (!matchesPinnedList(target, recordId, trustedContextFilters)) {
                 return Optional.empty();
             }
-            EntityDataDTO row = dataActionService.getDetailReadOnly(
+            var detail = dataActionService.getDetailReadOnlyWithList(
                     target.entityCode(), recordId,
                     emptyToNull(target.listKey()),
                     pinnedListReleaseContext(target));
+            EntityDataDTO row = detail.record();
             if (row == null || !Objects.equals(recordId, row.getId())) {
                 throw new IllegalStateException("实体详情读取返回了越界记录");
             }
@@ -134,14 +166,14 @@ public class EntityEmbedNativeFormAccessAdapter
                 return Optional.empty();
             }
             return Optional.of(new ViewAccess(
-                    emptyToNull(row.getProcessInstanceId())));
+                    emptyToNull(row.getProcessInstanceId()), detail.listKey()));
         } catch (ForbiddenException denied) {
             return Optional.empty();
         }
     }
 
     /**
-     * 解析实体嵌入式原生表单访问；输出作为后续校验或处理的输入。
+     * 校验 Embed 本次解析的发布摘要与 Flow 当前发布表单一致。
      *
      * @param target 目标，作为 {@code requireTarget} 的输入影响后续处理
      * @return 解析后的实体嵌入式原生表单访问结果，供调用方继续处理
@@ -155,12 +187,13 @@ public class EntityEmbedNativeFormAccessAdapter
                         target.formReleaseVersion(),
                         UiRuntimeResolutionContext.historical(null, null));
         EntityForm form = resolved == null ? null : resolved.form();
-        if (form == null || !resolved.pinned()
+        // Flow 表单发布模型用内容摘要标识当前配置，pinned 是旧协议字段。
+        if (form == null
                 || !Objects.equals(target.formId(), form.getId())
                 || !Objects.equals(target.formReleaseId(), resolved.releaseId())
                 || !Objects.equals(
                         target.formReleaseVersion(), resolved.releaseVersion())) {
-            throw new IllegalStateException("固定表单发布版本解析结果不一致");
+            throw new IllegalStateException("Embed 表单发布坐标与当前配置不一致");
         }
         EntityDefinition definition = definitionMapper
                 .findByEntityCode(target.entityCode())

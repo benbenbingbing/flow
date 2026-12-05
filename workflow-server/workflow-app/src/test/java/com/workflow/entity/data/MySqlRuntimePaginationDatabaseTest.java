@@ -7,7 +7,6 @@ import com.workflow.integration.database.api.DatabaseVendor;
 import com.workflow.entity.definition.infrastructure.persistence.mapper.EntityPublishHistoryMapper;
 import com.workflow.entity.version.infrastructure.persistence.mapper.EntityRecordVersionMapper;
 import com.workflow.entity.version.infrastructure.persistence.mapper.EntityRecordVersionDatasetRowMapper;
-import com.workflow.embed.management.infrastructure.persistence.EmbedOperationsMapper;
 import com.workflow.integration.database.schema.dialect.MySqlSchemaDdlDialect;
 import com.workflow.outbox.infrastructure.persistence.mapper.OutboxRecordMapper;
 import com.workflow.process.cc.infrastructure.persistence.mapper.ProcessCcRecordMapper;
@@ -131,21 +130,7 @@ class MySqlRuntimePaginationDatabaseTest {
         }
     }
 
-    @Test
-    void embedSessionCursorPreservesActiveSlotFilterAndHardLimit() {
-        try (var f = new Fixture()) {
-            String table = f.table("embed_session", "id VARCHAR(64) PRIMARY KEY, view_id VARCHAR(64), application_id VARCHAR(64), status VARCHAR(32), slot_released INT");
-            for (int i = 1; i <= 6; i++) f.jdbc.update("INSERT INTO " + table + " VALUES (?,'view',?,?,?)", "s" + i,
-                    i == 6 ? "another" : "app", i == 5 ? "REVOKED" : "ACTIVE", i == 3 ? 1 : 0);
-            try (var session = f.session(EmbedOperationsMapper.class)) {
-                var mapper = session.getMapper(EmbedOperationsMapper.class);
-                assertEquals(List.of("s1", "s2"), mapper.findActiveSessionIdsByView("view", null, 2));
-                assertEquals(List.of("s2", "s4"), mapper.findActiveSessionIdsByView("view", "s1", 2));
-                assertEquals(List.of("s4"), mapper.findActiveSessionIdsByApplication("app", "s2", 2));
-                assertTrue(mapper.findActiveSessionIdsByApplication("app", "s4", 2).isEmpty());
-            }
-        }
-    }
+
 
     @Test
     void outboxDiscoveryKeepsTheHundredRowLimitAndDoesNotClaimJobs() {

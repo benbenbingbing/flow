@@ -36,6 +36,8 @@ import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.ObjectProvider;
 
 class EmbedRuntimeReadFacadeTest {
@@ -213,17 +215,25 @@ class EmbedRuntimeReadFacadeTest {
         assertEquals("seamless", facade.bootstrap().ui().formPresentation());
     }
 
-    @Test
-    void nativeListBootstrapWithoutDefaultFormReturnsNullFormCoordinates()
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void nativeListBootstrapKeepsDefaultFormSeparateFromNavigationContext(boolean hasDefaultForm)
             throws Exception {
         ObjectMapper objectMapper = new ObjectMapper();
+        String formId = hasDefaultForm ? "default-create-form" : null;
+        String formReleaseId = hasDefaultForm ? "form-release-2" : null;
+        Integer formReleaseVersion = hasDefaultForm ? 2 : null;
+        var defaultForm = hasDefaultForm
+                ? new com.workflow.port.embed.model.runtime.EmbedNativeListDependencyClosure.FormCoordinate(
+                        formId, formReleaseId, formReleaseVersion)
+                : null;
         var closure = new com.workflow.port.embed.model.runtime.EmbedNativeListDependencyClosure(
                 1,
                 List.of(new com.workflow.port.embed.model.runtime.EmbedNativeListDependencyClosure.ListNode(
                         new com.workflow.port.embed.model.runtime.EmbedNativeListDependencyClosure.ListCoordinate(
                                 "work_order", "supplier_open", "list-1",
                                 "list-release-7", 7),
-                        true, null, List.of())));
+                        true, defaultForm, List.of())));
         var configNode = objectMapper.createObjectNode();
         configNode.putArray("entryModes").add("LIST");
         configNode.putObject("resolved");
@@ -238,7 +248,7 @@ class EmbedRuntimeReadFacadeTest {
         EmbedRuntimeReleaseSnapshot release = new EmbedRuntimeReleaseSnapshot(
                 "release_1", "view_1", "supplier-work-orders", "供应商工单", 7,
                 "LIST", "work_order", "supplier_open", "list-release-7", 7,
-                null, null,
+                formReleaseId, formReleaseVersion,
                 "[\"LIST_QUERY\"]",
                 "{\"mode\":\"FLOW_PUBLISHED\",\"returnable\":[]}",
                 "{\"allowed\":[]}", "[]",
@@ -251,33 +261,36 @@ class EmbedRuntimeReadFacadeTest {
                 EmbedNativeFormTargetResolver.class);
         when(resolver.resolveRoot(any())).thenReturn(
                 new EmbedNativeFormTarget(
-                        "work_order", null, null, null,
+                        "work_order", formId, formReleaseId, formReleaseVersion,
                         "supplier_open", "list-release-7", 7,
                         "LIST", null, null, Map.of(), Map.of(), Map.of()));
         EmbedPublishedListPort listRuntime = mock(
                 EmbedPublishedListPort.class);
         when(listRuntime.configHash(any()))
                 .thenReturn("list-config-hash");
+        EmbedPublishedFormPort formRuntime = mock(EmbedPublishedFormPort.class);
+        when(formRuntime.configHash("default-create-form")).thenReturn("form-config-hash");
         facade = new EmbedRuntimeReadFacade(
                 (sessionId, viewId, releaseId) -> release,
                 entityPort,
                 new EmbedProperties(),
                 objectMapper,
                 provider(resolver),
-                provider((EmbedPublishedFormPort) null),
+                provider(formRuntime),
                 provider(listRuntime),
                 provider((EmbedMappedUserPort) null));
 
         var target = facade.bootstrap().target();
 
-        assertNull(target.formId());
+        assertEquals(formId, target.formId());
+        assertEquals(hasDefaultForm ? "form-config-hash" : null, target.formConfigHash());
         assertEquals("list-config-hash",
                 target.listConfigHash());
         String serialized = new ObjectMapper().findAndRegisterModules()
                 .writeValueAsString(target);
         assertFalse(serialized.contains("formReleaseVersion"));
         assertFalse(serialized.contains("Token"));
-        assertEquals("supplier_open", target.runtimeContext().get("listKey"));
+        assertEquals(Map.of("listKey", "supplier_open"), target.runtimeContext());
     }
 
     @Test

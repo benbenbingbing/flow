@@ -111,8 +111,6 @@ public class EmbedLifecycleMetrics {
         INVALID_CREDENTIAL("invalid_credential"),
         EXPIRED("expired"),
         REVOKED("revoked"),
-        RATE_LIMIT("rate_limit"),
-        SESSION_LIMIT("session_limit"),
         SECURITY_POLICY("security_policy"),
         FORBIDDEN("forbidden"),
         CONFLICT("conflict"),
@@ -157,8 +155,6 @@ public class EmbedLifecycleMetrics {
                         EMBED_IDENTITY_ASSERTION_REPLAYED -> INVALID_CREDENTIAL;
                 case EMBED_LAUNCH_EXPIRED, EMBED_SESSION_EXPIRED -> EXPIRED;
                 case EMBED_SESSION_REVOKED -> REVOKED;
-                case RATE_LIMIT_EXCEEDED -> RATE_LIMIT;
-                case EMBED_SESSION_LIMIT_EXCEEDED -> SESSION_LIMIT;
                 case EMBED_VIEW_DISABLED, FLOW_USER_DISABLED -> SECURITY_POLICY;
                 case EMBED_VIEW_NOT_GRANTED, EMBED_ORIGIN_NOT_ALLOWED,
                         EXTERNAL_IDENTITY_NOT_MAPPED, EMBED_OPERATION_NOT_ALLOWED,

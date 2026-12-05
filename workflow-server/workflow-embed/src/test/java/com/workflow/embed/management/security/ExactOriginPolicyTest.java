@@ -3,7 +3,6 @@ package com.workflow.embed.management.security;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class ExactOriginPolicyTest {
@@ -11,10 +10,8 @@ class ExactOriginPolicyTest {
     private final ExactOriginPolicy policy = new ExactOriginPolicy();
 
     @Test
-    void normalizesCaseDefaultPortAndDuplicates() {
-        assertEquals(List.of("https://portal.example.com"), policy.normalizeAll(List.of(
-                "HTTPS://Portal.Example.COM:443/",
-                "https://portal.example.com")));
+    void normalizesHostCaseAndDefaultPort() {
+        assertEquals("https://portal.example.com", policy.normalize("HTTPS://Portal.Example.COM:443/"));
     }
 
     @Test

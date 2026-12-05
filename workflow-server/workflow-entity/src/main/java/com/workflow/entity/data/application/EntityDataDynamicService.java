@@ -211,8 +211,8 @@ public class EntityDataDynamicService implements com.workflow.port.entity.Entity
         permission.intersect(prepared.sqlCondition());
         if (!permission.isHasPermission()) return new EntityExportBatch(List.of(), null);
         List<EntityField> runtimeFields = getRuntimeFields(entityCode);
-        String sortColumn = resolveSortColumn(runtimeFields, sortField);
         var typed = EntityQueryConditions.fromPublishedFields(prepared.condition(), runtimeFields);
+        String sortColumn = resolveSortColumn(runtimeFields, typed, sortField);
         var rows = dynamicMapper.selectExportBatch(new com.workflow.core.database.mybatis.OffsetPage<>(0, 200),
                 dynamicTableService.getTableName(entityCode), typed,
                 permission.isNeedFilter() ? permission.getSqlCondition() : null, permission.getSqlParameters(),
@@ -351,8 +351,8 @@ public class EntityDataDynamicService implements com.workflow.port.entity.Entity
         }
 
         List<EntityField> runtimeFields = getRuntimeFields(entityCode);
-        String sortColumn = resolveSortColumn(runtimeFields, sortField);
-        Map<String, Object> preparedCondition = EntityQueryConditions.fromPublishedFields(prepared.condition(), runtimeFields);
+        var preparedCondition = EntityQueryConditions.fromPublishedFields(prepared.condition(), runtimeFields);
+        String sortColumn = resolveSortColumn(runtimeFields, preparedCondition, sortField);
         PageRows pageRows = loadPageRows(
                 tableName,
                 preparedCondition,
@@ -452,9 +452,10 @@ public class EntityDataDynamicService implements com.workflow.port.entity.Entity
     }
 
     /**
-     * 只接受发布快照中真实存在的物理列。字段编码来自列表配置，不能直接拼接成 SQL。
+     * 保留发布字段的既有物理列映射。内置字段可能没有独立的快照条目，此时复用查询用的建表元数据，
+     * 例如「数据名称」始终存储于主表的 name 列。无法解析的字段仍会在执行 SQL 前被拒绝。
      */
-    private String resolveSortColumn(List<EntityField> fields, String sortField) {
+    private String resolveSortColumn(List<EntityField> fields, EntityQueryConditions query, String sortField) {
         if (sortField == null || sortField.isBlank()) {
             return null;
         }
@@ -463,7 +464,7 @@ public class EntityDataDynamicService implements com.workflow.port.entity.Entity
                 .map(EntityField::getDbColumnName)
                 .filter(column -> column != null && column.matches("[A-Za-z][A-Za-z0-9_]*"))
                 .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("默认排序字段不是已发布实体字段: " + sortField));
+                .orElseGet(() -> query.column(sortField).name());
     }
 
     /**

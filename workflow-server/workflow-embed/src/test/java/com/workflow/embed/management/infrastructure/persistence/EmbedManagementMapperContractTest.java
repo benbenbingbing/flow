@@ -4,12 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.workflow.integration.database.api.DatabaseVendor;
 import java.lang.annotation.Annotation;
-import java.lang.reflect.Method;
 import java.util.Arrays;
-import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Select;
@@ -28,143 +27,36 @@ class EmbedManagementMapperContractTest {
         configuration.addMapper(EmbedManagementMapper.class);
 
         String namespace = EmbedManagementMapper.class.getName() + ".";
-        assertTrue(configuration.hasStatement(namespace + "findViewsPage"));
         assertTrue(configuration.hasStatement(namespace + "findListTargetPage"));
         assertTrue(configuration.hasStatement(namespace + "findReleaseByConfigHashPage"));
-        assertTrue(configuration.hasStatement(namespace + "findBindingByDigestsPage"));
-        assertTrue(configuration.hasStatement(namespace + "changeProviderStatus"));
-        assertTrue(configuration.hasStatement(namespace + "findApplicationOptionsPage"));
-        assertTrue(configuration.hasStatement(namespace + "findIdentityProviderOptionsPage"));
-    }
-
-    @Test
-    void optionQueriesHaveMinimalColumnsAndMatchingBoundCountFilters() {
-        Configuration configuration = new Configuration();
-        configuration.setDatabaseId("MYSQL");
-        configuration.addMapper(EmbedManagementMapper.class);
-        String namespace = EmbedManagementMapper.class.getName() + ".";
-        for (String directory : new String[]{"Application", "IdentityProvider"}) {
-            Map<String, Object> parameters = new HashMap<>(Map.of(
-                    "keyword", "partner' OR 1=1 --", "status", "ACTIVE", "limit", 20, "offset", 20));
-            String query = configuration.getMappedStatement(namespace + "find" + directory + "OptionsPage")
-                    .getBoundSql(parameters).getSql().replaceAll("\\s+", " ").trim();
-            String count = configuration.getMappedStatement(namespace + "count" + directory + "Options")
-                    .getBoundSql(parameters).getSql().replaceAll("\\s+", " ").trim();
-
-            if (directory.equals("Application")) {
-                assertTrue(query.startsWith(
-                        "SELECT a.id, a.application_name AS name, a.client_id, a.status, "
-                                + "a.expires_at, CASE WHEN"));
-                assertTrue(query.contains("AS embed_launch_ready"));
-                assertTrue(query.contains("LEFT JOIN integration_application_credential c"));
-                assertTrue(query.contains("c.status = 'ACTIVE'"));
-                assertTrue(query.contains(
-                        "c.expires_at IS NULL OR c.expires_at > UTC_TIMESTAMP(6)"));
-                assertFalse(query.contains("integration_application_scope"));
-                assertFalse(query.contains("secret_hash"));
-                assertFalse(query.contains("credential_hint"));
-            } else {
-                assertEquals("SELECT id, name, type, status",
-                        query.substring(0, query.indexOf(" FROM")));
-                assertFalse(query.contains("credential"));
-            }
-            assertEquals(count.substring(count.indexOf(" WHERE")),
-                    query.substring(query.indexOf(" WHERE"), query.indexOf(" ORDER BY")));
-            assertTrue(query.contains("id LIKE ?"));
-            assertFalse(query.contains("CONCAT"));
-            assertTrue(query.contains("status = ?"));
-            assertTrue(query.contains("CASE WHEN") && query.contains("id = ? THEN 0 ELSE 1 END"),
-                    "完整 ID 回查必须优先返回精确项");
-            assertFalse(query.contains("LIMIT"));
-            Method pageMethod = Arrays.stream(EmbedManagementMapper.class.getDeclaredMethods())
-                    .filter(method -> method.getName().equals("find" + directory + "OptionsPage"))
-                    .findFirst().orElseThrow();
-            assertTrue(com.baomidou.mybatisplus.core.metadata.IPage.class.isAssignableFrom(pageMethod.getParameterTypes()[0]));
-            assertFalse(query.contains("partner'"), "搜索输入必须作为绑定参数传递");
-            assertFalse(query.contains("issuer"));
-            assertFalse(query.contains("jwks"));
-
-            parameters.put("keyword", null);
-            parameters.put("status", null);
-            String unfiltered = configuration.getMappedStatement(namespace + "find" + directory + "OptionsPage")
-                    .getBoundSql(parameters).getSql();
-            assertFalse(unfiltered.contains("LIKE"));
-            assertFalse(unfiltered.contains("status = ?"));
+        configuration.addMapper(EmbedAccessMapper.class);
+        String access = EmbedAccessMapper.class.getName() + ".";
+        for (String query : List.of("publishedEntities", "publishedLists", "publishedForms", "findPerson", "insertGrant")) {
+            assertTrue(configuration.hasStatement(access + query), query);
         }
     }
 
     @Test
-    void viewRecordQueriesUseConstructorCompatibleExplicitColumnOrder() {
-        for (String methodName : new String[]{
-                "findViews", "findView", "lockView", "findViewByKey"}) {
-            Method method = Arrays.stream(EmbedManagementMapper.class.getDeclaredMethods())
-                    .filter(candidate -> candidate.getName().equals(methodName + "Page")
-                            || candidate.getName().equals(methodName))
-                    .filter(candidate -> candidate.isAnnotationPresent(Select.class))
-                    .findFirst()
-                    .orElseThrow();
-            String sql = String.join("\n", method.getAnnotation(Select.class).value());
+    void directFormLookupUsesThePublishedJoinAndBindsTheFormIdForEachDialect() {
+        for (DatabaseVendor vendor : DatabaseVendor.values()) {
+            Configuration configuration = new Configuration();
+            configuration.setDatabaseId(vendor.name());
+            configuration.addMapper(EmbedManagementMapper.class);
+            var parameters = Map.of("entityCode", "orders", "formId", "test-form");
+            var namespace = EmbedManagementMapper.class.getName() + ".";
+            var direct = configuration.getMappedStatement(namespace + "findPublishedFormEntityCode")
+                    .getBoundSql(parameters);
+            var regular = configuration.getMappedStatement(namespace + "findFormTargetPage")
+                    .getBoundSql(parameters);
+            String directSql = direct.getSql().replaceAll("\\s+", " ").trim();
+            String regularSql = regular.getSql().replaceAll("\\s+", " ").trim();
+            String publicationJoin = directSql.substring(directSql.indexOf("FROM "), directSql.indexOf(" WHERE "));
 
-            assertFalse(sql.contains("v.*"), methodName + " 不能依赖物理表列序");
-            assertTrue(sql.indexOf("v.published_release_id")
-                            < sql.indexOf("r.revision AS published_revision"),
-                    methodName + " 的 publishedRevision 必须紧跟 publishedReleaseId");
-            assertTrue(sql.indexOf("r.revision AS published_revision")
-                            < sql.indexOf("v.lock_version"),
-                    methodName + " 必须与 ViewRow canonical constructor 列序一致");
+            assertTrue(regularSql.contains(publicationJoin), vendor.name());
+            assertTrue(directSql.contains("WHERE f.id = ? AND f.deleted = 0"), vendor.name());
+            assertEquals(List.of("formId"), direct.getParameterMappings().stream()
+                    .map(mapping -> mapping.getProperty()).toList(), vendor.name());
         }
-    }
-
-    @Test
-    void recordQueriesNeverDependOnPhysicalTableColumnOrder() {
-        Set<String> recordQueries = Set.of(
-                "findApplicationOptions", "findIdentityProviderOptions",
-                "findReleaseByConfigHash",
-                "findGrant", "lockGrant", "findGrants",
-                "findProviders", "findProvider", "lockProvider",
-                "findProviderByIssuerAndNamespace", "lockProviderByIssuerAndNamespace",
-                "findBindings", "findBinding", "lockBinding", "findBindingByDigests");
-
-        Arrays.stream(EmbedManagementMapper.class.getDeclaredMethods())
-                .filter(method -> recordQueries.contains(method.getName())
-                        || (method.getName().endsWith("Page")
-                            && recordQueries.contains(method.getName().substring(0, method.getName().length() - 4))))
-                .filter(method -> method.isAnnotationPresent(Select.class))
-                .forEach(method -> {
-                    String sql = String.join("\n", method.getAnnotation(Select.class).value());
-                    assertFalse(sql.matches("(?is).*SELECT\\s+(?:[a-z]+\\.)?\\*.*"),
-                            method.getName() + " 不能使用 SELECT * 映射 Java record");
-                });
-    }
-
-    @Test
-    void bindingQueriesProjectTheSameFlowUserReadinessAsRuntime() {
-        for (String methodName : new String[]{
-                "findBindings", "findBinding", "findBindingByDigests"}) {
-            Method method = Arrays.stream(EmbedManagementMapper.class.getDeclaredMethods())
-                    .filter(candidate -> candidate.getName().equals(methodName + "Page")
-                            || candidate.getName().equals(methodName))
-                    .filter(candidate -> candidate.isAnnotationPresent(Select.class))
-                    .findFirst()
-                    .orElseThrow();
-            String sql = String.join("\n", method.getAnnotation(Select.class).value());
-
-            assertTrue(sql.contains("EXISTS (SELECT 1 FROM sys_user u"), methodName);
-            assertTrue(sql.contains("u.id = b.flow_user_id"), methodName);
-            assertTrue(sql.contains("u.status = '0'"), methodName);
-            assertTrue(sql.contains("u.deleted = 0"), methodName);
-            assertTrue(sql.contains("u.password_reset_required = 0"), methodName);
-            assertTrue(sql.indexOf("AS flow_user_ready") < sql.indexOf("b.status"),
-                    methodName + " 必须保持 BindingRow canonical constructor 列序");
-        }
-        Method lock = Arrays.stream(EmbedManagementMapper.class.getDeclaredMethods())
-                .filter(candidate -> candidate.getName().equals("lockBinding"))
-                .findFirst()
-                .orElseThrow();
-        String lockSql = String.join("\n", lock.getAnnotation(Select.class).value());
-        assertTrue(lockSql.contains("0 AS flow_user_ready"));
-        assertFalse(lockSql.contains("sys_user"),
-                "Binding 状态锁不能额外锁定用户行或改变既有锁顺序");
     }
 
     @Test
@@ -172,7 +64,7 @@ class EmbedManagementMapperContractTest {
         for (String methodName : new String[]{
                 "findListTarget",
                 "findFormTarget"}) {
-            Method method = Arrays.stream(EmbedManagementMapper.class.getDeclaredMethods())
+            var method = Arrays.stream(EmbedManagementMapper.class.getDeclaredMethods())
                     .filter(candidate -> candidate.getName().equals(methodName + "Page")
                             || candidate.getName().equals(methodName))
                     .filter(candidate -> candidate.isAnnotationPresent(Select.class))
@@ -188,29 +80,9 @@ class EmbedManagementMapperContractTest {
     }
 
     @Test
-    void providerIssuerLookupUsesAnnotationSafeNullEquality() {
-        for (String methodName : new String[]{
-                "findProviderByIssuerAndNamespace",
-                "lockProviderByIssuerAndNamespace"}) {
-            Method method = Arrays.stream(EmbedManagementMapper.class.getDeclaredMethods())
-                    .filter(candidate -> candidate.getName().equals(methodName + "Page")
-                            || candidate.getName().equals(methodName))
-                    .filter(candidate -> candidate.isAnnotationPresent(Select.class))
-                    .findFirst()
-                    .orElseThrow();
-            String sql = String.join("\n", method.getAnnotation(Select.class).value());
-
-            // 注解 SQL 不会像 XML Mapper 一样解码 &lt;=&gt;；直接写实体会把无效文本
-            // 发送给 MySQL。显式展开 NULL 等价语义，兼容 SIGNED_JWT 与无 issuer 的受信模式。
-            assertFalse(sql.contains("&lt;"), methodName + " 不能包含 XML 实体");
-            assertTrue(sql.contains("issuer = #{issuer,jdbcType=VARCHAR}"));
-            assertTrue(sql.contains("issuer IS NULL AND #{issuer,jdbcType=VARCHAR} IS NULL"));
-        }
-    }
-
-    @Test
     void annotatedSqlNeverContainsXmlComparisonEntities() {
-        Arrays.stream(EmbedManagementMapper.class.getDeclaredMethods())
+        java.util.stream.Stream.of(EmbedManagementMapper.class, EmbedAccessMapper.class)
+                .flatMap(mapper -> Arrays.stream(mapper.getDeclaredMethods()))
                 .forEach(method -> Arrays.stream(method.getDeclaredAnnotations())
                         .map(EmbedManagementMapperContractTest::sqlFragments)
                         .flatMap(Arrays::stream)

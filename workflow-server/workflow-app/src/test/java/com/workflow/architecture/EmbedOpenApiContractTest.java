@@ -16,7 +16,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.networknt.schema.InputFormat;
 import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SpecificationVersion;
-import com.workflow.port.embed.EmbedLaunchPort;
+import com.workflow.port.embed.EmbedDirectLaunchPort;
+import com.workflow.port.embed.EmbedResourceCatalogPort;
 import com.workflow.port.embed.model.launch.EmbedLaunchIssued;
 import com.workflow.port.embed.model.launch.EmbedLaunchView;
 import com.workflow.port.embed.EmbedPublishedFormPort;
@@ -44,11 +45,11 @@ import com.workflow.embed.domain.EmbedNativeFormTarget;
 import com.workflow.embed.domain.EmbedSessionIssued;
 import com.workflow.embed.domain.EmbedSessionState;
 import com.workflow.embed.security.EmbedContextHolder;
-import com.workflow.openapi.api.request.OpenEmbedLaunchRequest;
-import com.workflow.openapi.api.web.EmbedLaunchController;
-import com.workflow.openapi.application.security.OpenApplicationActorResolver;
-import com.workflow.openapi.application.security.OpenApplicationActorResolver.ResolvedApplicationActor;
-import com.workflow.openapi.infrastructure.config.OpenIntegrationProperties;
+import com.workflow.entity.list.api.request.EntityListQueryRequest;
+import com.workflow.entity.list.api.web.EntityListRuntimeController;
+import com.workflow.openapi.api.web.EmbedAccountLaunchController;
+import com.workflow.openapi.infrastructure.security.EmbedAccountAuthenticationManager.Client;
+import com.workflow.port.embed.runtime.annotation.EmbedDelegatedRuntimeApi;
 import io.swagger.v3.core.util.Yaml31;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
@@ -85,7 +86,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
@@ -96,6 +96,21 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
  * external contract.
  */
 class EmbedOpenApiContractTest {
+
+    @Test
+    void nativeListSchemaAndQueryBindTheSessionPublication() throws NoSuchMethodException {
+        for (Method endpoint : List.of(
+                EntityListRuntimeController.class.getMethod("schema", String.class, String.class,
+                        String.class, String.class, String.class, String.class),
+                EntityListRuntimeController.class.getMethod("query", String.class, String.class,
+                        EntityListQueryRequest.class))) {
+            var declaration = endpoint.getAnnotation(EmbedDelegatedRuntimeApi.class);
+            assertNotNull(declaration, endpoint.getName());
+            assertEquals(EmbedDelegatedRuntimeApi.Scope.RUNTIME_CONTEXT, declaration.value());
+            assertEquals(EmbedDelegatedRuntimeApi.TargetBinding.RUNTIME_CONTEXT, declaration.targetBinding());
+            assertEquals(EmbedDelegatedRuntimeApi.Capability.LIST_QUERY, declaration.requiredCapability());
+        }
+    }
 
     private static final String OPEN_API_PATH = "docs/api/embed-v1.yaml";
     private static final String GIT_EXECUTABLE = "/usr/bin/git";
@@ -127,14 +142,8 @@ class EmbedOpenApiContractTest {
                             HttpMethod.GET));
 
     private static final Set<String> CLOSED_REQUEST_SCHEMAS = Set.of(
-            "ClientCredentialsTokenRequest",
-            "EmbedLaunchRequest",
-            "SignedJwtSubject",
-            "TrustedExternalIdSubject",
-            "ListEntry",
-            "CreateEntry",
-            "ViewEntry",
-            "LaunchUi",
+            "EmbedAccountLaunchRequest",
+            "EmbedAccountFormEntryOptionsRequest",
             "ExchangeRequest",
             "HeartbeatRequest",
             "ListQueryRequest",
@@ -161,7 +170,7 @@ class EmbedOpenApiContractTest {
             "HostRecordProjection");
 
     private static final List<Class<?>> EMBED_CONTROLLER_TYPES = List.of(
-            EmbedLaunchController.class,
+            EmbedAccountLaunchController.class,
             EmbedLaunchEntryController.class,
             EmbedSessionController.class,
             EmbedRuntimeController.class,
@@ -171,21 +180,26 @@ class EmbedOpenApiContractTest {
     private static final Map<OperationKey, RequestDtoContract>
             REQUEST_DTO_CONTRACTS = Map.ofEntries(
                     requestDto(
-                            "/api/open/v1/embed-launches",
-                            "EmbedLaunchRequest",
-                            OpenEmbedLaunchRequest.class,
+                            EmbedAccountLaunchController.PATH,
+                            "EmbedAccountLaunchRequest",
+                            EmbedAccountLaunchController.LaunchRequest.class,
                             """
                                     {
-                                      "viewKey":"supplier-work-orders",
+                                      "target":"list:work_order:supplier_open",
                                       "parentOrigin":"https://portal.partner.example",
-                                      "channelId":"channel_0123456789",
-                                      "subject":{
-                                        "type":"SIGNED_JWT",
-                                        "assertion":"signed.jwt.value"
-                                      },
-                                      "entry":{"mode":"LIST"},
-                                      "context":{},
-                                      "ui":{"locale":"zh-CN","theme":"light"}
+                                      "identityEnvelope":"eW91ci1lbmNyeXB0ZWQtaWRlbnRpdHk"
+                                    }
+                                    """),
+                    requestDto(
+                            EmbedAccountLaunchController.RECORD_OPTIONS_PATH,
+                            "EmbedAccountFormEntryOptionsRequest",
+                            EmbedAccountLaunchController.RecordOptionsRequest.class,
+                            """
+                                    {
+                                      "target":"form:order-form",
+                                      "parentOrigin":"https://portal.partner.example",
+                                      "identityEnvelope":"eW91ci1lbmNyeXB0ZWQtaWRlbnRpdHk",
+                                      "recordId":"order-27"
                                     }
                                     """),
                     requestDto(
@@ -233,17 +247,23 @@ class EmbedOpenApiContractTest {
     private static final Map<OperationKey, OperationContract>
             EXPECTED_OPERATIONS = Map.ofEntries(
                     operation(
-                            "/oauth2/token",
+                            EmbedAccountLaunchController.PATH,
                             HttpMethod.POST,
-                            "issueMachineAccessToken",
-                            SecurityBoundary.CLIENT_BASIC,
+                            "issueEmbedAccountLaunch",
+                            SecurityBoundary.EMBED_ACCOUNT_BASIC,
+                            Set.of("201")),
+                    operation(
+                            EmbedAccountLaunchController.RECORD_OPTIONS_PATH,
+                            HttpMethod.POST,
+                            "queryEmbedAccountFormEntryOptions",
+                            SecurityBoundary.EMBED_ACCOUNT_BASIC,
                             Set.of("200")),
                     operation(
-                            "/api/open/v1/embed-launches",
-                            HttpMethod.POST,
-                            "issueEmbedLaunch",
-                            SecurityBoundary.MACHINE_OAUTH,
-                            Set.of("201")),
+                            EmbedAccountLaunchController.RESOURCES_PATH,
+                            HttpMethod.GET,
+                            "listEmbedAccountResources",
+                            SecurityBoundary.EMBED_ACCOUNT_BASIC,
+                            Set.of("200")),
                     operation(
                             "/embed/v1/launches/{launchId}",
                             HttpMethod.GET,
@@ -343,13 +363,9 @@ class EmbedOpenApiContractTest {
                 Files.readString(contract));
         assertNotNull(difference, "Embed OpenAPI 兼容性差异不能为空");
         if (!difference.isCompatible()) {
-            // Published Form projection endpoints and the configurable OAuth
-            // business scope were intentionally retired as contract changes.
-            // Surviving operations remain locked by the bidirectional
-            // controller/OpenAPI assertions below. Once the new contract is
-            // merged, neither exception exists in the next baseline.
+            // 内部试用期间的 Launch 契约已切换为加密身份，旧分支可能仍含试用接口。
             assertTrue(containsRetiredProjectionOperations(baseline)
-                            || containsRetiredMachineScope(baseline),
+                            || hasPreReleaseLaunchContract(baseline),
                     () -> "Embed OpenAPI V1 contains an unrelated breaking "
                             + "change: " + difference);
         }
@@ -396,9 +412,9 @@ class EmbedOpenApiContractTest {
                 .map(Map.Entry::getKey)
                 .collect(Collectors.toSet());
         assertEquals(Set.of(
-                        new OperationKey(
-                                "/api/open/v1/embed-launches",
-                                HttpMethod.POST),
+                        new OperationKey(EmbedAccountLaunchController.PATH, HttpMethod.POST),
+                        new OperationKey(EmbedAccountLaunchController.RECORD_OPTIONS_PATH, HttpMethod.POST),
+                        new OperationKey(EmbedAccountLaunchController.RESOURCES_PATH, HttpMethod.GET),
                         new OperationKey(
                                 "/api/embed/v1/launches/{launchId}/exchange",
                                 HttpMethod.POST),
@@ -551,7 +567,6 @@ class EmbedOpenApiContractTest {
     private void assertCurrentContract(OpenAPI api) throws IOException {
         assertEquals("3.1.0", api.getOpenapi());
         assertNotNull(api.getPaths(), "Embed paths 缺失");
-        assertEquals(11, api.getPaths().size());
         assertEquals(
                 EXPECTED_OPERATIONS.keySet().stream()
                         .map(OperationKey::path)
@@ -561,7 +576,6 @@ class EmbedOpenApiContractTest {
                 "Embed 外部契约不得使用会掩盖逐操作边界的全局鉴权");
 
         Map<OperationKey, Operation> actual = openApiOperations(api);
-        assertEquals(12, actual.size());
         assertEquals(EXPECTED_OPERATIONS.keySet(), actual.keySet());
         RETIRED_FORM_PROJECTION_OPERATIONS.forEach(key -> assertFalse(
                 actual.containsKey(key),
@@ -584,7 +598,6 @@ class EmbedOpenApiContractTest {
             assertEquals(expected.successCodes(), successCodes(operation),
                     () -> "成功状态码漂移: " + key);
         });
-        assertEquals(12, operationIds.size());
 
         assertSecuritySchemes(api);
         assertClosedSchemas(api);
@@ -601,23 +614,16 @@ class EmbedOpenApiContractTest {
      */
     private void assertStableRuntimeViewIdentity(OpenAPI api) {
         Map<String, Schema> schemas = api.getComponents().getSchemas();
-        assertEquals(Set.of("key", "surfaceType"),
-                schemas.get("LaunchView").getProperties().keySet());
         assertEquals(Set.of("key", "name", "surfaceType", "entryMode"),
                 schemas.get("BootstrapView").getProperties().keySet());
         assertEquals(Set.of("key", "surfaceType"),
                 schemas.get("SchemaView").getProperties().keySet());
     }
 
-    /** Launch accepts the optional selector and Bootstrap always returns the resolved value. */
+    /** Bootstrap 始终返回已解析的表单展示方式。 */
     @SuppressWarnings("unchecked")
     private void assertFormPresentationContract(OpenAPI api) {
         Map<String, Schema> schemas = api.getComponents().getSchemas();
-        Schema<?> launchUi = schemas.get("LaunchUi");
-        Schema<?> requested = (Schema<?>) launchUi.getProperties().get("formPresentation");
-        assertEquals(List.of("seamless", "dialog"), requested.getEnum());
-        assertEquals("seamless", requested.getDefault());
-
         Schema<?> bootstrapUi = schemas.get("BootstrapUi");
         assertTrue(bootstrapUi.getRequired().contains("formPresentation"));
         Schema<?> resolved = (Schema<?>) bootstrapUi.getProperties().get("formPresentation");
@@ -647,7 +653,7 @@ class EmbedOpenApiContractTest {
      * Uses Spring's own mapping merger so class-level and method-level paths
      * are interpreted exactly like MVC. The OAuth token endpoint is supplied
      * by Spring Authorization Server, so its production settings bean is
-     * invoked reflectively and included as the twelfth implementation.
+     * invoked reflectively and included alongside the controllers.
      */
     private Map<OperationKey, HandlerBinding> controllerOperations()
             throws Exception {
@@ -684,41 +690,7 @@ class EmbedOpenApiContractTest {
             }
         }
 
-        TokenEndpointBinding token = tokenEndpointBinding();
-        OperationKey tokenKey = new OperationKey(
-                token.settings().getTokenEndpoint(), HttpMethod.POST);
-        HandlerBinding previous = operations.put(
-                tokenKey,
-                new HandlerBinding(null,
-                        token.factoryMethod().toGenericString()));
-        assertTrue(previous == null,
-                () -> "OAuth token endpoint 与 Controller mapping 冲突: "
-                        + tokenKey);
         return operations;
-    }
-
-    private TokenEndpointBinding tokenEndpointBinding() throws Exception {
-        Class<?> configurationType = Class.forName(
-                com.workflow.openapi.infrastructure.config.OpenIntegrationSecurityConfiguration.class.getName()
-                        + "$EnabledOpenIntegrationSecurity");
-        Constructor<?> constructor = configurationType
-                .getDeclaredConstructor();
-        assertTrue(constructor.trySetAccessible(),
-                "无法访问 Open Integration security 配置");
-        Object configuration = constructor.newInstance();
-        Method factory = configurationType.getDeclaredMethod(
-                "authorizationServerSettings",
-                OpenIntegrationProperties.class);
-        assertTrue(factory.trySetAccessible(),
-                "无法访问 AuthorizationServerSettings bean 工厂");
-        Object value = factory.invoke(
-                configuration,
-                new OpenIntegrationProperties());
-        assertTrue(value instanceof AuthorizationServerSettings,
-                "AuthorizationServerSettings bean 类型漂移");
-        return new TokenEndpointBinding(
-                (AuthorizationServerSettings) value,
-                factory);
     }
 
     /**
@@ -729,42 +701,40 @@ class EmbedOpenApiContractTest {
     private Map<OperationKey, SuccessProof> invokeControllerSuccessPaths()
             throws Exception {
         Map<OperationKey, SuccessProof> statuses = new HashMap<>();
-        TokenEndpointBinding token = tokenEndpointBinding();
-        // Spring Authorization Server owns this handler; a successful OAuth2
-        // token response is the protocol-defined HTTP 200 response. There is
-        // no project-owned response object that could be honestly serialized
-        // here, so its proof intentionally contains status semantics only.
-        statuses.put(new OperationKey(
-                        token.settings().getTokenEndpoint(), HttpMethod.POST),
-                new SuccessProof(Set.of("200"), null));
+        var issued = new EmbedLaunchIssued(
+                "lch_0123456789abcdef",
+                "https://embed.flow.example.com/embed/v1/launches/"
+                        + "lch_0123456789abcdef",
+                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                Instant.parse("2026-08-27T08:31:00Z"),
+                new EmbedLaunchView("supplier-work-orders", "LIST"),
+                "flow-embed/1");
+        MockHttpServletRequest launchServletRequest = tracedRequest();
 
-        EmbedLaunchPort issuePort = mock(EmbedLaunchPort.class);
-        OpenApplicationActorResolver actorResolver =
-                mock(OpenApplicationActorResolver.class);
-        Authentication authentication = mock(Authentication.class);
-        when(actorResolver.resolve(authentication, "trace-contract"))
-                .thenReturn(new ResolvedApplicationActor(
-                        "app-contract", "client-contract",
-                        "trace-contract"));
-        when(issuePort.issue(any(), any())).thenReturn(
-                new EmbedLaunchIssued(
-                        "lch_0123456789abcdef",
-                        "https://embed.flow.example.com/embed/v1/launches/"
-                                + "lch_0123456789abcdef",
-                        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-                        Instant.parse("2026-08-27T08:31:00Z"),
-                        new EmbedLaunchView(
-                                "supplier-work-orders", "LIST"),
-                        "flow-embed/1"));
-        MockHttpServletRequest launchServletRequest =
-                new MockHttpServletRequest();
-        launchServletRequest.addHeader("X-Trace-Id", "trace-contract");
-        recordStatus(statuses,
-                new OperationKey(
-                        "/api/open/v1/embed-launches", HttpMethod.POST),
-                new EmbedLaunchController(issuePort, actorResolver).issue(
-                        launchRequest(), authentication,
-                        launchServletRequest));
+        EmbedDirectLaunchPort directPort = mock(EmbedDirectLaunchPort.class);
+        var catalog = mock(EmbedResourceCatalogPort.class);
+        var account = new EmbedAccountLaunchController(directPort, catalog);
+        var client = new Client("app-contract", "client-contract", 7L);
+        when(directPort.issueDirect(any(), org.mockito.ArgumentMatchers.eq(7L), any()))
+                .thenReturn(new EmbedDirectLaunchPort.Issued(issued, "66f82f09-89ec-4a5a-b81b-f54f02d22262"));
+        recordStatus(statuses, new OperationKey(EmbedAccountLaunchController.PATH, HttpMethod.POST),
+                account.issue(
+                        new EmbedAccountLaunchController.LaunchRequest("list:work_order:supplier_open",
+                                "https://portal.partner.example", "eW91ci1lbmNyeXB0ZWQtaWRlbnRpdHk", null, null, null, null),
+                        client, launchServletRequest));
+        when(directPort.recordEntryOptions(any(), org.mockito.ArgumentMatchers.eq(7L), any()))
+                .thenReturn(List.of("VIEW", "EDIT"));
+        recordStatus(statuses, new OperationKey(EmbedAccountLaunchController.RECORD_OPTIONS_PATH, HttpMethod.POST),
+                account.recordOptions(
+                        new EmbedAccountLaunchController.RecordOptionsRequest("form:order-form",
+                                "https://portal.partner.example", "eW91ci1lbmNyeXB0ZWQtaWRlbnRpdHk", "order-27"),
+                        client, launchServletRequest));
+        when(catalog.listResources("app-contract", 7L, "work_order")).thenReturn(List.of(
+                new EmbedResourceCatalogPort.Entity("work_order", "工单", List.of(
+                        new EmbedResourceCatalogPort.Resource("form:order-form", "工单表单",
+                                EmbedResourceCatalogPort.Surface.FORM)))));
+        recordStatus(statuses, new OperationKey(EmbedAccountLaunchController.RESOURCES_PATH, HttpMethod.GET),
+                account.listResources(client, "work_order", launchServletRequest));
 
         EmbedLaunchEntryService entryService =
                 mock(EmbedLaunchEntryService.class);
@@ -966,18 +936,7 @@ class EmbedOpenApiContractTest {
                         create, "key-contract", tracedRequest()));
     }
 
-    private OpenEmbedLaunchRequest launchRequest() {
-        return new OpenEmbedLaunchRequest(
-                "supplier-work-orders",
-                "https://portal.partner.example",
-                "channel_0123456789",
-                new OpenEmbedLaunchRequest.Subject(
-                        "SIGNED_JWT", "signed.jwt.value",
-                        null, null),
-                new OpenEmbedLaunchRequest.Entry("LIST", null),
-                Map.of(),
-                new OpenEmbedLaunchRequest.Ui("zh-CN", "light"));
-    }
+
 
     private AuthenticatedEmbedSession authenticatedSession(
             Instant idle,
@@ -1024,7 +983,7 @@ class EmbedOpenApiContractTest {
     /**
      * Uses the production exception writer rather than hand-building an error
      * JSON fixture. The cases cover the generic envelope, its specialized 422
-     * data shape, and both operations that attach a semantic Retry-After.
+     * data shape, and the idempotency conflict with a semantic Retry-After.
      */
     private List<ErrorResponseFixture> errorResponseFixtures() {
         EmbedApiExceptionHandler handler = new EmbedApiExceptionHandler();
@@ -1037,17 +996,6 @@ class EmbedOpenApiContractTest {
                                 403,
                                 EmbedErrorCode.EMBED_OPERATION_NOT_ALLOWED,
                                 "Embed operation is not allowed"),
-                        tracedRequest())));
-        fixtures.add(new ErrorResponseFixture(
-                new OperationKey(
-                        "/api/embed/v1/runtime/list/query",
-                        HttpMethod.POST),
-                "429",
-                handler.handle(new EmbedException(
-                                429,
-                                EmbedErrorCode.RATE_LIMIT_EXCEEDED,
-                                "Embed rate limit exceeded",
-                                7L),
                         tracedRequest())));
         fixtures.add(new ErrorResponseFixture(
                 new OperationKey(
@@ -1300,27 +1248,6 @@ class EmbedOpenApiContractTest {
     private void assertNestedUnknownFieldsRejected(
             ObjectMapper mapper,
             Validator validator) {
-        RequestDtoContract launch = REQUEST_DTO_CONTRACTS.get(
-                new OperationKey(
-                        "/api/open/v1/embed-launches", HttpMethod.POST));
-        for (String child : List.of("subject", "entry", "ui")) {
-            ObjectNode mutated = readObject(mapper, launch.validJson());
-            ((ObjectNode) mutated.get(child)).putNull(
-                    "forbiddenCoordinate");
-            assertRejected(mapper, validator, launch, mutated,
-                    "EmbedLaunchRequest." + child + " unknown field");
-        }
-        for (String pointer : List.of(
-                "subject/type",
-                "subject/assertion",
-                "entry/mode")) {
-            String[] segments = pointer.split("/");
-            ObjectNode mutated = readObject(mapper, launch.validJson());
-            ((ObjectNode) mutated.get(segments[0])).remove(segments[1]);
-            assertRejected(mapper, validator, launch, mutated,
-                    "EmbedLaunchRequest missing " + pointer);
-        }
-
         RequestDtoContract list = REQUEST_DTO_CONTRACTS.get(
                 new OperationKey(
                         "/api/embed/v1/runtime/list/query",
@@ -1396,13 +1323,9 @@ class EmbedOpenApiContractTest {
                 () -> "操作只能声明一个鉴权边界: " + key);
         SecurityRequirement requirement = security.get(0);
         switch (boundary) {
-            case CLIENT_BASIC -> assertEquals(
-                    Map.of("clientBasic", List.of()), requirement,
-                    () -> "OAuth Token 必须只使用 Client Basic: " + key);
-            case MACHINE_OAUTH -> assertEquals(
-                    Map.of("machineOAuth", List.of()),
-                    requirement,
-                    () -> "Launch 只需有效的机器令牌，不应依赖 scope: " + key);
+            case EMBED_ACCOUNT_BASIC -> assertEquals(
+                    Map.of("embedAccountBasic", List.of()), requirement,
+                    () -> "Embed 直连必须只使用应用 Basic: " + key);
             case EMBED_BEARER -> assertEquals(
                     Map.of("embedBearer", List.of()), requirement,
                     () -> "运行态必须只使用 Embed Bearer: " + key);
@@ -1417,21 +1340,12 @@ class EmbedOpenApiContractTest {
                 api.getComponents().getSecuritySchemes();
         assertNotNull(schemes, "securitySchemes 缺失");
         assertEquals(Set.of(
-                "clientBasic", "machineOAuth", "embedBearer"),
+                "embedAccountBasic", "embedBearer"),
                 schemes.keySet());
 
-        SecurityScheme clientBasic = schemes.get("clientBasic");
-        assertEquals(SecurityScheme.Type.HTTP, clientBasic.getType());
-        assertEquals("basic", clientBasic.getScheme());
-
-        SecurityScheme machineOAuth = schemes.get("machineOAuth");
-        assertEquals(SecurityScheme.Type.OAUTH2, machineOAuth.getType());
-        assertNotNull(machineOAuth.getFlows());
-        assertNotNull(machineOAuth.getFlows().getClientCredentials());
-        assertEquals("/oauth2/token", machineOAuth.getFlows()
-                .getClientCredentials().getTokenUrl());
-        assertEquals(Set.of(), machineOAuth.getFlows()
-                .getClientCredentials().getScopes().keySet());
+        SecurityScheme embedAccountBasic = schemes.get("embedAccountBasic");
+        assertEquals(SecurityScheme.Type.HTTP, embedAccountBasic.getType());
+        assertEquals("basic", embedAccountBasic.getScheme());
 
         SecurityScheme embedBearer = schemes.get("embedBearer");
         assertEquals(SecurityScheme.Type.HTTP, embedBearer.getType());
@@ -1519,9 +1433,14 @@ class EmbedOpenApiContractTest {
                         "entityCode", "formId", "formConfigHash",
                         "listKey", "listConfigHash", "runtimeContext",
                         "entryMode", "recordId", "processInstanceId",
+                        "formMode", "approvalTasks",
                         "defaultFormResolved", "initialData", "parameters", "context"),
                 target.getProperties().keySet(),
                 "原生目标只能公开固定坐标和上下文，不能投影表单组件");
+        Schema<?> formMode = (Schema<?>) target.getProperties().get("formMode");
+        assertEquals(List.of("EDIT", "APPROVE"), formMode.getEnum());
+        assertFalse(target.getRequired().contains("formMode"));
+        assertFalse(target.getRequired().contains("approvalTasks"));
         for (String forbidden : List.of(
                 "fields", "components", "layout", "options", "actions")) {
             assertFalse(target.getProperties().containsKey(forbidden),
@@ -1561,40 +1480,11 @@ class EmbedOpenApiContractTest {
                 .containsAll(RETIRED_FORM_PROJECTION_OPERATIONS);
     }
 
-    private boolean containsRetiredMachineScope(String contract) {
-        try {
-            JsonNode document = Yaml31.mapper().readTree(contract);
-            if (document.path("components")
-                    .path("securitySchemes")
-                    .path("machineOAuth")
-                    .path("flows")
-                    .path("clientCredentials")
-                    .path("scopes")
-                    .has("embed.launch")) {
-                return true;
-            }
-        } catch (IOException ignored) {
-            // 继续使用 OpenAPI Parser，让既有容错路径决定是否存在旧 Scope。
-        }
-        ParseOptions options = new ParseOptions();
-        options.setResolve(true);
-        SwaggerParseResult result = new OpenAPIV3Parser().readContents(
-                contract, null, options);
-        if (result == null || result.getOpenAPI() == null
-                || result.getOpenAPI().getComponents() == null
-                || result.getOpenAPI().getComponents()
-                .getSecuritySchemes() == null) {
-            return false;
-        }
-        SecurityScheme machineOAuth = result.getOpenAPI().getComponents()
-                .getSecuritySchemes().get("machineOAuth");
-        return machineOAuth != null
-                && machineOAuth.getFlows() != null
-                && machineOAuth.getFlows().getClientCredentials() != null
-                && machineOAuth.getFlows().getClientCredentials()
-                .getScopes() != null
-                && machineOAuth.getFlows().getClientCredentials()
-                .getScopes().containsKey("embed.launch");
+    private boolean hasPreReleaseLaunchContract(String contract) throws IOException {
+        JsonNode document = Yaml31.mapper().readTree(contract);
+        return document.path("paths").has("/api/open/v1/embed-launches")
+                || document.path("components").path("schemas").path("EmbedAccountLaunchRequest")
+                        .path("properties").has("externalUserId");
     }
 
     private OpenAPI parseCurrentContract() throws IOException {
@@ -1675,8 +1565,7 @@ class EmbedOpenApiContractTest {
     }
 
     private enum SecurityBoundary {
-        CLIENT_BASIC,
-        MACHINE_OAUTH,
+        EMBED_ACCOUNT_BASIC,
         PUBLIC,
         EMBED_BEARER
     }
@@ -1710,11 +1599,6 @@ class EmbedOpenApiContractTest {
     private record HandlerBinding(
             Method controllerMethod,
             String source) {
-    }
-
-    private record TokenEndpointBinding(
-            AuthorizationServerSettings settings,
-            Method factoryMethod) {
     }
 
     private static final class MappingInspector

@@ -10,7 +10,6 @@ package com.workflow.embed.application.session;
  * @param parentNonce 父级{@code nonce}，保存在对象中供后续校验、查询或展示
  * @param childNonce 子级{@code nonce}，保存在对象中供后续校验、查询或展示
  * @param sdkVersion {@code sdk}版本，保存在对象中供后续校验、查询或展示
- * @param peerAddress {@code peer}地址，保存在对象中供后续校验、查询或展示
  */
 public record EmbedSessionExchangeCommand(
         String launchId,
@@ -19,8 +18,7 @@ public record EmbedSessionExchangeCommand(
         String parentOrigin,
         String parentNonce,
         String childNonce,
-        String sdkVersion,
-        String peerAddress) {
+        String sdkVersion) {
 
     /**
      * 生成当前对象的文本表示，供日志和排障使用。
@@ -33,6 +31,6 @@ public record EmbedSessionExchangeCommand(
                 + ", launchCode=<redacted>, channelId=" + channelId
                 + ", parentOrigin=" + parentOrigin
                 + ", parentNonce=<redacted>, childNonce=<redacted>"
-                + ", sdkVersion=" + sdkVersion + ", peerAddress=<redacted>]";
+                + ", sdkVersion=" + sdkVersion + "]";
     }
 }

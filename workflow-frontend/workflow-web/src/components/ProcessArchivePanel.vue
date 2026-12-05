@@ -62,6 +62,7 @@ import { archiveNodeEvents, archiveActionLabels, archiveResultLabels } from '@/s
 // 查看弹窗复用原有流程图/审批历史页签；管理页仍可查看完整档案及迁入快照。
 const props = defineProps({
   archiveId: String, entityCode: String, recordId: String,
+  formContext: Object,
   view: { type: String, default: 'all' }
 })
 const loading = ref(false), error = ref(''), rounds = ref([]), selectedId = ref(''), detail = ref(null)
@@ -77,7 +78,7 @@ async function loadDetail(id) {
   const current = ++generation
   loading.value = true; error.value = ''; detail.value = null; selectedNode.value = ''; activeTab.value = 'history'
   try {
-    const value = await historyImportApi.archive(id)
+    const value = await historyImportApi.archive(id, props.formContext)
     if (current === generation) detail.value = value
   } catch (failure) { if (current === generation) error.value = failure.message || '读取历史失败' }
   finally { if (current === generation) loading.value = false }
@@ -87,7 +88,7 @@ watch(() => [props.archiveId, props.entityCode, props.recordId], async () => {
   detail.value = null; rounds.value = []; error.value = ''; loading.value = true
   try {
     if (props.archiveId) { await loadDetail(props.archiveId); return }
-    const value = await historyImportApi.archives(props.entityCode, props.recordId)
+    const value = await historyImportApi.archives(props.entityCode, props.recordId, props.formContext)
     if (current !== generation) return
     rounds.value = value
     selectedId.value = value[0]?.id || ''

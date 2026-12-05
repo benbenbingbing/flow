@@ -20,6 +20,7 @@ import { historyImportApi as api } from '/src/api/historyImport.js'
 import request from '/src/utils/request.js'
 const xml='<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" targetNamespace="test"><process id="p"><userTask id="review" name="经理审批"/></process><bpmndi:BPMNDiagram id="diagram"><bpmndi:BPMNPlane id="plane" bpmnElement="p"><bpmndi:BPMNShape id="shape" bpmnElement="review"><dc:Bounds x="100" y="100" width="140" height="80"/></bpmndi:BPMNShape></bpmndi:BPMNPlane></bpmndi:BPMNDiagram></definitions>'
 const rows={imported:{id:'imported',name:'历史业务数据',processStatus:'NOT_STARTED',data:{name:'历史业务数据'}},normal:{id:'normal',name:'普通业务数据',processStatus:'NOT_STARTED',data:{name:'普通业务数据'}}}
+const menuScope={entry:{ownerType:'MENU',ownerId:'expense-menu',entryKey:'main'}}
 const state={listCalls:[],detailCalls:[],runtimeCalls:[],unexpected:[],requests:[],entityCalls:[]}
 const pending=new Map()
 const wait=key=>new Promise(resolve=>pending.set(key,resolve))
@@ -34,17 +35,20 @@ request.defaults.adapter=async config=>{
  let data
  state.requests.push(config.url)
  if(config.url==='/process-instance/native1/form-runtime')data={processInstanceId:'native1',status:'RUNNING',entityData:rows.native,formConfig:nativeForm}
+ else if(config.url==='/process-instance/native1/operations')data=[]
  else if(config.url==='/process-instance/native1/progress'){if(failProgress){failProgress=false;throw Error('模拟进度查询失败')}if(delayProgress)await wait('progress');data={processInstanceId:'native1',status:'RUNNING',bpmnXml:xml,nodeHistory:[{nodeId:'review',nodeName:'经理审批',status:'ACTIVE'}]}}
  else if(config.url==='/ui-runtime/form-actions/resolve'){state.runtimeCalls.push({kind:'actions',body});if(delayOptional)await wait('actions');data=[]}
  else if(config.url==='/ui-runtime/view-compositions/resolve'){state.runtimeCalls.push({kind:'composition',body});data={targetContentType:'LIST',matchNone:true}}
  else if(config.url==='/ui-runtime/view-compositions/actions/capabilities')data={actionCapabilities:{}}
+ else if(config.url==='/process-archives'){state.archiveRequest={params:config.params,scope:JSON.parse(decodeURIComponent(config.headers.get('X-List-Scope-Entry')))};data=[]}
  else {state.unexpected.push(config.url);throw Error('Unexpected fixture API: '+config.url)}
  return {data:{code:200,data},status:200,statusText:'OK',headers:{},config}
 }
 entityDataApi.getDetail=async(code,id)=>{state.entityCalls.push(id);if(id===delayEntity)await wait('entity');return rows[id]}
-api.archives=async(code,id)=>{state.listCalls.push({code,id});if(delayOptional)await wait('archives');if(id==='error')throw Error('模拟错误');return id==='imported'?[{id:'a1',name:'旧报销流程',sourceId:'P1',result:'APPROVED'},{id:'a2',name:'旧报销第二轮',sourceId:'P2',result:'REJECTED'}]:[]}
+const fetchArchives=api.archives
+api.archives=async(code,id,context)=>{if(context?.formId==='scoped-form')return fetchArchives(code,id,context);state.listCalls.push({code,id});if(delayOptional)await wait('archives');if(id==='error')throw Error('模拟错误');return id==='imported'?[{id:'a1',name:'旧报销流程',sourceId:'P1',result:'APPROVED'},{id:'a2',name:'旧报销第二轮',sourceId:'P2',result:'REJECTED'}]:[]}
 api.archive=async id=>{state.detailCalls.push(id);return {id,sourceSystem:'legacy',instance:{name:id==='a1'?'旧报销流程':'旧报销第二轮',sourceId:id==='a1'?'P1':'P2',result:id==='a1'?'APPROVED':'REJECTED',initiator:'张三'},template:{name:'审批图',version:1,xml,nodes:{review:'经理审批'}},events:[{id:'E1',nodeId:'review',sourceNode:'经理',actor:'李四',action:'APPROVED',rawAction:'通过',comment:id==='a1'?'首次办理':'第二轮办理',sequence:1},{id:'E2',nodeId:'review',sourceNode:'经理',actor:'王五',action:'APPROVED',rawAction:'通过',comment:'再次办理',sequence:2}]}}
-const root={setup(){const dialog=ref(),native=ref(false);window.archiveViewTest={state,failProgressOnce:()=>{failProgress=true},setDelay:(optional,progress,entity='')=>{delayOptional=optional;delayProgress=progress;delayEntity=entity},release:key=>{pending.get(key)?.();pending.delete(key)},openWithForm:()=>dialog.value.openView(rows.normal,{loadForm:()=>wait('form')}),open:id=>dialog.value.openView(rows[id]||{id,name:'错误记录'}),openNative:formId=>{state.runtimeCalls=[];return dialog.value.openView(rows.native,formId?{form:form(formId,{listKey:'expenses',buttonId:'view'})}:{})},showNative:()=>native.value=true};return()=>h('div',[native.value?h('div',{id:'native-history'},[h(Rounds,{view:'history',processInstanceId:'native1',bpmnXml:xml,progressData:{rounds:[{processInstanceId:'native1',generation:1,status:'COMPLETED',endType:'COMPLETED'}]},processHistory:[{title:'原生审批记录',status:'COMPLETED'}],archiveRounds:[{id:'a1',name:'旧报销流程',sourceId:'P1',result:'APPROVED'}]})]):null,h(Table,{entityCode:'expense',entityDefinition:{},dataList:[rows.normal],listFields:[],rowActionButtons:[],toolbarButtons:[]}),h(Dialog,{ref:dialog,entityCode:'expense',entityDefinition:{},entityFields:[]})])}}
+const root={setup(){const dialog=ref(),native=ref(false);window.archiveViewTest={state,failProgressOnce:()=>{failProgress=true},setDelay:(optional,progress,entity='')=>{delayOptional=optional;delayProgress=progress;delayEntity=entity},release:key=>{pending.get(key)?.();pending.delete(key)},openWithForm:()=>dialog.value.openView(rows.normal,{loadForm:()=>wait('form')}),open:id=>dialog.value.openView(rows[id]||{id,name:'错误记录'}),openScoped:()=>{state.runtimeCalls=[];return dialog.value.openView(rows.normal,{form:form('scoped-form'),context:{listScopeEntry:menuScope}})},openNative:formId=>{state.runtimeCalls=[];return dialog.value.openView(rows.native,formId?{form:form(formId,{listKey:'expenses',buttonId:'view'})}:{})},showNative:()=>native.value=true};return()=>h('div',[native.value?h('div',{id:'native-history'},[h(Rounds,{view:'history',processInstanceId:'native1',bpmnXml:xml,progressData:{rounds:[{processInstanceId:'native1',generation:1,status:'COMPLETED',endType:'COMPLETED'}]},processHistory:[{title:'原生审批记录',status:'COMPLETED'}],archiveRounds:[{id:'a1',name:'旧报销流程',sourceId:'P1',result:'APPROVED'}]})]):null,h(Table,{entityCode:'expense',entityDefinition:{},dataList:[rows.normal],listFields:[],rowActionButtons:[],toolbarButtons:[]}),h(Dialog,{ref:dialog,entityCode:'expense',entityDefinition:{},entityFields:[],listKey:'expenses',listConfigHash:'active-list-hash'})])}}
 const app=createApp(root);const pinia=createPinia();app.use(pinia).use(ElementPlus).use(createRouter({history:createMemoryHistory(),routes:[{path:'/',component:{render:()=>null}}]}));const store=useUserStore(pinia);store.permissions=['entity:expense:view'];app.mount('#app')
 `
 const fixture = mkdtempSync(path.resolve('.archive-view-fixture-'))
@@ -93,6 +97,21 @@ try {
   await page.locator('.entity-approval-dialog').waitFor({ state: 'hidden' })
   await page.evaluate(() => archiveViewTest.open('error'))
   await page.getByText('流程历史加载失败，请重新打开查看', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Close this dialog', exact: true }).click()
+  await page.locator('.entity-approval-dialog').waitFor({ state: 'hidden' })
+  // 草稿没有流程实例，档案探测和关联解析仍须携带同一个列表权限入口。
+  assert.equal(await page.evaluate(() => archiveViewTest.openScoped()), true)
+  await page.waitForFunction(() => archiveViewTest.state.archiveRequest
+    && archiveViewTest.state.runtimeCalls.some(call => call.kind === 'composition'))
+  const scope = { entry: { ownerType: 'MENU', ownerId: 'expense-menu', entryKey: 'main' } }
+  const scoped = await page.evaluate(() => archiveViewTest.state)
+  assert.deepEqual(scoped.archiveRequest.scope, scope)
+  assert.equal(scoped.archiveRequest.params.listKey, 'expenses')
+  assert.equal(scoped.archiveRequest.params.listConfigHash, 'active-list-hash')
+  const source = scoped.runtimeCalls.find(call => call.kind === 'composition').body.runtimeContext
+  assert.equal(source.sourceListKey, 'expenses')
+  assert.equal(source.sourceListConfigHash, 'active-list-hash')
+  assert.deepEqual(source.listScopeEntry, scope)
   await page.getByRole('button', { name: 'Close this dialog', exact: true }).click()
   await page.locator('.entity-approval-dialog').waitFor({ state: 'hidden' })
   // 查看按钮指定的表单是实体入口；即使与流程表单 ID 相同，也不能只因记录有关联流程就拼接流程授权。

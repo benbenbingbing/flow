@@ -2,6 +2,10 @@ package com.workflow.process.archive;
 
 import com.workflow.core.result.ApiResponse;
 import com.workflow.core.security.AuthenticatedApi;
+import com.workflow.port.embed.context.runtime.EmbedDelegatedRequestContext;
+import com.workflow.port.embed.context.runtime.EmbedDelegatedRequestContext.AuthorizedTarget;
+import com.workflow.port.embed.runtime.annotation.EmbedDelegatedRuntimeApi;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -12,8 +16,24 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class ProcessArchiveController {
     private final ProcessArchiveService archives;
+
     @GetMapping
-    public ApiResponse<?> list(@RequestParam String entityCode, @RequestParam String recordId) { return ApiResponse.success(archives.listForUser(entityCode, recordId)); }
+    @EmbedDelegatedRuntimeApi(value = EmbedDelegatedRuntimeApi.Scope.RECORD_DETAIL,
+            targetBinding = EmbedDelegatedRuntimeApi.TargetBinding.FORM_RECORD_QUERY)
+    public ApiResponse<?> list(@RequestParam String entityCode, @RequestParam String recordId,
+            @ModelAttribute ProcessArchiveService.ListSource source, HttpServletRequest request) {
+        return ApiResponse.success(archives.listForUser(entityCode, recordId, authorizedTarget(request), source));
+    }
+
     @GetMapping("/{id}")
-    public ApiResponse<?> detail(@PathVariable String id) { return ApiResponse.success(archives.detailForUser(id)); }
+    @EmbedDelegatedRuntimeApi(value = EmbedDelegatedRuntimeApi.Scope.RECORD_DETAIL,
+            targetBinding = EmbedDelegatedRuntimeApi.TargetBinding.FORM_RECORD_QUERY)
+    public ApiResponse<?> detail(@PathVariable String id, @ModelAttribute ProcessArchiveService.ListSource source,
+            HttpServletRequest request) {
+        return ApiResponse.success(archives.detailForUser(id, authorizedTarget(request), source));
+    }
+
+    private static AuthorizedTarget authorizedTarget(HttpServletRequest request) {
+        return (AuthorizedTarget) request.getAttribute(EmbedDelegatedRequestContext.TARGET_ATTRIBUTE);
+    }
 }

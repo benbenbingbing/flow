@@ -77,6 +77,24 @@ public class ProcessTaskAccessAdapter implements ProcessTaskPermissionPort {
         return findTask(userId, entityCode, entityDataId, processInstanceId, false);
     }
 
+    /** 复用待办投影的引擎、候选和加签范围，记录与流程坐标均须精确匹配。 */
+    @Override
+    public List<ApprovalTask> listActionableTasks(String userId, RecordCoordinates record) {
+        if (!StringUtils.hasText(userId) || record == null
+                || !StringUtils.hasText(record.entityCode()) || !StringUtils.hasText(record.entityDataId())
+                || !StringUtils.hasText(record.processInstanceId())) {
+            return List.of();
+        }
+        return taskMapper.selectActionableTaskSummaries(userId, List.of(record)).stream()
+                .filter(task -> java.util.Objects.equals(record.entityCode(), task.getEntityCode())
+                        && java.util.Objects.equals(record.entityDataId(), task.getEntityDataId())
+                        && java.util.Objects.equals(record.processInstanceId(), task.getProcessInstanceId())
+                        && StringUtils.hasText(task.getTaskId()))
+                .map(task -> new ApprovalTask(task.getTaskId(), task.getNodeName()))
+                .distinct()
+                .toList();
+    }
+
     /** 列表中的可办理任务名称必须来自与提交目标同一条受限待办查询。 */
     @Override
     public Optional<String> findActionableTaskName(

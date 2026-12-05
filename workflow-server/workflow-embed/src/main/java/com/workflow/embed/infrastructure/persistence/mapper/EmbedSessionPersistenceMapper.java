@@ -35,15 +35,14 @@ public interface EmbedSessionPersistenceMapper {
             <script>
             SELECT s.id, s.session_token_digest,
                    s.application_id, s.grant_id, s.view_id, s.view_release_id,
-                   s.identity_provider_id, s.provider_security_version,
                    s.flow_user_id, u.username AS flow_username,
-                   s.identity_binding_id, s.parent_origin, s.channel_id,
+                   s.identity_source_key, s.parent_origin, s.channel_id,
                    s.entry_mode, s.record_id,
                    s.context_ciphertext, s.context_cipher_key_version,
                    s.capability_snapshot_json,
                    s.application_version, s.grant_security_version,
-                   s.view_security_version, s.binding_version,
-                   s.status AS session_status, s.slot_released,
+                   s.view_security_version,
+                   s.status AS session_status,
                    s.last_seen_at, s.idle_expires_at, s.absolute_expires_at,
                    a.status AS application_status,
                    a.expires_at AS application_expires_at,
@@ -52,15 +51,8 @@ public interface EmbedSessionPersistenceMapper {
                    g.security_version AS current_grant_security_version,
                    v.status AS view_status,
                    v.security_version AS current_view_security_version,
-                   p.status AS provider_status,
-                   p.security_version AS current_provider_security_version,
-                   b.status AS binding_status,
-                   b.application_id AS current_binding_application_id,
-                   b.identity_provider_id AS current_binding_identity_provider_id,
-                   b.flow_user_id AS current_binding_flow_user_id,
-                   b.effective_at AS binding_effective_at,
-                   b.expires_at AS binding_expires_at,
-                   b.binding_version AS current_binding_version,
+                   CASE WHEN b.binding_status = 'ACTIVE' AND b.source_enabled = 1
+                         AND b.local_allowed = 1 AND b.local_id = s.flow_user_id THEN 1 ELSE 0 END AS identity_active,
                    u.status AS flow_user_status,
                    u.deleted AS flow_user_deleted,
                    u.password_reset_required AS flow_user_password_reset_required
@@ -68,8 +60,7 @@ public interface EmbedSessionPersistenceMapper {
               JOIN integration_application a ON a.id = s.application_id
               JOIN embed_application_grant g ON g.id = s.grant_id
               JOIN embed_view v ON v.id = s.view_id
-              JOIN embed_identity_provider p ON p.id = s.identity_provider_id
-              JOIN embed_external_identity_binding b ON b.id = s.identity_binding_id
+              LEFT JOIN sys_identity_source_binding b ON b.source_key = s.identity_source_key
               JOIN sys_user u ON u.id = s.flow_user_id
              WHERE s.session_token_digest = #{tokenDigest}
 
@@ -100,15 +91,14 @@ public interface EmbedSessionPersistenceMapper {
             <script>
             SELECT s.id, s.session_token_digest,
                    s.application_id, s.grant_id, s.view_id, s.view_release_id,
-                   s.identity_provider_id, s.provider_security_version,
                    s.flow_user_id, u.username AS flow_username,
-                   s.identity_binding_id, s.parent_origin, s.channel_id,
+                   s.identity_source_key, s.parent_origin, s.channel_id,
                    s.entry_mode, s.record_id,
                    s.context_ciphertext, s.context_cipher_key_version,
                    s.capability_snapshot_json,
                    s.application_version, s.grant_security_version,
-                   s.view_security_version, s.binding_version,
-                   s.status AS session_status, s.slot_released,
+                   s.view_security_version,
+                   s.status AS session_status,
                    s.last_seen_at, s.idle_expires_at, s.absolute_expires_at,
                    a.status AS application_status,
                    a.expires_at AS application_expires_at,
@@ -117,15 +107,8 @@ public interface EmbedSessionPersistenceMapper {
                    g.security_version AS current_grant_security_version,
                    v.status AS view_status,
                    v.security_version AS current_view_security_version,
-                   p.status AS provider_status,
-                   p.security_version AS current_provider_security_version,
-                   b.status AS binding_status,
-                   b.application_id AS current_binding_application_id,
-                   b.identity_provider_id AS current_binding_identity_provider_id,
-                   b.flow_user_id AS current_binding_flow_user_id,
-                   b.effective_at AS binding_effective_at,
-                   b.expires_at AS binding_expires_at,
-                   b.binding_version AS current_binding_version,
+                   CASE WHEN b.binding_status = 'ACTIVE' AND b.source_enabled = 1
+                         AND b.local_allowed = 1 AND b.local_id = s.flow_user_id THEN 1 ELSE 0 END AS identity_active,
                    u.status AS flow_user_status,
                    u.deleted AS flow_user_deleted,
                    u.password_reset_required AS flow_user_password_reset_required
@@ -133,8 +116,7 @@ public interface EmbedSessionPersistenceMapper {
               JOIN integration_application a ON a.id = s.application_id
               JOIN embed_application_grant g ON g.id = s.grant_id
               JOIN embed_view v ON v.id = s.view_id
-              JOIN embed_identity_provider p ON p.id = s.identity_provider_id
-              JOIN embed_external_identity_binding b ON b.id = s.identity_binding_id
+              LEFT JOIN sys_identity_source_binding b ON b.source_key = s.identity_source_key
               JOIN sys_user u ON u.id = s.flow_user_id
              WHERE s.id = #{sessionId}
 
@@ -214,7 +196,6 @@ public interface EmbedSessionPersistenceMapper {
             SELECT session_token_digest
               FROM embed_session
              WHERE status = 'ACTIVE'
-               AND slot_released = 0
                AND (idle_expires_at &lt;= #{now}
                     OR absolute_expires_at &lt;= #{now})
              ORDER BY idle_expires_at, absolute_expires_at, id
@@ -245,7 +226,7 @@ public interface EmbedSessionPersistenceMapper {
      */
     @Select("""
             <script>
-            SELECT id, application_id, grant_id, view_id, flow_user_id, status, slot_released,
+            SELECT id, application_id, grant_id, view_id, flow_user_id, status,
                    idle_expires_at, absolute_expires_at
               FROM embed_session
              WHERE session_token_digest = #{tokenDigest}
@@ -275,7 +256,7 @@ public interface EmbedSessionPersistenceMapper {
      */
     @Select("""
             <script>
-            SELECT id, application_id, grant_id, view_id, flow_user_id, status, slot_released,
+            SELECT id, application_id, grant_id, view_id, flow_user_id, status,
                    idle_expires_at, absolute_expires_at
               FROM embed_session
              WHERE id = #{sessionId}
@@ -293,7 +274,7 @@ public interface EmbedSessionPersistenceMapper {
      * @return 锁定后的会话终止结果，供调用方继续处理
      */
     @Select("""
-            SELECT id, application_id, grant_id, view_id, flow_user_id, status, slot_released,
+            SELECT id, application_id, grant_id, view_id, flow_user_id, status,
                    idle_expires_at, absolute_expires_at
               FROM embed_session
              WHERE id = #{sessionId}
@@ -314,39 +295,16 @@ public interface EmbedSessionPersistenceMapper {
     @Update("""
             UPDATE embed_session
                SET status = #{terminalStatus},
-                   slot_released = 1,
-                   slot_released_at = #{now},
+                   terminated_at = #{now},
                    revoked_at = CASE WHEN #{terminalStatus} = 'REVOKED' THEN #{now} ELSE NULL END,
                    revoke_reason = CASE WHEN #{terminalStatus} = 'REVOKED' THEN #{reason} ELSE NULL END,
                    update_time = #{now}
              WHERE id = #{sessionId}
                AND status = 'ACTIVE'
-               AND slot_released = 0
             """)
     int terminateActive(
             @Param("sessionId") String sessionId,
             @Param("terminalStatus") String terminalStatus,
             @Param("reason") String reason,
-            @Param("now") LocalDateTime now);
-
-    /**
-     * 处理{@code decrement}计数器，并将结果传给后续步骤。
-     *
-     * @param grantId 授权ID，后续用于处理{@code decrement}计数器时定位或关联目标
-     * @param flowUserId 流程用户ID，后续用于处理{@code decrement}计数器时定位或关联目标
-     * @param now 当前时间，供本方法处理{@code decrement}计数器时使用
-     * @return 处理后的{@code decrement}计数器结果，供调用方继续处理
-     */
-    @Update("""
-            UPDATE embed_session_counter
-               SET active_count = CASE WHEN active_count > 0 THEN active_count - 1 ELSE 0 END,
-                   lock_version = lock_version + 1,
-                   update_time = #{now}
-             WHERE grant_id = #{grantId}
-               AND flow_user_id = #{flowUserId}
-            """)
-    int decrementCounter(
-            @Param("grantId") String grantId,
-            @Param("flowUserId") String flowUserId,
             @Param("now") LocalDateTime now);
 }

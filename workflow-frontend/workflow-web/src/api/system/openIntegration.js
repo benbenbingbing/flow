@@ -20,3 +20,20 @@ export const integrationApplicationApi = {
     return request.post(`${applicationPath(applicationId)}/credentials/revoke`, data)
   }
 }
+
+export const integrationEmbedApi = {
+  get(applicationId) {
+    return request.get(`${applicationPath(applicationId)}/embed-resources`)
+  },
+  save(applicationId, data) {
+    return request.post(`${applicationPath(applicationId)}/embed-resources`, data)
+  },
+  entities(applicationId, params) {
+    return request.get(`${applicationPath(applicationId)}/embed-resources/entities`, { params })
+  },
+  targets(applicationId, entityCode) {
+    return request.get(`${applicationPath(applicationId)}/embed-resources/options`, {
+      params: { entityCode }
+    })
+  }
+}

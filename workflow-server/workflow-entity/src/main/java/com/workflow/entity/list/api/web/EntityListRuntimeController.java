@@ -7,6 +7,7 @@ import com.workflow.entity.list.api.response.EntityListSchemaDTO;
 import com.workflow.entity.permission.api.response.EntityListScopeSimulationDTO;
 import com.workflow.entity.permission.api.request.EntityListScopeSimulationRequest;
 import com.workflow.entity.list.application.EntityListRuntimeService;
+import com.workflow.port.embed.runtime.annotation.EmbedDelegatedRuntimeApi;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -22,8 +23,12 @@ public class EntityListRuntimeController {
 
     private final EntityListRuntimeService runtimeService;
 
-    /** 列表加载只接受业务定位信息；JSON 查询参数在解码后仍由运行时服务逐层授权。 */
+    /** Embed 请求先绑定会话已授权的列表发布版本，普通请求继续解析当前发布配置。 */
     @GetMapping("/{entityCode}/{listKey}/schema")
+    @EmbedDelegatedRuntimeApi(
+            value = EmbedDelegatedRuntimeApi.Scope.RUNTIME_CONTEXT,
+            targetBinding = EmbedDelegatedRuntimeApi.TargetBinding.RUNTIME_CONTEXT,
+            requiredCapability = EmbedDelegatedRuntimeApi.Capability.LIST_QUERY)
     public Result<EntityListSchemaDTO> schema(@PathVariable String entityCode, @PathVariable String listKey,
             @RequestParam(required = false) String scene,
             @RequestParam(required = false) String configHash,
@@ -35,7 +40,7 @@ public class EntityListRuntimeController {
     }
 
     /**
-     * 查询列表数据。POST /api/entity-lists/{entityCode}/{listKey}/query
+     * 查询列表数据，Embed 请求使用与结构读取相同的会话目标，再执行原生数据权限。
      *
      * @param entityCode 实体编码
      * @param listKey    列表标识
@@ -43,6 +48,10 @@ public class EntityListRuntimeController {
      * @return 查询结果（分页或列表）
      */
     @PostMapping("/{entityCode}/{listKey}/query")
+    @EmbedDelegatedRuntimeApi(
+            value = EmbedDelegatedRuntimeApi.Scope.RUNTIME_CONTEXT,
+            targetBinding = EmbedDelegatedRuntimeApi.TargetBinding.RUNTIME_CONTEXT,
+            requiredCapability = EmbedDelegatedRuntimeApi.Capability.LIST_QUERY)
     public Result<Object> query(
             @PathVariable String entityCode,
             @PathVariable String listKey,

@@ -49,6 +49,15 @@ public class EntityEmbedNativeFormRuntimeAdapter
         return currentFormTarget(null, formId);
     }
 
+    /** 节点表单来源由流程运行时按活动任务与发布绑定证明，和根表单的组件引用无关。 */
+    @Override
+    public VerifiedTarget authorizeTaskTarget(String entityCode, String formId, String recordId,
+            String processInstanceId, String taskId) {
+        releaseService.authorizeRuntimeContext(formId, Map.of("taskId", taskId,
+                "processInstanceId", processInstanceId, "entityCode", entityCode, "recordId", recordId));
+        return currentFormTarget(entityCode, formId);
+    }
+
     /**
      * 精确解析固定 Form Release，并校验其实体归属。
      *

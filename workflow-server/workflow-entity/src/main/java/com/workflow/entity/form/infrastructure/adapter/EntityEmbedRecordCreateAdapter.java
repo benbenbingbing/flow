@@ -82,11 +82,11 @@ public class EntityEmbedRecordCreateAdapter implements EmbedRecordCreatePort {
         capabilityService.requireStandardPermission(
                 target.entityCode(), EntityPermissionAction.CREATE);
 
-        ResolvedEntityFormRelease pinned = releaseService.resolveRuntimeFormRelease(
+        ResolvedEntityFormRelease resolved = releaseService.resolveRuntimeFormRelease(
                 target.formId(), target.formReleaseId(),
                 target.formReleaseVersion(),
                 UiRuntimeResolutionContext.historical(null, null));
-        EntityForm form = requirePinnedForm(target, pinned);
+        EntityForm form = requireMatchingForm(target, resolved);
 
         String traceKey = "embed_create_" + command.idempotencyRecordId();
         FormSubmissionExecutionContext submissionContext =
@@ -151,23 +151,24 @@ public class EntityEmbedRecordCreateAdapter implements EmbedRecordCreatePort {
     }
 
     /**
-     * 校验并获取固定表单；不满足约束时阻止后续处理。
+     * 核对本次 Embed 的发布坐标和表单归属，避免按新配置提交旧页面的数据。
      *
      * @param target 目标，作为 {@code findByEntityCode} 的输入影响后续处理
      * @param resolved 已解析，供本方法校验并获取固定表单时使用
      * @return 校验并获取后的固定表单结果，供调用方继续处理
      * @throws IllegalStateException 当前业务状态不允许继续处理时抛出
      */
-    private EntityForm requirePinnedForm(
+    private EntityForm requireMatchingForm(
             EmbedRecordCreatePort.Target target,
             ResolvedEntityFormRelease resolved) {
         EntityForm form = resolved == null ? null : resolved.form();
-        if (form == null || !resolved.pinned()
+        // Flow 当前发布配置固定返回 pinned=false，提交约束由表单 ID、内容摘要和版本承担。
+        if (form == null
                 || !Objects.equals(target.formId(), form.getId())
                 || !Objects.equals(target.formReleaseId(), resolved.releaseId())
                 || !Objects.equals(target.formReleaseVersion(),
                         resolved.releaseVersion())) {
-            throw new IllegalStateException("Embed 固定表单发布版本无效");
+            throw new IllegalStateException("Embed 表单发布坐标与当前配置不一致");
         }
         EntityDefinition definition = definitionMapper
                 .findByEntityCode(target.entityCode())

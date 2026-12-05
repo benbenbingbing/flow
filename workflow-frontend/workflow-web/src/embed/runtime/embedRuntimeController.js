@@ -115,11 +115,6 @@ function normalizeError(error, { phase = '', recoverable = false } = {}) {
     message = '启动凭证已失效，请从宿主系统重新打开'
     relaunchRequired = true
     recoverable = false
-  } else if (errorCode === 'EMBED_SESSION_LIMIT_EXCEEDED') {
-    category = 'SESSION'
-    message = '并发会话已达上限，请关闭其他窗口后重新打开'
-    relaunchRequired = true
-    recoverable = false
   } else if (IDENTITY_ERROR_CODES.has(errorCode)) {
     category = 'IDENTITY'
     message = '当前账号未绑定或已禁用，请联系管理员'
@@ -608,7 +603,7 @@ export function createEmbedRuntimeController({
       return
     }
     if (message.type === EMBED_BRIDGE_MESSAGE_TYPES.DESTROY) {
-      // destroy ACK 是服务端 slot 已释放的完成语义，不是“已收到命令”。
+      // destroy ACK 确认服务端会话已经结束，宿主可以据此反馈注销结果。
       // 保留 Bridge 到 ACK 投递完成，由宿主 SDK 在收到关联 ACK 后拆 iframe。
       destroy({
         requireLogoutConfirmation: true,
@@ -1106,7 +1101,7 @@ export function createEmbedRuntimeController({
   }
 
   /**
-   * 终止 Runtime；宿主 destroy 命令使用严格确认模式，只有 DELETE Session
+   * 终止 Runtime；宿主 destroy 命令使用严格确认模式，只有 Session Logout
    * 成功（或本次从未签发 Session）才解析 Promise。组件卸载仍是 best effort，
    * 服务端 idle/absolute timeout 和 reaper 作为最终兜底。
    */
@@ -1173,7 +1168,7 @@ export function createEmbedRuntimeController({
     })()
 
     // 严格模式失败后保留 Token/Bridge，允许重复 destroy 命令再次尝试。
-    // SDK 端超时会强制拆除 iframe 并 reject，宿主不得继续新 Launch。
+    // SDK 端超时会强制拆除 iframe 并 reject，由宿主提示注销结果仍未确认。
     if (requireLogoutConfirmation) {
       destroyPromise = destroyPromise.catch(error => {
         destroyPromise = null

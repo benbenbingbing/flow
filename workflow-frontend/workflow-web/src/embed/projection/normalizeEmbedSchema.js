@@ -433,6 +433,26 @@ export function normalizeEmbedNativeRuntimeTarget(rawTarget, view) {
     context: normalizeNativeRuntimeContext(rawTarget.context),
     runtimeContext: normalizeNativeRuntimeContext(rawTarget.runtimeContext)
   }
+  if (rawTarget.formMode != null) {
+    if (target.mode !== 'VIEW' || !['EDIT', 'APPROVE'].includes(rawTarget.formMode)) {
+      throw new EmbedSchemaError('Embed 表单操作无效', 'EMBED_BOOTSTRAP_TARGET_INVALID')
+    }
+    target.formMode = rawTarget.formMode
+  }
+  if (target.formMode === 'APPROVE') {
+    const tasks = Array.isArray(rawTarget.approvalTasks) ? rawTarget.approvalTasks : []
+    const choices = new Map()
+    for (const task of tasks) {
+      const taskId = normalizeResourceId(task?.taskId)
+      if (taskId) choices.set(taskId, Object.freeze({
+        taskId, taskName: typeof task.taskName === 'string' ? task.taskName : ''
+      }))
+    }
+    if (!target.processInstanceId || choices.size === 0) {
+      throw new EmbedSchemaError('Embed 审批目标缺少可办理待办', 'EMBED_BOOTSTRAP_TARGET_INVALID')
+    }
+    target.approvalTasks = Object.freeze([...choices.values()])
+  }
   return Object.freeze(target)
 }
 

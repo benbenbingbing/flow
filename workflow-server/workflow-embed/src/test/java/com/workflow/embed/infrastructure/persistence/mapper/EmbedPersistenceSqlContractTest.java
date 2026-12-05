@@ -4,12 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.workflow.embed.application.port.EmbedTrafficControlPort;
 import com.workflow.embed.domain.EmbedSessionExchangePlan;
 import com.workflow.embed.infrastructure.persistence.adapter.MyBatisEmbedSessionExchangeAdapter;
 import com.workflow.embed.infrastructure.persistence.adapter.MyBatisEmbedSessionPersistenceAdapter;
 import com.workflow.embed.infrastructure.persistence.adapter.MyBatisEmbedMaintenanceAdapter;
-import com.workflow.embed.infrastructure.persistence.adapter.MyBatisEmbedTrafficControlAdapter;
 import com.workflow.embed.application.session.EmbedSessionTerminationService;
 import com.workflow.embed.application.audit.EmbedLifecycleAudit.Operator;
 import com.workflow.embed.application.audit.EmbedAuditCorrelation;
@@ -35,7 +33,7 @@ class EmbedPersistenceSqlContractTest {
 
         assertTrue(sql.contains("launch_code_digest"));
         assertTrue(sql.contains("context_ciphertext"));
-        assertTrue(sql.contains("subject_digest"));
+        assertTrue(sql.contains("identity_source_key"));
         assertTrue(sql.contains("ui_form_presentation"));
         assertTrue(sql.contains("#{uiFormPresentation}"));
         assertFalse(sql.contains("launch_code,"));
@@ -45,15 +43,15 @@ class EmbedPersistenceSqlContractTest {
         String configuration = sql(findByName(
                 EmbedLaunchPersistenceMapper.class, "findConfiguration")
                 .getAnnotation(Select.class).value());
-        assertTrue(configuration.contains("g.launch_limit_per_minute"));
-        assertTrue(configuration.contains("g.runtime_limit_per_minute"));
-        assertTrue(configuration.contains("g.max_concurrency"));
-        assertTrue(configuration.contains("v.draft_config_json AS current_config_json"));
+        assertFalse(configuration.contains("g.launch_limit_per_minute"));
+        assertFalse(configuration.contains("g.runtime_limit_per_minute"));
+        assertFalse(configuration.contains("g.max_concurrency"));
+        assertTrue(configuration.contains("g.view_id = v.id"));
         assertFalse(configuration.contains("published_release_id"));
         assertFalse(configuration.contains("revision_mode"));
         assertFalse(configuration.contains("pinned_revision"));
         assertFalse(configuration.contains("FOR UPDATE"),
-                "quota preflight must not retain locks before REQUIRES_NEW accounting");
+                "candidate lookup must precede the locked read of the selected grant");
 
         String lockedConfiguration = sql(findByName(
                 EmbedLaunchPersistenceMapper.class, "lockConfiguration")
@@ -61,16 +59,12 @@ class EmbedPersistenceSqlContractTest {
         assertTrue(lockedConfiguration.contains("FOR UPDATE"),
                 "final Launch issuance must reload and lock its security configuration");
         assertTrue(lockedConfiguration.contains(
-                "v.draft_config_json AS current_config_json"));
+                "g.application_id = a.id"));
     }
 
     @Test
-    void exchangeUsesGuardedCounterAndConditionalOneTimeLaunchConsumption()
+    void exchangeUsesConditionalOneTimeLaunchConsumption()
             throws Exception {
-        String counter = updateSql(
-                EmbedSessionExchangeMapper.class,
-                "incrementCounter",
-                String.class, String.class, int.class, LocalDateTime.class);
         String consume = updateSql(
                 EmbedSessionExchangeMapper.class,
                 "consumeLaunch",
@@ -80,7 +74,6 @@ class EmbedPersistenceSqlContractTest {
                 EmbedSessionExchangePlan.class, LocalDateTime.class,
                 LocalDateTime.class, LocalDateTime.class);
 
-        assertTrue(counter.contains("active_count < #{limit}"));
         assertTrue(consume.contains("status = 'ISSUED'"));
         assertTrue(consume.contains("expires_at > #{now}"));
         assertTrue(consume.contains("launch_code_digest = #{launchCodeDigest}"));
@@ -90,7 +83,7 @@ class EmbedPersistenceSqlContractTest {
         assertTrue(insert.contains("ui_form_presentation"));
         assertTrue(insert.contains("#{plan.candidate.launch.uiFormPresentation}"));
         assertFalse(insert.contains("access_token"));
-        assertTrue(insert.contains("slot_released"));
+        assertFalse(insert.contains("slot_released"));
     }
 
     @Test
@@ -101,11 +94,11 @@ class EmbedPersistenceSqlContractTest {
     }
 
     @Test
-    void allExchangeSecurityRootsAndCounterAndLaunchHaveForUpdateLocks()
+    void allExchangeSecurityRootsAndLaunchHaveForUpdateLocks()
             throws Exception {
         for (String method : new String[]{
-                "lockApplication", "lockView", "lockGrant", "lockProvider",
-                "lockBinding", "lockFlowUser", "lockCounter", "lockLaunch"}) {
+                "lockApplication", "lockView", "lockGrant",
+                "lockSourceUser", "lockFlowUser", "lockLaunch"}) {
             Method reflected = findByName(EmbedSessionExchangeMapper.class, method);
             assertTrue(sql(reflected.getAnnotation(Select.class).value()).contains("FOR UPDATE"),
                     method + " must retain its row lock");
@@ -113,25 +106,21 @@ class EmbedPersistenceSqlContractTest {
     }
 
     @Test
-    void terminationUsesSlotGuardAndNeverDecrementsBelowZero() throws Exception {
+    void terminationUsesActiveStatusGuardAndRecordsTerminationTime() throws Exception {
         String terminate = updateSqlByName(
                 EmbedSessionPersistenceMapper.class, "terminateActive");
-        String decrement = updateSqlByName(
-                EmbedSessionPersistenceMapper.class, "decrementCounter");
 
         assertTrue(terminate.contains("status = 'ACTIVE'"));
-        assertTrue(terminate.contains("slot_released = 0"));
-        assertTrue(decrement.contains("CASE WHEN active_count > 0 THEN active_count - 1 ELSE 0 END"));
+        assertTrue(terminate.contains("terminated_at = #{now}"));
     }
 
     @Test
-    void expiryScanIsBoundedAndOnlySelectsUnreleasedActiveSessions() {
+    void expiryScanIsBoundedAndOnlySelectsActiveSessions() {
         var bound = boundSelect(EmbedSessionPersistenceMapper.class, "findExpiredTokenDigests",
                 java.util.Map.of("now", LocalDateTime.of(2026, 1, 1, 0, 0), "limit", 37));
         String scan = bound.getSql().replaceAll("\\s+", " ").trim();
 
         assertTrue(scan.contains("status = 'ACTIVE'"));
-        assertTrue(scan.contains("slot_released = 0"));
         assertTrue(scan.contains("idle_expires_at <= ?"));
         assertTrue(scan.contains("absolute_expires_at <= ?"));
         assertTrue(scan.endsWith("LIMIT ?"));
@@ -141,17 +130,16 @@ class EmbedPersistenceSqlContractTest {
     }
 
     @Test
-    void runtimeAuthenticationReloadsAllLiveBindingActorCoordinates() {
+    void runtimeAuthenticationReloadsTheActiveSynchronizedUser() {
         for (String method : new String[]{"findByTokenDigest", "findById"}) {
             String statement = sql(findByName(
                     EmbedSessionPersistenceMapper.class, method)
                     .getAnnotation(Select.class).value());
-            assertTrue(statement.contains(
-                    "b.application_id AS current_binding_application_id"));
-            assertTrue(statement.contains(
-                    "b.identity_provider_id AS current_binding_identity_provider_id"));
-            assertTrue(statement.contains(
-                    "b.flow_user_id AS current_binding_flow_user_id"));
+            assertTrue(statement.contains("b.source_key = s.identity_source_key"));
+            assertTrue(statement.contains("b.binding_status = 'ACTIVE'"));
+            assertTrue(statement.contains("b.source_enabled = 1"));
+            assertTrue(statement.contains("b.local_allowed = 1"));
+            assertTrue(statement.contains("b.local_id = s.flow_user_id"));
         }
     }
 
@@ -180,10 +168,10 @@ class EmbedPersistenceSqlContractTest {
         assertTrue(erase.contains("context_ciphertext = '{}'"));
         assertTrue(erase.contains("context_cipher_key_version = 'embed-erased-v1'"));
         assertTrue(erase.contains("context_digest = '0000000000000000000000000000000000000000000000000000000000000000'"));
-        assertTrue(erase.contains("slot_released = 1"));
+        assertTrue(erase.contains("terminated_at <= ?"));
         assertTrue(receipts.contains("NOT EXISTS"));
         assertTrue(receipts.contains("integration_idempotency_record"));
-        assertTrue(sessions.contains("slot_released = 1"));
+        assertTrue(sessions.contains("terminated_at <= ?"));
         assertTrue(launches.contains("NOT EXISTS"));
         assertTrue(launches.contains("update_time <= ?"));
         assertTrue(launches.contains("s.launch_id = embed_launch.id"));
@@ -196,32 +184,6 @@ class EmbedPersistenceSqlContractTest {
                 "cutoff", java.time.LocalDateTime.of(2026, 9, 1, 0, 0), "limit", 37));
         assertEquals("limit", bound.getParameterMappings().get(bound.getParameterMappings().size() - 1).getProperty());
         return bound.getSql().replaceAll("\\s+", " ").trim();
-    }
-
-    @Test
-    void counterReconciliationIsBoundedKeysetReadOnlyAndNeverRepairsRows() {
-        var parameters = java.util.Map.of("afterGrantId", "grant-1", "afterFlowUserId", "user-1", "limit", 37);
-        var counterBound = boundSelect(EmbedMaintenanceMapper.class, "selectStoredCounterPage", parameters);
-        var activeBound = boundSelect(EmbedMaintenanceMapper.class, "inspectActiveSessionPairPage", parameters);
-        String counters = counterBound.getSql().replaceAll("\\s+", " ").trim();
-        String activePairs = activeBound.getSql().replaceAll("\\s+", " ").trim();
-        assertEquals(java.util.List.of("afterGrantId", "afterGrantId", "afterFlowUserId"),
-                counterBound.getParameterMappings().subList(0, 3).stream().map(org.apache.ibatis.mapping.ParameterMapping::getProperty).toList());
-        assertEquals(4, counterBound.getParameterMappings().size());
-        assertTrue(counters.endsWith("LIMIT ?"));
-        assertEquals(java.util.List.of("afterGrantId", "afterGrantId", "afterFlowUserId", "limit"),
-                activeBound.getParameterMappings().stream().map(org.apache.ibatis.mapping.ParameterMapping::getProperty).toList());
-        assertTrue(com.baomidou.mybatisplus.core.metadata.IPage.class.isAssignableFrom(
-                findByName(EmbedMaintenanceMapper.class, "selectStoredCounterPage").getParameterTypes()[0]));
-        assertTrue(activePairs.contains("LIMIT 0, ?"));
-        for (String statement : new String[]{counters, activePairs}) {
-            assertFalse(statement.contains("FOR UPDATE"));
-            assertFalse(statement.startsWith("UPDATE"));
-        }
-        assertTrue(counters.contains("s.status = 'ACTIVE'"));
-        assertTrue(counters.contains("s.slot_released = 0"));
-        assertTrue(activePairs.contains("GROUP BY s.grant_id, s.flow_user_id"));
-        assertTrue(activePairs.contains("LEFT JOIN embed_session_counter"));
     }
 
     /** 检查 MyBatis 渲染后的语句与绑定参数，避免把源码中的 XML/方言表达式误当 SQL。 */
@@ -290,66 +252,6 @@ class EmbedPersistenceSqlContractTest {
             assertTrue(transaction != null, method.getName());
             assertTrue(transaction.propagation() == Propagation.REQUIRES_NEW,
                     method.getName());
-        }
-    }
-
-    @Test
-    void trafficSqlKeepsRateAndLeaseScopeCrossPodAtomic() {
-        String applicationLock = sql(findByName(
-                EmbedTrafficControlMapper.class, "lockApplication")
-                .getAnnotation(Select.class).value());
-        String lock = sql(findByName(
-                EmbedTrafficControlMapper.class, "lockGrant")
-                .getAnnotation(Select.class).value());
-        String increment = sql(findByName(
-                EmbedTrafficControlMapper.class, "incrementRateBucket")
-                .getAnnotation(Update.class).value());
-        String active = sql(findByName(
-                EmbedTrafficControlMapper.class, "countActiveRuntimeLeases")
-                .getAnnotation(Select.class).value());
-        String cleanup = sql(findByName(
-                EmbedTrafficControlMapper.class, "deleteExpiredRuntimeLeases")
-                .getAnnotation(Delete.class).value());
-        String insert = sql(findByName(
-                EmbedTrafficControlMapper.class, "insertRuntimeLease")
-                .getAnnotation(Insert.class).value());
-        String release = sql(findByName(
-                EmbedTrafficControlMapper.class, "releaseRuntimeLease")
-                .getAnnotation(Delete.class).value());
-
-        assertTrue(applicationLock.contains("FOR UPDATE"));
-        assertTrue(lock.contains("application_id = #{applicationId}"));
-        assertTrue(lock.contains("FOR UPDATE"));
-        assertTrue(increment.contains("request_count = request_count + 1"));
-        assertTrue(increment.contains("bucket_key = #{bucketKey} AND window_epoch = #{windowEpoch}"));
-        assertTrue(active.contains("application_id = #{applicationId}"));
-        assertTrue(active.contains("scope_key = #{scopeKey}"));
-        assertTrue(cleanup.contains("scope_key = #{scopeKey}"));
-        assertTrue(insert.contains("application_id, scope_key"));
-        assertTrue(release.contains("scope_key LIKE '" + EmbedTrafficControlMapper.RUNTIME_SCOPE_PREFIX + "%'"));
-        assertFalse(release.contains("&lt;"));
-    }
-
-    @Test
-    void trafficAcquisitionAndReleaseUseIndependentTransactions() throws Exception {
-        for (Method method : new Method[]{
-                MyBatisEmbedTrafficControlAdapter.class.getMethod(
-                        "consumeLaunch", String.class, String.class),
-                MyBatisEmbedTrafficControlAdapter.class.getMethod(
-                        "consumeExchange", String.class, String.class),
-                MyBatisEmbedTrafficControlAdapter.class.getMethod(
-                        "acquireRuntime", String.class, String.class, String.class,
-                        EmbedTrafficControlPort.RuntimeRequestClass.class),
-                MyBatisEmbedTrafficControlAdapter.class.getMethod(
-                        "releaseRuntime", EmbedTrafficControlPort.RuntimeLease.class)}) {
-            Transactional transaction = method.getAnnotation(Transactional.class);
-            assertTrue(transaction != null, method.getName() + " must be transactional");
-            assertTrue(transaction.propagation() == Propagation.REQUIRES_NEW,
-                    method.getName() + " must not join a business transaction");
-            if (!"releaseRuntime".equals(method.getName())) {
-                assertTrue(transaction.noRollbackFor().length == 1,
-                        method.getName() + " must retain rejected-attempt rate accounting");
-            }
         }
     }
 

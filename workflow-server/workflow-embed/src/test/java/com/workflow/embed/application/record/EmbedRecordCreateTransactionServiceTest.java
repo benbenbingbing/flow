@@ -132,7 +132,7 @@ class EmbedRecordCreateTransactionServiceTest {
 
     private static Authorization authorization() {
         AuthenticatedEmbedSession session = new AuthenticatedEmbedSession(
-                "session-1", "app-1", "grant-1", "provider-1", "binding-1",
+                "session-1", "app-1", "grant-1", "binding-1",
                 "view-1", "release-1", "user-1", "zhangsan",
                 "https://portal.example.com", "channel-1234567890", "CREATE",
                 null, Map.of(), Set.of("RECORD_CREATE"),

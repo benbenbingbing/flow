@@ -18,6 +18,7 @@ package com.workflow.embed.domain;
  * @param initialData 初始数据，保存在对象中供后续校验、查询或展示
  * @param parameters 参数集合，保存在对象中供后续校验、查询或展示
  * @param context 执行上下文，向后续嵌入式原生表单目标步骤传递身份、配置或状态
+ * @param recordListKey 记录读取时实际使用的数据范围，直开表单可使用实体默认列表而不具有列表发布坐标
  */
 public record EmbedNativeFormTarget(
         String entityCode,
@@ -32,5 +33,15 @@ public record EmbedNativeFormTarget(
         String processInstanceId,
         java.util.Map<String, Object> initialData,
         java.util.Map<String, Object> parameters,
-        java.util.Map<String, Object> context) {
+        java.util.Map<String, Object> context,
+        String recordListKey) {
+
+    /** 发布目标和关联目标按其已有坐标定位，直接记录授权时再保存实际使用的列表。 */
+    public EmbedNativeFormTarget(String entityCode, String formId, String formReleaseId, Integer formReleaseVersion,
+            String listKey, String listReleaseId, Integer listReleaseVersion, String entryMode, String recordId,
+            String processInstanceId, java.util.Map<String, Object> initialData, java.util.Map<String, Object> parameters,
+            java.util.Map<String, Object> context) {
+        this(entityCode, formId, formReleaseId, formReleaseVersion, listKey, listReleaseId, listReleaseVersion,
+                entryMode, recordId, processInstanceId, initialData, parameters, context, null);
+    }
 }

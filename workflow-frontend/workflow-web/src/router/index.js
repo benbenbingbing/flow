@@ -153,9 +153,7 @@ const routes = [
       },
       {
         path: '/manual/embed-integration',
-        name: 'EmbedIntegrationManual',
-        component: () => import('@/views/manual/EmbedIntegrationManual.vue'),
-        meta: { title: '嵌入集成手册' }
+        redirect: '/manual/open-integration'
       },
       // 流程进度查看
       {
@@ -297,20 +295,6 @@ const routes = [
         meta: {
           title: '开放集成',
           requiredPermissions: ['system:integration:view']
-        }
-      },
-      {
-        path: '/system/embed-management',
-        name: 'EmbedManagement',
-        component: () => import('@/views/system/EmbedManagement.vue'),
-        meta: {
-          title: '嵌入集成',
-          requiredPermissions: [
-            'system:embed:view',
-            'system:embed:manage',
-            'system:embed:identity-manage',
-            'system:embed:session-revoke'
-          ]
         }
       },
       {

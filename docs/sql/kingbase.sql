@@ -1,4 +1,6 @@
 -- KingbaseES V8 平台基础表空库初始化脚本。
+-- 2026-12-05 同步至 V155，合并开放集成和嵌入接入手册菜单。
+-- 2026-12-05 同步至 V154，移除开放集成请求配额及嵌入活跃会话计数。
 -- 2026-12-03 同步至 V151，新增实体列表入口数据权限配置表。
 -- 2026-11-25 同步至 V146，动态实体提交人字段升级为用户单选关系；空库结构及种子不变。
 -- 2026-11-26 同步至 V147，新增供通用下拉使用的实体状态只读接口种子。
@@ -1227,136 +1229,56 @@ CREATE TABLE "config_migration_asset_dependency" (
   CONSTRAINT "pk_config_migration_asset_dependency_config_migration_4b442a3e" PRIMARY KEY ("id")
 );
 
-CREATE TABLE "embed_allowed_origin" (
-  "grant_id" varchar(64) NOT NULL,
-  "origin" varchar(255) NOT NULL,
-  "create_time" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  CONSTRAINT "pk_embed_allowed_origin_embed_allowed_origin" PRIMARY KEY ("grant_id", "origin"),
-  CONSTRAINT "ck_embed_allowed_origin_chk_embed_allowed_origin_format" CHECK (("origin" ~ '^https://[^/?#]+$'))
-);
+
 
 CREATE TABLE "embed_application_grant" (
   "id" varchar(64) NOT NULL,
+  "entity_code" varchar(100) NOT NULL,
+  "resource_target" varchar(206) NOT NULL,
   "application_id" varchar(64) NOT NULL,
   "view_id" varchar(64) NOT NULL,
-  "identity_provider_id" varchar(64) NOT NULL,
   "status" varchar(16) NOT NULL DEFAULT 'ACTIVE',
-  "trusted_subject_assertion" smallint NOT NULL DEFAULT '0',
-  "revision_mode" varchar(16) NOT NULL DEFAULT 'FOLLOW_ACTIVE',
-  "pinned_revision" bigint,
   "capability_ceiling_json" text NOT NULL,
-  "max_active_sessions_per_user" integer NOT NULL DEFAULT '1',
   "max_session_seconds" integer NOT NULL DEFAULT '1800',
-  "launch_limit_per_minute" integer NOT NULL DEFAULT '60',
-  "runtime_limit_per_minute" integer NOT NULL DEFAULT '600',
-  "max_concurrency" integer NOT NULL DEFAULT '10',
   "expires_at" timestamp(6),
-  "lock_version" bigint NOT NULL DEFAULT '1',
   "security_version" bigint NOT NULL DEFAULT '1',
   "create_by" varchar(64) NOT NULL,
   "create_time" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   "update_by" varchar(64) NOT NULL,
   "update_time" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  "revoked_by" varchar(64),
-  "revoked_at" timestamp(6),
   CONSTRAINT "pk_embed_application_grant_embed_application_grant" PRIMARY KEY ("id"),
   CONSTRAINT "ck_embed_application_grant_chk_embed_grant_capabilities" CHECK ((flow_sql_is_json("capability_ceiling_json") and (length("capability_ceiling_json") <= 65536))),
-  CONSTRAINT "ck_embed_application_grant_chk_embed_grant_limits" CHECK ((("max_active_sessions_per_user" between 1 and 10000) and ("max_session_seconds" between 60 and 86400) and ("launch_limit_per_minute" between 1 and 10000) and ("runtime_limit_per_minute" between 1 and 100000) and ("max_concurrency" between 1 and 1000))),
-  CONSTRAINT "ck_embed_application_grant_chk_embed_grant_revision_mode" CHECK (((("revision_mode" = 'FOLLOW_ACTIVE') and ("pinned_revision" is null)) or (("revision_mode" = 'PINNED') and ("pinned_revision" > 0)))),
-  CONSTRAINT "ck_embed_application_grant_chk_embed_grant_revocation" CHECK (((("status" = 'REVOKED') and ("revoked_by" is not null) and ("revoked_at" is not null)) or (("status" <> 'REVOKED') and ("revoked_by" is null) and ("revoked_at" is null)))),
+  CONSTRAINT "chk_embed_grant_session_ttl" CHECK ("max_session_seconds" BETWEEN 60 AND 86400),
   CONSTRAINT "ck_embed_application_grant_chk_embed_grant_status" CHECK (("status" in ('ACTIVE','DISABLED','REVOKED'))),
-  CONSTRAINT "ck_embed_application_grant_chk_embed_grant_trusted_subject" CHECK (("trusted_subject_assertion" in (0,1))),
-  CONSTRAINT "ck_embed_application_grant_chk_embed_grant_versions" CHECK ((("lock_version" > 0) and ("security_version" > 0)))
+  CONSTRAINT "ck_embed_application_grant_chk_embed_grant_versions" CHECK ("security_version" > 0)
 );
 
 CREATE TABLE "embed_assertion_replay" (
-  "provider_id" varchar(64) NOT NULL,
+  "application_id" varchar(64) NOT NULL,
   "jti_digest" char(64) NOT NULL,
   "expires_at" timestamp(6) NOT NULL,
   "create_time" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   "update_time" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  CONSTRAINT "pk_embed_assertion_replay_embed_assertion_replay" PRIMARY KEY ("provider_id", "jti_digest"),
+  CONSTRAINT "pk_embed_assertion_replay_embed_assertion_replay" PRIMARY KEY ("application_id", "jti_digest"),
   CONSTRAINT "ck_embed_assertion_replay_chk_embed_assertion_replay_digest" CHECK (("jti_digest" ~ '^[0-9a-f]{64}$')),
   CONSTRAINT "ck_embed_assertion_replay_chk_embed_assertion_replay_expiry" CHECK (("expires_at" > "create_time"))
 );
 
-CREATE TABLE "embed_external_identity_binding" (
-  "id" varchar(64) NOT NULL,
-  "application_id" varchar(64) NOT NULL,
-  "identity_provider_id" varchar(64) NOT NULL,
-  "subject_digest" char(64) NOT NULL,
-  "subject_digest_key_version" varchar(64) NOT NULL,
-  "subject_hint" varchar(128) NOT NULL,
-  "flow_user_id" varchar(64) NOT NULL,
-  "status" varchar(16) NOT NULL DEFAULT 'ACTIVE',
-  "binding_version" bigint NOT NULL DEFAULT '1',
-  "effective_at" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  "expires_at" timestamp(6),
-  "create_by" varchar(64) NOT NULL,
-  "create_time" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  "update_by" varchar(64) NOT NULL,
-  "update_time" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  "revoked_by" varchar(64),
-  "revoked_at" timestamp(6),
-  CONSTRAINT "pk_embed_external_identity_binding_embed_external_ide_87243232" PRIMARY KEY ("id"),
-  CONSTRAINT "ck_embed_external_identity_binding_chk_embed_binding_digest" CHECK (("subject_digest" ~ '^[0-9a-f]{64}$')),
-  CONSTRAINT "ck_embed_external_identity_binding_chk_embed_binding__4b01a806" CHECK (((("status" = 'REVOKED') and ("revoked_by" is not null) and ("revoked_at" is not null)) or (("status" <> 'REVOKED') and ("revoked_by" is null) and ("revoked_at" is null)))),
-  CONSTRAINT "ck_embed_external_identity_binding_chk_embed_binding_status" CHECK (("status" in ('ACTIVE','DISABLED','REVOKED'))),
-  CONSTRAINT "ck_embed_external_identity_binding_chk_embed_binding_version" CHECK (("binding_version" > 0)),
-  CONSTRAINT "ck_embed_external_identity_binding_chk_embed_binding_window" CHECK ((("expires_at" is null) or ("expires_at" > "effective_at")))
-);
 
-CREATE TABLE "embed_identity_provider" (
-  "id" varchar(64) NOT NULL,
-  "name" varchar(128) NOT NULL,
-  "type" varchar(32) NOT NULL,
-  "status" varchar(16) NOT NULL DEFAULT 'ACTIVE',
-  "issuer" varchar(500),
-  "issuer_uniqueness_key" varchar(500) GENERATED ALWAYS AS (coalesce("issuer",'<trusted-external-id>')) STORED,
-  "subject_namespace" varchar(128) NOT NULL,
-  "audiences_json" text NOT NULL,
-  "algorithms_json" text NOT NULL,
-  "jwks_mode" varchar(32),
-  "jwks_json" text,
-  "jwks_url" varchar(2048),
-  "clock_skew_seconds" integer NOT NULL DEFAULT '30',
-  "max_assertion_lifetime_seconds" integer NOT NULL DEFAULT '60',
-  "key_version" bigint NOT NULL DEFAULT '1',
-  "lock_version" bigint NOT NULL DEFAULT '1',
-  "security_version" bigint NOT NULL DEFAULT '1',
-  "create_by" varchar(64) NOT NULL,
-  "create_time" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  "update_by" varchar(64) NOT NULL,
-  "update_time" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  "revoked_by" varchar(64),
-  "revoked_at" timestamp(6),
-  CONSTRAINT "pk_embed_identity_provider_embed_identity_provider" PRIMARY KEY ("id"),
-  CONSTRAINT "ck_embed_identity_provider_chk_embed_provider_json" CHECK ((flow_sql_is_json("audiences_json") and flow_sql_is_json("algorithms_json") and (("jwks_json" is null) or flow_sql_is_json("jwks_json")) and (length("audiences_json") <= 65536) and (length("algorithms_json") <= 65536) and (("jwks_json" is null) or (length("jwks_json") <= 262144)))),
-  CONSTRAINT "ck_embed_identity_provider_chk_embed_provider_jwks_mode" CHECK ((("jwks_mode" is null) or ("jwks_mode" in ('STATIC_JWK_SET','REMOTE_JWKS')))),
-  CONSTRAINT "ck_embed_identity_provider_chk_embed_provider_material" CHECK (((("type" = 'SIGNED_JWT') and ("issuer" is not null) and ((("jwks_mode" = 'STATIC_JWK_SET') and ("jwks_json" is not null) and ("jwks_url" is null)) or (("jwks_mode" = 'REMOTE_JWKS') and ("jwks_json" is null) and ("jwks_url" like 'https://%')))) or (("type" = 'TRUSTED_EXTERNAL_ID') and ("issuer" is null) and ("jwks_mode" is null) and ("jwks_json" is null) and ("jwks_url" is null)))),
-  CONSTRAINT "ck_embed_identity_provider_chk_embed_provider_revocation" CHECK (((("status" = 'REVOKED') and ("revoked_by" is not null) and ("revoked_at" is not null)) or (("status" <> 'REVOKED') and ("revoked_by" is null) and ("revoked_at" is null)))),
-  CONSTRAINT "ck_embed_identity_provider_chk_embed_provider_status" CHECK (("status" in ('ACTIVE','DISABLED','REVOKED'))),
-  CONSTRAINT "ck_embed_identity_provider_chk_embed_provider_timing" CHECK ((("clock_skew_seconds" between 0 and 300) and ("max_assertion_lifetime_seconds" between 1 and 300))),
-  CONSTRAINT "ck_embed_identity_provider_chk_embed_provider_type" CHECK (("type" in ('SIGNED_JWT','TRUSTED_EXTERNAL_ID'))),
-  CONSTRAINT "ck_embed_identity_provider_chk_embed_provider_versions" CHECK ((("key_version" > 0) and ("lock_version" > 0) and ("security_version" > 0)))
-);
+
+
 
 CREATE TABLE "embed_launch" (
   "id" varchar(64) NOT NULL,
+  "identity_source_key" char(64) NOT NULL,
   "application_id" varchar(64) NOT NULL,
   "grant_id" varchar(64) NOT NULL,
   "view_id" varchar(64) NOT NULL,
   "view_release_id" varchar(64) NOT NULL,
-  "identity_provider_id" varchar(64) NOT NULL,
-  "provider_security_version" bigint NOT NULL,
   "application_version" bigint NOT NULL,
   "grant_security_version" bigint NOT NULL,
   "view_security_version" bigint NOT NULL,
   "flow_user_id" varchar(64) NOT NULL,
-  "identity_binding_id" varchar(64) NOT NULL,
-  "binding_version" bigint NOT NULL,
-  "subject_digest" char(64) NOT NULL,
-  "subject_digest_key_version" varchar(64) NOT NULL,
   "parent_origin" varchar(255) NOT NULL,
   "channel_id" varchar(128) NOT NULL,
   "entry_mode" varchar(16) NOT NULL,
@@ -1383,9 +1305,9 @@ CREATE TABLE "embed_launch" (
   "create_time" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   "update_time" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   CONSTRAINT "pk_embed_launch_embed_launch" PRIMARY KEY ("id"),
-  CONSTRAINT "ck_embed_launch_chk_embed_launch_context" CHECK ((flow_sql_is_json("context_ciphertext") and (length("context_ciphertext") <= 65536) and (char_length("context_cipher_key_version") > 0) and (char_length("context_digest_key_version") > 0) and (char_length("subject_digest_key_version") > 0))),
+  CONSTRAINT "ck_embed_launch_chk_embed_launch_context" CHECK ((flow_sql_is_json("context_ciphertext") and (length("context_ciphertext") <= 65536) and (char_length("context_cipher_key_version") > 0) and (char_length("context_digest_key_version") > 0))),
   CONSTRAINT "ck_embed_launch_chk_embed_launch_digest_keys" CHECK ((((("source_ip_digest" is null) and ("source_ip_digest_key_version" is null)) or (("source_ip_digest" is not null) and ("source_ip_digest_key_version" is not null))) and ((("user_agent_digest" is null) and ("user_agent_digest_key_version" is null)) or (("user_agent_digest" is not null) and ("user_agent_digest_key_version" is not null))))),
-  CONSTRAINT "ck_embed_launch_chk_embed_launch_digests" CHECK ((("subject_digest" ~ '^[0-9a-f]{64}$') and ("context_digest" ~ '^[0-9a-f]{64}$') and ("launch_code_digest" ~ '^[0-9a-f]{64}$') and (("source_ip_digest" is null) or ("source_ip_digest" ~ '^[0-9a-f]{64}$')) and (("user_agent_digest" is null) or ("user_agent_digest" ~ '^[0-9a-f]{64}$')))),
+  CONSTRAINT "ck_embed_launch_chk_embed_launch_digests" CHECK ((("context_digest" ~ '^[0-9a-f]{64}$') and ("launch_code_digest" ~ '^[0-9a-f]{64}$') and (("source_ip_digest" is null) or ("source_ip_digest" ~ '^[0-9a-f]{64}$')) and (("user_agent_digest" is null) or ("user_agent_digest" ~ '^[0-9a-f]{64}$')))),
   CONSTRAINT "ck_embed_launch_chk_embed_launch_entry" CHECK (((("entry_mode" in ('LIST','CREATE')) and ("record_id" is null)) or (("entry_mode" in ('VIEW','EDIT')) and ("record_id" is not null)))),
   CONSTRAINT "ck_embed_launch_chk_embed_launch_expiry" CHECK (("expires_at" > "create_time")),
   CONSTRAINT "ck_embed_launch_chk_embed_launch_form_presentation" CHECK (("ui_form_presentation" in ('seamless','dialog'))),
@@ -1393,7 +1315,7 @@ CREATE TABLE "embed_launch" (
   CONSTRAINT "ck_embed_launch_chk_embed_launch_origin" CHECK (("parent_origin" ~ '^https://[^/?#]+$')),
   CONSTRAINT "ck_embed_launch_chk_embed_launch_status" CHECK (("status" in ('ISSUED','CONSUMED','EXPIRED','REVOKED'))),
   CONSTRAINT "ck_embed_launch_chk_embed_launch_theme" CHECK (("ui_theme" in ('light','dark','system'))),
-  CONSTRAINT "ck_embed_launch_chk_embed_launch_versions" CHECK ((("provider_security_version" > 0) and ("application_version" >= 0) and ("grant_security_version" > 0) and ("view_security_version" > 0) and ("binding_version" > 0)))
+  CONSTRAINT "ck_embed_launch_chk_embed_launch_versions" CHECK ("application_version" >= 0 AND "grant_security_version" > 0 AND "view_security_version" > 0)
 );
 
 CREATE TABLE "embed_operation_receipt" (
@@ -1418,17 +1340,14 @@ CREATE TABLE "embed_operation_receipt" (
 
 CREATE TABLE "embed_session" (
   "id" varchar(64) NOT NULL,
+  "identity_source_key" char(64) NOT NULL,
   "session_token_digest" char(64) NOT NULL,
   "launch_id" varchar(64) NOT NULL,
   "application_id" varchar(64) NOT NULL,
   "grant_id" varchar(64) NOT NULL,
   "view_id" varchar(64) NOT NULL,
   "view_release_id" varchar(64) NOT NULL,
-  "identity_provider_id" varchar(64) NOT NULL,
-  "provider_security_version" bigint NOT NULL,
   "flow_user_id" varchar(64) NOT NULL,
-  "identity_binding_id" varchar(64) NOT NULL,
-  "binding_version" bigint NOT NULL,
   "parent_origin" varchar(255) NOT NULL,
   "channel_id" varchar(128) NOT NULL,
   "entry_mode" varchar(16) NOT NULL,
@@ -1447,8 +1366,7 @@ CREATE TABLE "embed_session" (
   "grant_security_version" bigint NOT NULL,
   "view_security_version" bigint NOT NULL,
   "status" varchar(16) NOT NULL DEFAULT 'ACTIVE',
-  "slot_released" smallint NOT NULL DEFAULT '0',
-  "slot_released_at" timestamp(6),
+  "terminated_at" timestamp(6),
   "issued_at" timestamp(6) NOT NULL,
   "last_seen_at" timestamp(6) NOT NULL,
   "idle_expires_at" timestamp(6) NOT NULL,
@@ -1468,46 +1386,23 @@ CREATE TABLE "embed_session" (
   CONSTRAINT "ck_embed_session_chk_embed_session_entry" CHECK (((("entry_mode" in ('LIST','CREATE')) and ("record_id" is null)) or (("entry_mode" in ('VIEW','EDIT')) and ("record_id" is not null)))),
   CONSTRAINT "ck_embed_session_chk_embed_session_form_presentation" CHECK (("ui_form_presentation" in ('seamless','dialog'))),
   CONSTRAINT "ck_embed_session_chk_embed_session_origin" CHECK (("parent_origin" ~ '^https://[^/?#]+$')),
-  CONSTRAINT "ck_embed_session_chk_embed_session_slot" CHECK (((("status" = 'ACTIVE') and ("slot_released" = 0) and ("slot_released_at" is null)) or (("status" in ('LOGGED_OUT','EXPIRED')) and ("slot_released" = 1) and ("slot_released_at" is not null) and ("revoked_at" is null) and ("revoke_reason" is null)) or (("status" = 'REVOKED') and ("slot_released" = 1) and ("slot_released_at" is not null) and ("revoked_at" is not null) and ("revoke_reason" is not null)))),
+  CONSTRAINT "chk_embed_session_termination" CHECK (("status" = 'ACTIVE' AND "terminated_at" IS NULL) OR ("status" IN ('LOGGED_OUT','EXPIRED') AND "terminated_at" IS NOT NULL AND "revoked_at" IS NULL AND "revoke_reason" IS NULL) OR ("status" = 'REVOKED' AND "terminated_at" IS NOT NULL AND "revoked_at" IS NOT NULL AND "revoke_reason" IS NOT NULL)),
   CONSTRAINT "ck_embed_session_chk_embed_session_status" CHECK (("status" in ('ACTIVE','LOGGED_OUT','EXPIRED','REVOKED'))),
   CONSTRAINT "ck_embed_session_chk_embed_session_theme" CHECK (("ui_theme" in ('light','dark','system'))),
   CONSTRAINT "ck_embed_session_chk_embed_session_time_window" CHECK ((("issued_at" <= "last_seen_at") and ("issued_at" < "idle_expires_at") and ("idle_expires_at" <= "absolute_expires_at"))),
-  CONSTRAINT "ck_embed_session_chk_embed_session_versions" CHECK ((("provider_security_version" > 0) and ("application_version" >= 0) and ("grant_security_version" > 0) and ("view_security_version" > 0) and ("binding_version" > 0)))
-);
-
-CREATE TABLE "embed_session_counter" (
-  "grant_id" varchar(64) NOT NULL,
-  "flow_user_id" varchar(64) NOT NULL,
-  "active_count" integer NOT NULL DEFAULT '0',
-  "lock_version" bigint NOT NULL DEFAULT '0',
-  "create_time" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  "update_time" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  CONSTRAINT "pk_embed_session_counter_embed_session_counter" PRIMARY KEY ("grant_id", "flow_user_id"),
-  CONSTRAINT "ck_embed_session_counter_chk_embed_session_counter_count" CHECK (("active_count" >= 0)),
-  CONSTRAINT "ck_embed_session_counter_chk_embed_session_counter_lock" CHECK (("lock_version" >= 0))
+  CONSTRAINT "ck_embed_session_chk_embed_session_versions" CHECK ("application_version" >= 0 AND "grant_security_version" > 0 AND "view_security_version" > 0)
 );
 
 CREATE TABLE "embed_view" (
   "id" varchar(64) NOT NULL,
   "view_key" varchar(100) NOT NULL,
-  "name" varchar(128) NOT NULL,
-  "description" varchar(500),
   "surface_type" varchar(16) NOT NULL,
-  "status" varchar(16) NOT NULL DEFAULT 'DRAFT',
-  "draft_config_json" text NOT NULL,
-  "draft_revision" bigint NOT NULL DEFAULT '1',
-  "published_release_id" varchar(64),
-  "lock_version" bigint NOT NULL DEFAULT '1',
+  "status" varchar(16) NOT NULL DEFAULT 'ACTIVE',
   "security_version" bigint NOT NULL DEFAULT '1',
-  "create_by" varchar(64) NOT NULL,
-  "create_time" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  "update_by" varchar(64) NOT NULL,
-  "update_time" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   CONSTRAINT "pk_embed_view_embed_view" PRIMARY KEY ("id"),
-  CONSTRAINT "ck_embed_view_chk_embed_view_draft_json" CHECK ((flow_sql_is_json("draft_config_json") and (length("draft_config_json") <= 262144))),
   CONSTRAINT "ck_embed_view_chk_embed_view_status" CHECK (("status" in ('DRAFT','ACTIVE','DISABLED','RETIRED'))),
   CONSTRAINT "ck_embed_view_chk_embed_view_surface" CHECK (("surface_type" in ('LIST','FORM'))),
-  CONSTRAINT "ck_embed_view_chk_embed_view_versions" CHECK ((("draft_revision" > 0) and ("lock_version" > 0) and ("security_version" > 0)))
+  CONSTRAINT "ck_embed_view_chk_embed_view_versions" CHECK ("security_version" > 0)
 );
 
 CREATE TABLE "embed_view_release" (
@@ -1531,7 +1426,6 @@ CREATE TABLE "embed_view_release" (
   "ui_config_json" text NOT NULL,
   "config_json" text NOT NULL,
   "config_hash" char(64) NOT NULL,
-  "release_note" varchar(500),
   "published_by" varchar(64) NOT NULL,
   "published_at" timestamp(6) NOT NULL,
   "create_time" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
@@ -2273,16 +2167,6 @@ CREATE TABLE "flw_ru_batch_part" (
   CONSTRAINT "pk_flw_ru_batch_part_flw_ru_batch_part" PRIMARY KEY ("id_")
 );
 
-CREATE TABLE "integration_api_request_lease" (
-  "lease_id" varchar(64) NOT NULL,
-  "application_id" varchar(64) NOT NULL,
-  "scope_key" varchar(128) NOT NULL DEFAULT '',
-  "expires_at" timestamp(6) NOT NULL,
-  "create_time" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  "update_time" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  CONSTRAINT "pk_integration_api_request_lease_integration_api_request_lease" PRIMARY KEY ("lease_id")
-);
-
 CREATE TABLE "integration_application" (
   "id" varchar(64) NOT NULL,
   "client_id" varchar(128) NOT NULL,
@@ -2290,8 +2174,6 @@ CREATE TABLE "integration_application" (
   "description" varchar(500),
   "owner_organization_id" varchar(64),
   "status" varchar(16) NOT NULL DEFAULT 'ACTIVE',
-  "rate_limit_per_minute" integer NOT NULL DEFAULT '60',
-  "max_concurrency" integer NOT NULL DEFAULT '10',
   "allowed_source_cidrs" text,
   "expires_at" timestamp(6),
   "version" bigint NOT NULL DEFAULT '0',
@@ -2301,10 +2183,33 @@ CREATE TABLE "integration_application" (
   "update_time" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   CONSTRAINT "pk_integration_application_integration_application" PRIMARY KEY ("id"),
   CONSTRAINT "ck_integration_application_chk_integration_application_cidrs" CHECK ((("allowed_source_cidrs" is null) or flow_sql_is_json("allowed_source_cidrs"))),
-  CONSTRAINT "ck_integration_application_chk_integration_applicatio_2f15421e" CHECK (("max_concurrency" between 1 and 1000)),
-  CONSTRAINT "ck_integration_application_chk_integration_applicatio_ba38d02b" CHECK (("rate_limit_per_minute" between 1 and 10000)),
   CONSTRAINT "ck_integration_application_chk_integration_application_status" CHECK (("status" in ('ACTIVE','DISABLED','REVOKED')))
 );
+
+CREATE TABLE "embed_application_setting" (
+  "application_id" varchar(64) NOT NULL,
+  "source_code" varchar(64) NOT NULL,
+  "parent_origin" varchar(255) NOT NULL,
+  "key_ciphertext" varchar(1024) NOT NULL,
+  "key_cipher_version" varchar(64) NOT NULL,
+  "edit_version" bigint DEFAULT 1 NOT NULL,
+  PRIMARY KEY ("application_id"),
+  CONSTRAINT "fk_embed_setting_application" FOREIGN KEY ("application_id") REFERENCES "integration_application" ("id") ON DELETE RESTRICT,
+  CONSTRAINT "chk_embed_setting_version" CHECK ("edit_version" > 0)
+);
+COMMENT ON TABLE "embed_application_setting" IS '应用嵌入接入设置表';
+COMMENT ON COLUMN "embed_application_grant"."entity_code" IS '授权实体编码，指定资源必须属于该实体。';
+COMMENT ON COLUMN "embed_application_grant"."resource_target" IS '资源坐标，星号表示该实体下所有已发布表单和列表。';
+COMMENT ON COLUMN "embed_launch"."identity_source_key" IS '同步用户的来源键，用于换取会话时复核身份。';
+COMMENT ON COLUMN "embed_session"."identity_source_key" IS '同步用户的来源键，用于每次会话鉴权复核身份。';
+COMMENT ON COLUMN "embed_application_setting"."application_id" IS '接入系统 ID，应用级嵌入设置的主键。';
+COMMENT ON COLUMN "embed_application_setting"."source_code" IS '外部身份同步来源编码，用于将宿主用户解析为 Flow 用户。';
+COMMENT ON COLUMN "embed_application_setting"."parent_origin" IS '获准承载嵌入页面的精确 HTTPS Origin。';
+COMMENT ON COLUMN "embed_application_setting"."key_ciphertext" IS '用户身份加密密钥的密文，仅供后端签发时解密。';
+COMMENT ON COLUMN "embed_application_setting"."key_cipher_version" IS '保护应用密钥时使用的平台密钥版本。';
+COMMENT ON COLUMN "embed_application_setting"."edit_version" IS '编辑版本，用于阻止并发保存覆盖。';
+CREATE INDEX "idx_embed_grant_resource" ON "embed_application_grant" ("application_id", "entity_code", "resource_target");
+ALTER TABLE "embed_assertion_replay" ADD CONSTRAINT "fk_embed_replay_application" FOREIGN KEY ("application_id") REFERENCES "integration_application" ("id") ON DELETE RESTRICT;
 
 CREATE TABLE "integration_application_credential" (
   "id" varchar(64) NOT NULL,
@@ -2347,16 +2252,6 @@ CREATE TABLE "integration_idempotency_record" (
   CONSTRAINT "ck_integration_idempotency_record_chk_integration_ide_49352946" CHECK (("request_hash" ~ '^[0-9a-f]{64}$')),
   CONSTRAINT "ck_integration_idempotency_record_chk_integration_ide_dac761d0" CHECK (((("status" = 'SUCCEEDED') and ("resource_type" is not null) and ("resource_id" is not null) and ("response_status" between 200 and 299) and ("response_body" is not null) and flow_sql_is_json("response_body")) or (("status" <> 'SUCCEEDED') and ("response_status" is null) and ("response_body" is null)))),
   CONSTRAINT "ck_integration_idempotency_record_chk_integration_ide_537b87b2" CHECK (("status" in ('PROCESSING','SUCCEEDED','FAILED_RETRYABLE')))
-);
-
-CREATE TABLE "integration_rate_limit_bucket" (
-  "bucket_key" char(64) NOT NULL,
-  "window_epoch" bigint NOT NULL,
-  "request_count" integer NOT NULL DEFAULT '0',
-  "create_time" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  "update_time" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  CONSTRAINT "pk_integration_rate_limit_bucket_integration_rate_limit_bucket" PRIMARY KEY ("bucket_key", "window_epoch"),
-  CONSTRAINT "ck_integration_rate_limit_bucket_chk_integration_rate_2e040ca5" CHECK (("request_count" >= 0))
 );
 
 CREATE TABLE "process_action" (
@@ -3917,7 +3812,7 @@ CREATE TABLE "sys_identity_source_binding" (
 );
 CREATE UNIQUE INDEX "uk_identity_source_local" ON "sys_identity_source_binding" ("object_type", "local_id");
 CREATE INDEX "idx_identity_parent" ON "sys_identity_source_binding" ("parent_source_key");
-COMMENT ON TABLE "sys_identity_source_binding" IS '外部数据对象到产品身份的映射；与 Embed 登录主体绑定分别维护';
+COMMENT ON TABLE "sys_identity_source_binding" IS '外部数据对象到 Flow 身份的映射，嵌入会话按用户来源键复核身份';
 COMMENT ON COLUMN "sys_identity_source_binding"."source_key" IS '对象类型、来源代码和外部 ID 的 SHA-256 主键；按精确 UTF-8 值生成以保留大小写语义';
 COMMENT ON COLUMN "sys_identity_source_binding"."source_code" IS '已授权的身份来源代码；与外部 ID 共同定位来源对象';
 COMMENT ON COLUMN "sys_identity_source_binding"."object_type" IS 'USER 或 ORGANIZATION；区分用户和组织的来源键及本地对象';
@@ -4136,25 +4031,16 @@ CREATE INDEX "ix_config_migration_asset_dependency_idx_config_refer_04932a1e" ON
 CREATE INDEX "ix_config_migration_asset_dependency_idx_config_refer_aaeac515" ON "config_migration_asset_dependency" ("parse_status", "extracted_at");
 CREATE UNIQUE INDEX "uq_embed_application_grant_uk_embed_grant_application_view" ON "embed_application_grant" ("application_id", "view_id");
 CREATE INDEX "ix_embed_application_grant_idx_embed_grant_status_expiry" ON "embed_application_grant" ("status", "expires_at");
-CREATE INDEX "ix_embed_application_grant_idx_embed_grant_provider_status" ON "embed_application_grant" ("identity_provider_id", "status");
 CREATE INDEX "ix_embed_application_grant_fk_embed_grant_view" ON "embed_application_grant" ("view_id");
 CREATE INDEX "ix_embed_assertion_replay_idx_embed_assertion_replay_expiry" ON "embed_assertion_replay" ("expires_at");
-CREATE UNIQUE INDEX "uq_embed_external_identity_binding_uk_embed_binding_subject" ON "embed_external_identity_binding" ("application_id", "identity_provider_id", "subject_digest");
-CREATE INDEX "ix_embed_external_identity_binding_idx_embed_binding_flow_user" ON "embed_external_identity_binding" ("flow_user_id", "status");
-CREATE INDEX "ix_embed_external_identity_binding_idx_embed_binding_expiry" ON "embed_external_identity_binding" ("status", "expires_at");
-CREATE INDEX "ix_embed_external_identity_binding_fk_embed_binding_provider" ON "embed_external_identity_binding" ("identity_provider_id");
-CREATE UNIQUE INDEX "uq_embed_identity_provider_uk_embed_identity_provider_e68ab5f2" ON "embed_identity_provider" ("type", "issuer_uniqueness_key", "subject_namespace");
-CREATE INDEX "ix_embed_identity_provider_idx_embed_identity_provider_status" ON "embed_identity_provider" ("status", "update_time");
 CREATE UNIQUE INDEX "uq_embed_launch_uk_embed_launch_code_digest" ON "embed_launch" ("launch_code_digest");
 CREATE UNIQUE INDEX "uq_embed_launch_uk_embed_launch_consumed_session" ON "embed_launch" ("consumed_session_id");
 CREATE INDEX "ix_embed_launch_idx_embed_launch_expiry" ON "embed_launch" ("status", "expires_at");
 CREATE INDEX "ix_embed_launch_idx_embed_launch_cleanup" ON "embed_launch" ("status", "update_time", "id");
 CREATE INDEX "ix_embed_launch_idx_embed_launch_application_view" ON "embed_launch" ("application_id", "view_id", "create_time");
-CREATE INDEX "ix_embed_launch_idx_embed_launch_binding_status" ON "embed_launch" ("identity_binding_id", "status");
 CREATE INDEX "ix_embed_launch_fk_embed_launch_grant" ON "embed_launch" ("grant_id");
 CREATE INDEX "ix_embed_launch_fk_embed_launch_view" ON "embed_launch" ("view_id");
 CREATE INDEX "ix_embed_launch_fk_embed_launch_release" ON "embed_launch" ("view_release_id");
-CREATE INDEX "ix_embed_launch_fk_embed_launch_provider" ON "embed_launch" ("identity_provider_id");
 CREATE INDEX "ix_embed_launch_fk_embed_launch_flow_user" ON "embed_launch" ("flow_user_id");
 CREATE UNIQUE INDEX "uq_embed_operation_receipt_uk_embed_receipt_idempotency" ON "embed_operation_receipt" ("idempotency_record_id");
 CREATE INDEX "ix_embed_operation_receipt_idx_embed_receipt_cleanup" ON "embed_operation_receipt" ("create_time", "id");
@@ -4163,18 +4049,13 @@ CREATE INDEX "ix_embed_operation_receipt_idx_embed_receipt_target" ON "embed_ope
 CREATE UNIQUE INDEX "uq_embed_session_uk_embed_session_token_digest" ON "embed_session" ("session_token_digest");
 CREATE UNIQUE INDEX "uq_embed_session_uk_embed_session_launch" ON "embed_session" ("launch_id");
 CREATE INDEX "ix_embed_session_idx_embed_session_expiry" ON "embed_session" ("status", "idle_expires_at", "absolute_expires_at");
-CREATE INDEX "ix_embed_session_idx_embed_session_counter_reconcile" ON "embed_session" ("status", "slot_released", "grant_id", "flow_user_id");
-CREATE INDEX "ix_embed_session_idx_embed_session_terminal_cleanup" ON "embed_session" ("status", "slot_released_at", "id");
+CREATE INDEX "ix_embed_session_idx_embed_session_terminal_cleanup" ON "embed_session" ("status", "terminated_at", "id");
 CREATE INDEX "ix_embed_session_idx_embed_session_application" ON "embed_session" ("application_id", "status");
 CREATE INDEX "ix_embed_session_idx_embed_session_view" ON "embed_session" ("view_id", "status");
 CREATE INDEX "ix_embed_session_idx_embed_session_user" ON "embed_session" ("flow_user_id", "status");
 CREATE INDEX "ix_embed_session_fk_embed_session_grant" ON "embed_session" ("grant_id");
 CREATE INDEX "ix_embed_session_fk_embed_session_release" ON "embed_session" ("view_release_id");
-CREATE INDEX "ix_embed_session_fk_embed_session_provider" ON "embed_session" ("identity_provider_id");
-CREATE INDEX "ix_embed_session_fk_embed_session_binding" ON "embed_session" ("identity_binding_id");
-CREATE INDEX "ix_embed_session_counter_fk_embed_session_counter_user" ON "embed_session_counter" ("flow_user_id");
 CREATE UNIQUE INDEX "uq_embed_view_uk_embed_view_key" ON "embed_view" ("view_key");
-CREATE INDEX "ix_embed_view_idx_embed_view_status" ON "embed_view" ("status", "update_time");
 CREATE UNIQUE INDEX "uq_embed_view_release_uk_embed_view_release_revision" ON "embed_view_release" ("view_id", "revision");
 CREATE INDEX "ix_embed_view_release_idx_embed_view_release_published" ON "embed_view_release" ("view_id", "published_at");
 CREATE UNIQUE INDEX "uq_entity_code_rule_uk_entity_code" ON "entity_code_rule" ("entity_code");
@@ -4266,9 +4147,6 @@ CREATE UNIQUE INDEX "uq_flw_channel_definition_act_idx_channel_def_uniq" ON "flw
 CREATE UNIQUE INDEX "uq_flw_event_definition_act_idx_event_def_uniq" ON "flw_event_definition" ("key_", "version_", "tenant_id_");
 CREATE INDEX "ix_flw_event_resource_flw_idx_event_rsrc_dpl" ON "flw_event_resource" ("deployment_id_");
 CREATE INDEX "ix_flw_ru_batch_part_flw_idx_batch_part" ON "flw_ru_batch_part" ("batch_id_");
-CREATE INDEX "ix_integration_api_request_lease_idx_integration_api__af207486" ON "integration_api_request_lease" ("application_id", "expires_at");
-CREATE INDEX "ix_integration_api_request_lease_idx_integration_api__b877dca7" ON "integration_api_request_lease" ("expires_at");
-CREATE INDEX "ix_integration_api_request_lease_idx_integration_api__53e6a8aa" ON "integration_api_request_lease" ("application_id", "scope_key", "expires_at");
 CREATE UNIQUE INDEX "uq_integration_application_uk_integration_application_b091f38f" ON "integration_application" ("client_id");
 CREATE INDEX "ix_integration_application_idx_integration_application_owner" ON "integration_application" ("owner_organization_id", "status");
 CREATE INDEX "ix_integration_application_idx_integration_applicatio_6d796752" ON "integration_application" ("status", "expires_at");
@@ -4278,7 +4156,6 @@ CREATE INDEX "ix_integration_application_credential_idx_integration_9d0bc3e8" ON
 CREATE UNIQUE INDEX "uq_integration_idempotency_record_uk_integration_idem_86c00c6a" ON "integration_idempotency_record" ("application_id", "operation", "idempotency_key");
 CREATE INDEX "ix_integration_idempotency_record_idx_integration_ide_167d8249" ON "integration_idempotency_record" ("expires_at", "status");
 CREATE INDEX "ix_integration_idempotency_record_idx_integration_ide_f910cd72" ON "integration_idempotency_record" ("application_id", "resource_type", "resource_id");
-CREATE INDEX "ix_integration_rate_limit_bucket_idx_integration_rate_b4e59aa9" ON "integration_rate_limit_bucket" ("update_time");
 CREATE INDEX "ix_process_action_idx_process_config" ON "process_action" ("process_config_id");
 CREATE INDEX "ix_process_action_idx_version" ON "process_action" ("version_id");
 CREATE INDEX "ix_process_action_idx_status" ON "process_action" ("status");
@@ -5455,98 +5332,35 @@ COMMENT ON COLUMN "config_migration_asset_dependency"."reference_location" IS '�
 COMMENT ON COLUMN "config_migration_asset_dependency"."dependency_strength" IS '依赖强度。';
 COMMENT ON COLUMN "config_migration_asset_dependency"."parse_status" IS '解析状态。';
 COMMENT ON COLUMN "config_migration_asset_dependency"."extracted_at" IS '引用抽取时间。';
-COMMENT ON TABLE "embed_allowed_origin" IS '嵌入父页面来源表';
-COMMENT ON COLUMN "embed_allowed_origin"."grant_id" IS '授权ID。';
-COMMENT ON COLUMN "embed_allowed_origin"."origin" IS '来源。';
-COMMENT ON COLUMN "embed_allowed_origin"."create_time" IS '创建时间。';
 COMMENT ON TABLE "embed_application_grant" IS '嵌入视图应用授权表';
 COMMENT ON COLUMN "embed_application_grant"."id" IS '主键ID。';
 COMMENT ON COLUMN "embed_application_grant"."application_id" IS '应用ID。';
 COMMENT ON COLUMN "embed_application_grant"."view_id" IS '视图ID。';
-COMMENT ON COLUMN "embed_application_grant"."identity_provider_id" IS '身份提供方ID。';
 COMMENT ON COLUMN "embed_application_grant"."status" IS '状态；CHECK 枚举：\\''ACTIVE\\'',\\''DISABLED\\'',\\''REVOKED\\''。';
-COMMENT ON COLUMN "embed_application_grant"."trusted_subject_assertion" IS '是否信任人员断言；CHECK 枚举：0,1。';
-COMMENT ON COLUMN "embed_application_grant"."revision_mode" IS '修订号模式。';
-COMMENT ON COLUMN "embed_application_grant"."pinned_revision" IS '固定修订号。';
 COMMENT ON COLUMN "embed_application_grant"."capability_ceiling_json" IS '能力上限JSON。';
-COMMENT ON COLUMN "embed_application_grant"."max_active_sessions_per_user" IS '每用户最大活跃会话数。';
 COMMENT ON COLUMN "embed_application_grant"."max_session_seconds" IS '会话最长秒数。';
-COMMENT ON COLUMN "embed_application_grant"."launch_limit_per_minute" IS '每分钟启动上限。';
-COMMENT ON COLUMN "embed_application_grant"."runtime_limit_per_minute" IS '每分钟运行请求上限。';
-COMMENT ON COLUMN "embed_application_grant"."max_concurrency" IS '最大并发数。';
 COMMENT ON COLUMN "embed_application_grant"."expires_at" IS '过期时间。';
-COMMENT ON COLUMN "embed_application_grant"."lock_version" IS '锁版本。';
 COMMENT ON COLUMN "embed_application_grant"."security_version" IS '安全版本。';
 COMMENT ON COLUMN "embed_application_grant"."create_by" IS '创建人。';
 COMMENT ON COLUMN "embed_application_grant"."create_time" IS '创建时间。';
 COMMENT ON COLUMN "embed_application_grant"."update_by" IS '修改人。';
 COMMENT ON COLUMN "embed_application_grant"."update_time" IS '更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。';
-COMMENT ON COLUMN "embed_application_grant"."revoked_by" IS '撤销人。';
-COMMENT ON COLUMN "embed_application_grant"."revoked_at" IS '撤销时间。';
-COMMENT ON TABLE "embed_assertion_replay" IS '人员断言防重放表';
-COMMENT ON COLUMN "embed_assertion_replay"."provider_id" IS '提供方ID。';
+COMMENT ON TABLE "embed_assertion_replay" IS '嵌入用户身份信封防重放表';
+COMMENT ON COLUMN "embed_assertion_replay"."application_id" IS '接入系统 ID，防重放记录按应用隔离。';
 COMMENT ON COLUMN "embed_assertion_replay"."jti_digest" IS 'jti摘要。';
 COMMENT ON COLUMN "embed_assertion_replay"."expires_at" IS '过期时间。';
 COMMENT ON COLUMN "embed_assertion_replay"."create_time" IS '创建时间。';
 COMMENT ON COLUMN "embed_assertion_replay"."update_time" IS '更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。';
-COMMENT ON TABLE "embed_external_identity_binding" IS '外部主体用户绑定表';
-COMMENT ON COLUMN "embed_external_identity_binding"."id" IS '主键ID。';
-COMMENT ON COLUMN "embed_external_identity_binding"."application_id" IS '应用ID。';
-COMMENT ON COLUMN "embed_external_identity_binding"."identity_provider_id" IS '身份提供方ID。';
-COMMENT ON COLUMN "embed_external_identity_binding"."subject_digest" IS '主体摘要。';
-COMMENT ON COLUMN "embed_external_identity_binding"."subject_digest_key_version" IS '主体摘要键版本。';
-COMMENT ON COLUMN "embed_external_identity_binding"."subject_hint" IS '主体提示。';
-COMMENT ON COLUMN "embed_external_identity_binding"."flow_user_id" IS 'Flow用户ID。';
-COMMENT ON COLUMN "embed_external_identity_binding"."status" IS '状态；CHECK 枚举：\\''ACTIVE\\'',\\''DISABLED\\'',\\''REVOKED\\''。';
-COMMENT ON COLUMN "embed_external_identity_binding"."binding_version" IS '绑定版本。';
-COMMENT ON COLUMN "embed_external_identity_binding"."effective_at" IS '生效时间。';
-COMMENT ON COLUMN "embed_external_identity_binding"."expires_at" IS '过期时间。';
-COMMENT ON COLUMN "embed_external_identity_binding"."create_by" IS '创建人。';
-COMMENT ON COLUMN "embed_external_identity_binding"."create_time" IS '创建时间。';
-COMMENT ON COLUMN "embed_external_identity_binding"."update_by" IS '修改人。';
-COMMENT ON COLUMN "embed_external_identity_binding"."update_time" IS '更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。';
-COMMENT ON COLUMN "embed_external_identity_binding"."revoked_by" IS '撤销人。';
-COMMENT ON COLUMN "embed_external_identity_binding"."revoked_at" IS '撤销时间。';
-COMMENT ON TABLE "embed_identity_provider" IS '嵌入身份提供方表';
-COMMENT ON COLUMN "embed_identity_provider"."id" IS '主键ID。';
-COMMENT ON COLUMN "embed_identity_provider"."name" IS '名称。';
-COMMENT ON COLUMN "embed_identity_provider"."type" IS '类型；CHECK 枚举：\\''SIGNED_JWT\\'',\\''TRUSTED_EXTERNAL_ID\\''。';
-COMMENT ON COLUMN "embed_identity_provider"."status" IS '状态；CHECK 枚举：\\''ACTIVE\\'',\\''DISABLED\\'',\\''REVOKED\\''。';
-COMMENT ON COLUMN "embed_identity_provider"."issuer" IS '发行者。';
-COMMENT ON COLUMN "embed_identity_provider"."issuer_uniqueness_key" IS '发行者唯一性键；数据库生成，表达式见本表实现说明。';
-COMMENT ON COLUMN "embed_identity_provider"."subject_namespace" IS '主体命名空间。';
-COMMENT ON COLUMN "embed_identity_provider"."audiences_json" IS '受众集合JSON。';
-COMMENT ON COLUMN "embed_identity_provider"."algorithms_json" IS '算法集合JSON。';
-COMMENT ON COLUMN "embed_identity_provider"."jwks_mode" IS 'JWKS模式；CHECK 枚举：\\''STATIC_JWK_SET\\'',\\''REMOTE_JWKS\\''。';
-COMMENT ON COLUMN "embed_identity_provider"."jwks_json" IS 'JWKSJSON。';
-COMMENT ON COLUMN "embed_identity_provider"."jwks_url" IS 'JWKSURL。';
-COMMENT ON COLUMN "embed_identity_provider"."clock_skew_seconds" IS '允许时钟偏差秒数。';
-COMMENT ON COLUMN "embed_identity_provider"."max_assertion_lifetime_seconds" IS '断言最长有效秒数。';
-COMMENT ON COLUMN "embed_identity_provider"."key_version" IS '键版本。';
-COMMENT ON COLUMN "embed_identity_provider"."lock_version" IS '锁版本。';
-COMMENT ON COLUMN "embed_identity_provider"."security_version" IS '安全版本。';
-COMMENT ON COLUMN "embed_identity_provider"."create_by" IS '创建人。';
-COMMENT ON COLUMN "embed_identity_provider"."create_time" IS '创建时间。';
-COMMENT ON COLUMN "embed_identity_provider"."update_by" IS '修改人。';
-COMMENT ON COLUMN "embed_identity_provider"."update_time" IS '更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。';
-COMMENT ON COLUMN "embed_identity_provider"."revoked_by" IS '撤销人。';
-COMMENT ON COLUMN "embed_identity_provider"."revoked_at" IS '撤销时间。';
 COMMENT ON TABLE "embed_launch" IS '嵌入一次性启动凭据表';
 COMMENT ON COLUMN "embed_launch"."id" IS '主键ID。';
 COMMENT ON COLUMN "embed_launch"."application_id" IS '应用ID。';
 COMMENT ON COLUMN "embed_launch"."grant_id" IS '授权ID。';
 COMMENT ON COLUMN "embed_launch"."view_id" IS '视图ID。';
 COMMENT ON COLUMN "embed_launch"."view_release_id" IS '视图发布ID。';
-COMMENT ON COLUMN "embed_launch"."identity_provider_id" IS '身份提供方ID。';
-COMMENT ON COLUMN "embed_launch"."provider_security_version" IS '提供方安全版本。';
 COMMENT ON COLUMN "embed_launch"."application_version" IS '应用版本。';
 COMMENT ON COLUMN "embed_launch"."grant_security_version" IS '授权安全版本。';
 COMMENT ON COLUMN "embed_launch"."view_security_version" IS '视图安全版本。';
 COMMENT ON COLUMN "embed_launch"."flow_user_id" IS 'Flow用户ID。';
-COMMENT ON COLUMN "embed_launch"."identity_binding_id" IS '身份绑定ID。';
-COMMENT ON COLUMN "embed_launch"."binding_version" IS '绑定版本。';
-COMMENT ON COLUMN "embed_launch"."subject_digest" IS '主体摘要。';
-COMMENT ON COLUMN "embed_launch"."subject_digest_key_version" IS '主体摘要键版本。';
 COMMENT ON COLUMN "embed_launch"."parent_origin" IS '父级来源。';
 COMMENT ON COLUMN "embed_launch"."channel_id" IS '通道ID。';
 COMMENT ON COLUMN "embed_launch"."entry_mode" IS '入口模式；CHECK 枚举：\\''LIST\\'',\\''CREATE\\'' / \\''VIEW\\'',\\''EDIT\\''。';
@@ -5593,11 +5407,7 @@ COMMENT ON COLUMN "embed_session"."application_id" IS '应用ID。';
 COMMENT ON COLUMN "embed_session"."grant_id" IS '授权ID。';
 COMMENT ON COLUMN "embed_session"."view_id" IS '视图ID。';
 COMMENT ON COLUMN "embed_session"."view_release_id" IS '视图发布ID。';
-COMMENT ON COLUMN "embed_session"."identity_provider_id" IS '身份提供方ID。';
-COMMENT ON COLUMN "embed_session"."provider_security_version" IS '提供方安全版本。';
 COMMENT ON COLUMN "embed_session"."flow_user_id" IS 'Flow用户ID。';
-COMMENT ON COLUMN "embed_session"."identity_binding_id" IS '身份绑定ID。';
-COMMENT ON COLUMN "embed_session"."binding_version" IS '绑定版本。';
 COMMENT ON COLUMN "embed_session"."parent_origin" IS '父级来源。';
 COMMENT ON COLUMN "embed_session"."channel_id" IS '通道ID。';
 COMMENT ON COLUMN "embed_session"."entry_mode" IS '入口模式；CHECK 枚举：\\''LIST\\'',\\''CREATE\\'' / \\''VIEW\\'',\\''EDIT\\''。';
@@ -5616,8 +5426,7 @@ COMMENT ON COLUMN "embed_session"."application_version" IS '应用版本。';
 COMMENT ON COLUMN "embed_session"."grant_security_version" IS '授权安全版本。';
 COMMENT ON COLUMN "embed_session"."view_security_version" IS '视图安全版本。';
 COMMENT ON COLUMN "embed_session"."status" IS '状态；CHECK 枚举：\\''ACTIVE\\'',\\''LOGGED_OUT\\'',\\''EXPIRED\\'',\\''REVOKED\\'' / \\''LOGGED_OUT\\'',\\''EXPIRED\\''。';
-COMMENT ON COLUMN "embed_session"."slot_released" IS '会话名额是否已释放。';
-COMMENT ON COLUMN "embed_session"."slot_released_at" IS '会话名额释放时间。';
+COMMENT ON COLUMN "embed_session"."terminated_at" IS '会话终止时间，供终态上下文擦除和历史清理使用。';
 COMMENT ON COLUMN "embed_session"."issued_at" IS '签发时间。';
 COMMENT ON COLUMN "embed_session"."last_seen_at" IS '最近活动时间。';
 COMMENT ON COLUMN "embed_session"."idle_expires_at" IS '空闲过期时间。';
@@ -5630,29 +5439,12 @@ COMMENT ON COLUMN "embed_session"."user_agent_digest" IS 'User-Agent摘要。';
 COMMENT ON COLUMN "embed_session"."user_agent_digest_key_version" IS '用户代理信息摘要键版本。';
 COMMENT ON COLUMN "embed_session"."create_time" IS '创建时间。';
 COMMENT ON COLUMN "embed_session"."update_time" IS '更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。';
-COMMENT ON TABLE "embed_session_counter" IS '嵌入活跃会话计数表';
-COMMENT ON COLUMN "embed_session_counter"."grant_id" IS '授权ID。';
-COMMENT ON COLUMN "embed_session_counter"."flow_user_id" IS 'Flow用户ID。';
-COMMENT ON COLUMN "embed_session_counter"."active_count" IS '活跃数量。';
-COMMENT ON COLUMN "embed_session_counter"."lock_version" IS '锁版本。';
-COMMENT ON COLUMN "embed_session_counter"."create_time" IS '创建时间。';
-COMMENT ON COLUMN "embed_session_counter"."update_time" IS '更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。';
-COMMENT ON TABLE "embed_view" IS '嵌入视图草稿表';
+COMMENT ON TABLE "embed_view" IS '嵌入发布快照分组表';
 COMMENT ON COLUMN "embed_view"."id" IS '主键ID。';
 COMMENT ON COLUMN "embed_view"."view_key" IS '视图键。';
-COMMENT ON COLUMN "embed_view"."name" IS '名称。';
-COMMENT ON COLUMN "embed_view"."description" IS '说明。';
 COMMENT ON COLUMN "embed_view"."surface_type" IS '界面类型；CHECK 枚举：\\''LIST\\'',\\''FORM\\''。';
 COMMENT ON COLUMN "embed_view"."status" IS '状态；CHECK 枚举：\\''DRAFT\\'',\\''ACTIVE\\'',\\''DISABLED\\'',\\''RETIRED\\''。';
-COMMENT ON COLUMN "embed_view"."draft_config_json" IS '草稿配置JSON。';
-COMMENT ON COLUMN "embed_view"."draft_revision" IS '草稿修订号。';
-COMMENT ON COLUMN "embed_view"."published_release_id" IS '发布发布ID。';
-COMMENT ON COLUMN "embed_view"."lock_version" IS '锁版本。';
 COMMENT ON COLUMN "embed_view"."security_version" IS '安全版本。';
-COMMENT ON COLUMN "embed_view"."create_by" IS '创建人。';
-COMMENT ON COLUMN "embed_view"."create_time" IS '创建时间。';
-COMMENT ON COLUMN "embed_view"."update_by" IS '修改人。';
-COMMENT ON COLUMN "embed_view"."update_time" IS '更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。';
 COMMENT ON TABLE "embed_view_release" IS '嵌入视图发布快照表';
 COMMENT ON COLUMN "embed_view_release"."id" IS '主键ID。';
 COMMENT ON COLUMN "embed_view_release"."view_id" IS '视图ID。';
@@ -5674,7 +5466,6 @@ COMMENT ON COLUMN "embed_view_release"."context_bindings_json" IS '上下文绑�
 COMMENT ON COLUMN "embed_view_release"."ui_config_json" IS '界面配置JSON。';
 COMMENT ON COLUMN "embed_view_release"."config_json" IS '配置JSON。';
 COMMENT ON COLUMN "embed_view_release"."config_hash" IS '配置哈希。';
-COMMENT ON COLUMN "embed_view_release"."release_note" IS '发布说明。';
 COMMENT ON COLUMN "embed_view_release"."published_by" IS '发布人。';
 COMMENT ON COLUMN "embed_view_release"."published_at" IS '发布时间。';
 COMMENT ON COLUMN "embed_view_release"."create_time" IS '创建时间。';
@@ -6273,13 +6064,6 @@ COMMENT ON COLUMN "flw_ru_batch_part"."complete_time_" IS '完成时间，用于
 COMMENT ON COLUMN "flw_ru_batch_part"."status_" IS '批处理状态，决定后续调度或结果查询';
 COMMENT ON COLUMN "flw_ru_batch_part"."result_doc_id_" IS 'RESULT_DOC 标识，关联 Flowable 引擎中的对应记录';
 COMMENT ON COLUMN "flw_ru_batch_part"."tenant_id_" IS '租户标识，用于隔离不同租户的引擎记录';
-COMMENT ON TABLE "integration_api_request_lease" IS 'Embed 请求并发租约表';
-COMMENT ON COLUMN "integration_api_request_lease"."lease_id" IS '租约ID。';
-COMMENT ON COLUMN "integration_api_request_lease"."application_id" IS '应用ID。';
-COMMENT ON COLUMN "integration_api_request_lease"."scope_key" IS '并发配额范围键：区分请求类别的内部键，不表示 OAuth Scope。';
-COMMENT ON COLUMN "integration_api_request_lease"."expires_at" IS '过期时间。';
-COMMENT ON COLUMN "integration_api_request_lease"."create_time" IS '创建时间。';
-COMMENT ON COLUMN "integration_api_request_lease"."update_time" IS '更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。';
 COMMENT ON TABLE "integration_application" IS '外部集成应用表';
 COMMENT ON COLUMN "integration_application"."id" IS '主键ID。';
 COMMENT ON COLUMN "integration_application"."client_id" IS '客户端ID。';
@@ -6287,8 +6071,6 @@ COMMENT ON COLUMN "integration_application"."application_name" IS '应用名称�
 COMMENT ON COLUMN "integration_application"."description" IS '说明。';
 COMMENT ON COLUMN "integration_application"."owner_organization_id" IS '所有者组织ID。';
 COMMENT ON COLUMN "integration_application"."status" IS '状态；CHECK 枚举：\\''ACTIVE\\'',\\''DISABLED\\'',\\''REVOKED\\''。';
-COMMENT ON COLUMN "integration_application"."rate_limit_per_minute" IS '每分钟请求上限。';
-COMMENT ON COLUMN "integration_application"."max_concurrency" IS '最大并发数。';
 COMMENT ON COLUMN "integration_application"."allowed_source_cidrs" IS '允许的来源网段集合。';
 COMMENT ON COLUMN "integration_application"."expires_at" IS '过期时间。';
 COMMENT ON COLUMN "integration_application"."version" IS '版本号。';
@@ -6327,12 +6109,6 @@ COMMENT ON COLUMN "integration_idempotency_record"."processing_started_at" IS '�
 COMMENT ON COLUMN "integration_idempotency_record"."expires_at" IS '过期时间。';
 COMMENT ON COLUMN "integration_idempotency_record"."create_time" IS '创建时间。';
 COMMENT ON COLUMN "integration_idempotency_record"."update_time" IS '更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。';
-COMMENT ON TABLE "integration_rate_limit_bucket" IS '集成应用限流桶表';
-COMMENT ON COLUMN "integration_rate_limit_bucket"."bucket_key" IS '桶键。';
-COMMENT ON COLUMN "integration_rate_limit_bucket"."window_epoch" IS '窗口时间戳。';
-COMMENT ON COLUMN "integration_rate_limit_bucket"."request_count" IS '请求数量。';
-COMMENT ON COLUMN "integration_rate_limit_bucket"."create_time" IS '创建时间。';
-COMMENT ON COLUMN "integration_rate_limit_bucket"."update_time" IS '更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。';
 COMMENT ON TABLE "process_action" IS '流程动作绑定表';
 COMMENT ON COLUMN "process_action"."id" IS '主键ID：流程动作配置 用于流程、节点和顺序流上配置的接口动作。';
 COMMENT ON COLUMN "process_action"."process_config_id" IS '流程定义配置ID。';
@@ -7551,12 +7327,7 @@ INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "so
 INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('custom_list_guide','flow_setting_menu_001','自定义列表组件','C','Document',3,'/dev/manual/custom-list','/views/system/CustomListGuide.vue','system:dev:list','0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,'migration-v076',CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
 INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('dev_guide_dir','0','定制开发','M','Document',5,'/dev',NULL,NULL,'0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
 INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('dev_guide_list','flow_setting_menu_001','列表字段扩展','C','Document',1,'/dev/manual/list-field-extension','/views/system/DevGuide.vue','system:dev:list','0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,'migration-v076',CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
-INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('embed_management_menu_001','0','嵌入集成','C','Monitor',76,'/system/embed-management','system/EmbedManagement','system:embed:view','0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
-INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('embed_perm_identity_manage','embed_management_menu_001','维护嵌入身份映射','F',NULL,4,NULL,NULL,'system:embed:identity-manage','0','1','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
-INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('embed_perm_manage','embed_management_menu_001','维护嵌入视图与授权','F',NULL,2,NULL,NULL,'system:embed:manage','0','1','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
-INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('embed_perm_publish','embed_management_menu_001','发布嵌入视图','F',NULL,3,NULL,NULL,'system:embed:publish','0','1','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
-INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('embed_perm_session_revoke','embed_management_menu_001','撤销嵌入会话','F',NULL,5,NULL,NULL,'system:embed:session-revoke','0','1','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
-INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('embed_perm_view','embed_management_menu_001','查看嵌入运行时','F',NULL,1,NULL,NULL,'system:embed:view','0','1','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
+INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('embed_perm_manage','integration_management_menu_001','配置嵌入资源','F',NULL,2,NULL,NULL,'system:embed:manage','0','1','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
 INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('entity_scope_explicit_all_permission_001','0','允许全量数据放行','F',NULL,0,'','','entity:list-scope:explicit-all','0','1','0','1','允许在列表数据范围配置中显式确认全量可见的高风险权限',0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0',NULL,NULL,NULL,NULL);
 INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('entity_version_config_list_001','entity_version_management_001','查看数据版本配置','F',NULL,1,'','','entity:version:config:list','0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0',NULL,NULL,NULL,NULL);
 INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('entity_version_config_publish_001','entity_version_management_001','发布数据版本配置','F',NULL,3,'','','entity:version:config:publish','0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0',NULL,NULL,NULL,NULL);
@@ -7618,9 +7389,8 @@ INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "so
 INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('task_sla_policy_menu_001','sla_management_dir_001','SLA策略','C','Timer',1,'/system/sla/policies','process/TaskSlaPolicyManagement','process:sla-policy:view','0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,'migration-v076',CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
 INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('task_sla_policy_publish_perm_001','task_sla_policy_menu_001','发布SLA策略','F',NULL,2,'','','process:sla-policy:publish','0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
 INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('user_manual_dir_001','0','用户手册','M','Notebook',6,'/manual',NULL,NULL,'0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
-INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('user_manual_embed_integration_001','user_manual_dir_001','嵌入集成','C','Monitor',4,'/manual/embed-integration','manual/EmbedIntegrationManual','user-manual:embed-integration:view','0','0','0','1','Embed View、应用授权、外部用户映射、Launch 与宿主 SDK 使用手册',0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0',NULL,NULL,NULL,NULL);
 INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('user_manual_entity_001','user_manual_dir_001','实体配置','C','Document',1,'/manual/entity','manual/EntityManual','user-manual:entity:view','0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
-INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('user_manual_open_integration_001','user_manual_dir_001','集成应用与 Embed','C','Link',3,'/manual/open-integration','manual/OpenIntegrationManual','user-manual:open-integration:view','0','0','0','1','集成应用、Client Credential、OAuth 与 Embed 接入说明',0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0',NULL,NULL,NULL,NULL);
+INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('user_manual_open_integration_001','user_manual_dir_001','开放集成','C','Link',3,'/manual/open-integration','manual/OpenIntegrationManual','user-manual:open-integration:view','0','0','0','1','Flow 配置、Java 后端与前端嵌入接入手册',0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0',NULL,NULL,NULL,NULL);
 INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('user_manual_process_001','user_manual_dir_001','流程管理','C','Connection',2,'/manual/process','manual/ProcessManual','user-manual:process:view','0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
 INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('user_manual_quick_start_001','user_manual_dir_001','快速开始','C','Guide',0,'/manual/quick-start','manual/QuickStartManual','user-manual:quick-start:view','0','0','0','1','从配置流程、实体表单和列表到绑定流程、配置菜单的入门步骤',0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0',NULL,NULL,NULL,NULL);
 INSERT INTO "sys_menu" ("id", "parent_id", "menu_name", "menu_type", "icon", "sort", "path", "component", "perm", "status", "visible", "keep_alive", "breadcrumb", "remark", "deleted", "create_by", "create_time", "update_by", "update_time", "is_frame", "is_cache", "query", "entity_code", "resource_type", "list_key") VALUES ('work_calendar_manage_perm_001','work_calendar_menu_001','维护工作日历','F',NULL,1,'','','system:work-calendar:manage','0','0','0','1',NULL,0,NULL,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP,'0','0','',NULL,NULL,NULL);
@@ -7668,7 +7438,6 @@ INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES (
 INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('2080586054213062657','1','user_manual_dir_001',CURRENT_TIMESTAMP);
 INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('2080586054217256961','1','user_manual_entity_001',CURRENT_TIMESTAMP);
 INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('2080586054221451265','1','user_manual_process_001',CURRENT_TIMESTAMP);
-INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('2645fafb4cb2d4ab1718a522021b88ee','1','embed_management_menu_001',CURRENT_TIMESTAMP);
 INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('265953de88d211f1b9e8f79d2d09a523','1','extension_list_permission_001',CURRENT_TIMESTAMP);
 INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('265955b488d211f1b9e8f79d2d09a523','1','extension_management_menu_001',CURRENT_TIMESTAMP);
 INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('2659562288d211f1b9e8f79d2d09a523','1','extension_test_permission_001',CURRENT_TIMESTAMP);
@@ -7693,7 +7462,6 @@ INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES (
 INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('60c5b627c72a07be37c86100c55c5ffd','1','integration_management_menu_001',CURRENT_TIMESTAMP);
 INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('629d8bdc88f561028367b9db30a06f24','1','entity_version_management_001',CURRENT_TIMESTAMP);
 INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('6a9d1a1a3a1f1690896b5d6afc27dd09','1','work_calendar_publish_perm_001',CURRENT_TIMESTAMP);
-INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('6f72a8c786ff1f30d5a03784b1db7342','1','user_manual_embed_integration_001',CURRENT_TIMESTAMP);
 INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('73437b56888811f1a02e52aa5ed9252f','1','system_audit_detail_perm_001',CURRENT_TIMESTAMP);
 INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('73438326888811f1a02e52aa5ed9252f','1','system_audit_export_perm_001',CURRENT_TIMESTAMP);
 INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('73438452888811f1a02e52aa5ed9252f','1','system_audit_list_perm_001',CURRENT_TIMESTAMP);
@@ -7712,9 +7480,7 @@ INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES (
 INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('9965553b538c05de8ed97b0f8a505711','1','security_perm_file_delete',CURRENT_TIMESTAMP);
 INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('a3759a57d5a664580a13c93dd46a4dc2','1','security_perm_dict_manage',CURRENT_TIMESTAMP);
 INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('a7f105a87027044cb40d5d2286e2a529','1','task_sla_policy_menu_001',CURRENT_TIMESTAMP);
-INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('ad752fac598351a4b7aff641a592c0c9','1','embed_perm_publish',CURRENT_TIMESTAMP);
 INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('b0d591c126e47108bfe48b6cce23f906','1','integration_perm_view',CURRENT_TIMESTAMP);
-INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('b3e0385475f59111486b8ee903d983e7','1','embed_perm_session_revoke',CURRENT_TIMESTAMP);
 INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('bfc91a13fe9e230578fdb666565e32f9','1','task_sla_policy_manage_perm_001',CURRENT_TIMESTAMP);
 INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('c4e997351779bfbfe41190a34cb64a59','1','embed_perm_manage',CURRENT_TIMESTAMP);
 INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('c7efe78a77b873a80d7695bdaa622de4','1','security_perm_menu_manage',CURRENT_TIMESTAMP);
@@ -7726,8 +7492,6 @@ INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES (
 INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('f4df0f29d3b790164aec97b3fd36d645','1','list_field_guide_v2_001',CURRENT_TIMESTAMP);
 INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('f6f6487da585d22f311fb7cab03006ea','1','security_perm_file_write',CURRENT_TIMESTAMP);
 INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('f7502878d9a1bf8273184abc648a8e14','1','security_perm_org_manage',CURRENT_TIMESTAMP);
-INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('fa85456c4c2efdd7e4e03b9cddce27a7','1','embed_perm_identity_manage',CURRENT_TIMESTAMP);
-INSERT INTO "sys_role_menu" ("id", "role_id", "menu_id", "create_time") VALUES ('fffc1112adfbecab7f3f747beab1ad10','1','embed_perm_view',CURRENT_TIMESTAMP);
 INSERT INTO "sys_global_setting" ("id", "scope_type", "owner_id", "setting_key", "name", "setting_value_type", "setting_value", "remark") VALUES ('setting_migration_signing_key', 'SYSTEM', '0', 'config.migration.signing_key', '配置迁移签名密钥', 'STRING', to_json(encode(gen_random_bytes(32), 'hex'))::text, '用于迁移包 HMAC-SHA256 签名与验签；每个新库独立生成，不应跨库复用。');
 INSERT INTO "sys_user" ("id", "username", "nickname", "password", "email", "phone", "avatar", "status", "create_time", "update_time", "deleted", "org_id", "dept_id", "password_reset_required", "token_version") VALUES ('1', 'admin', '超级管理员', '$2y$10$VPL8vj30niywnU1gYVZGNOiPqQVACc8gG2n81hbOKQlH/.gxI8ZF6', 'admin@workflow.com', NULL, NULL, '1', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0, NULL, NULL, 1, 0);
 INSERT INTO "sys_user_role" ("id", "user_id", "role_id", "create_time") VALUES ('bootstrap_admin_role_001', '1', '1', CURRENT_TIMESTAMP);
@@ -7797,32 +7561,20 @@ ALTER TABLE "act_ru_timer_job" ADD CONSTRAINT "fk_act_ru_timer_job_act_fk_timer_
 ALTER TABLE "act_ru_variable" ADD CONSTRAINT "fk_act_ru_variable_act_fk_var_bytearray" FOREIGN KEY ("bytearray_id_") REFERENCES "act_ge_bytearray" ("id_");
 ALTER TABLE "act_ru_variable" ADD CONSTRAINT "fk_act_ru_variable_act_fk_var_exe" FOREIGN KEY ("execution_id_") REFERENCES "act_ru_execution" ("id_");
 ALTER TABLE "act_ru_variable" ADD CONSTRAINT "fk_act_ru_variable_act_fk_var_procinst" FOREIGN KEY ("proc_inst_id_") REFERENCES "act_ru_execution" ("id_");
-ALTER TABLE "embed_allowed_origin" ADD CONSTRAINT "fk_embed_allowed_origin_fk_embed_allowed_origin_grant" FOREIGN KEY ("grant_id") REFERENCES "embed_application_grant" ("id") ON DELETE RESTRICT;
 ALTER TABLE "embed_application_grant" ADD CONSTRAINT "fk_embed_application_grant_fk_embed_grant_application" FOREIGN KEY ("application_id") REFERENCES "integration_application" ("id") ON DELETE RESTRICT;
-ALTER TABLE "embed_application_grant" ADD CONSTRAINT "fk_embed_application_grant_fk_embed_grant_provider" FOREIGN KEY ("identity_provider_id") REFERENCES "embed_identity_provider" ("id") ON DELETE RESTRICT;
 ALTER TABLE "embed_application_grant" ADD CONSTRAINT "fk_embed_application_grant_fk_embed_grant_view" FOREIGN KEY ("view_id") REFERENCES "embed_view" ("id") ON DELETE RESTRICT;
-ALTER TABLE "embed_assertion_replay" ADD CONSTRAINT "fk_embed_assertion_replay_fk_embed_assertion_replay_provider" FOREIGN KEY ("provider_id") REFERENCES "embed_identity_provider" ("id") ON DELETE RESTRICT;
-ALTER TABLE "embed_external_identity_binding" ADD CONSTRAINT "fk_embed_external_identity_binding_fk_embed_binding_a_7be2241a" FOREIGN KEY ("application_id") REFERENCES "integration_application" ("id") ON DELETE RESTRICT;
-ALTER TABLE "embed_external_identity_binding" ADD CONSTRAINT "fk_embed_external_identity_binding_fk_embed_binding_flow_user" FOREIGN KEY ("flow_user_id") REFERENCES "sys_user" ("id") ON DELETE RESTRICT;
-ALTER TABLE "embed_external_identity_binding" ADD CONSTRAINT "fk_embed_external_identity_binding_fk_embed_binding_provider" FOREIGN KEY ("identity_provider_id") REFERENCES "embed_identity_provider" ("id") ON DELETE RESTRICT;
 ALTER TABLE "embed_launch" ADD CONSTRAINT "fk_embed_launch_fk_embed_launch_application" FOREIGN KEY ("application_id") REFERENCES "integration_application" ("id") ON DELETE RESTRICT;
-ALTER TABLE "embed_launch" ADD CONSTRAINT "fk_embed_launch_fk_embed_launch_binding" FOREIGN KEY ("identity_binding_id") REFERENCES "embed_external_identity_binding" ("id") ON DELETE RESTRICT;
 ALTER TABLE "embed_launch" ADD CONSTRAINT "fk_embed_launch_fk_embed_launch_flow_user" FOREIGN KEY ("flow_user_id") REFERENCES "sys_user" ("id") ON DELETE RESTRICT;
 ALTER TABLE "embed_launch" ADD CONSTRAINT "fk_embed_launch_fk_embed_launch_grant" FOREIGN KEY ("grant_id") REFERENCES "embed_application_grant" ("id") ON DELETE RESTRICT;
-ALTER TABLE "embed_launch" ADD CONSTRAINT "fk_embed_launch_fk_embed_launch_provider" FOREIGN KEY ("identity_provider_id") REFERENCES "embed_identity_provider" ("id") ON DELETE RESTRICT;
 ALTER TABLE "embed_launch" ADD CONSTRAINT "fk_embed_launch_fk_embed_launch_release" FOREIGN KEY ("view_release_id") REFERENCES "embed_view_release" ("id") ON DELETE RESTRICT;
 ALTER TABLE "embed_launch" ADD CONSTRAINT "fk_embed_launch_fk_embed_launch_view" FOREIGN KEY ("view_id") REFERENCES "embed_view" ("id") ON DELETE RESTRICT;
 ALTER TABLE "embed_operation_receipt" ADD CONSTRAINT "fk_embed_operation_receipt_fk_embed_receipt_application" FOREIGN KEY ("application_id") REFERENCES "integration_application" ("id") ON DELETE RESTRICT;
 ALTER TABLE "embed_session" ADD CONSTRAINT "fk_embed_session_fk_embed_session_application" FOREIGN KEY ("application_id") REFERENCES "integration_application" ("id") ON DELETE RESTRICT;
-ALTER TABLE "embed_session" ADD CONSTRAINT "fk_embed_session_fk_embed_session_binding" FOREIGN KEY ("identity_binding_id") REFERENCES "embed_external_identity_binding" ("id") ON DELETE RESTRICT;
 ALTER TABLE "embed_session" ADD CONSTRAINT "fk_embed_session_fk_embed_session_flow_user" FOREIGN KEY ("flow_user_id") REFERENCES "sys_user" ("id") ON DELETE RESTRICT;
 ALTER TABLE "embed_session" ADD CONSTRAINT "fk_embed_session_fk_embed_session_grant" FOREIGN KEY ("grant_id") REFERENCES "embed_application_grant" ("id") ON DELETE RESTRICT;
 ALTER TABLE "embed_session" ADD CONSTRAINT "fk_embed_session_fk_embed_session_launch" FOREIGN KEY ("launch_id") REFERENCES "embed_launch" ("id") ON DELETE RESTRICT;
-ALTER TABLE "embed_session" ADD CONSTRAINT "fk_embed_session_fk_embed_session_provider" FOREIGN KEY ("identity_provider_id") REFERENCES "embed_identity_provider" ("id") ON DELETE RESTRICT;
 ALTER TABLE "embed_session" ADD CONSTRAINT "fk_embed_session_fk_embed_session_release" FOREIGN KEY ("view_release_id") REFERENCES "embed_view_release" ("id") ON DELETE RESTRICT;
 ALTER TABLE "embed_session" ADD CONSTRAINT "fk_embed_session_fk_embed_session_view" FOREIGN KEY ("view_id") REFERENCES "embed_view" ("id") ON DELETE RESTRICT;
-ALTER TABLE "embed_session_counter" ADD CONSTRAINT "fk_embed_session_counter_fk_embed_session_counter_grant" FOREIGN KEY ("grant_id") REFERENCES "embed_application_grant" ("id") ON DELETE RESTRICT;
-ALTER TABLE "embed_session_counter" ADD CONSTRAINT "fk_embed_session_counter_fk_embed_session_counter_user" FOREIGN KEY ("flow_user_id") REFERENCES "sys_user" ("id") ON DELETE RESTRICT;
 ALTER TABLE "embed_view_release" ADD CONSTRAINT "fk_embed_view_release_fk_embed_view_release_view" FOREIGN KEY ("view_id") REFERENCES "embed_view" ("id") ON DELETE RESTRICT;
 ALTER TABLE "entity_record_version" ADD CONSTRAINT "fk_entity_record_version_fk_entity_record_version_con_3f70e46b" FOREIGN KEY ("config_release_id") REFERENCES "entity_version_config_release" ("id");
 ALTER TABLE "entity_record_version_dataset" ADD CONSTRAINT "fk_entity_record_version_dataset_fk_entity_record_ver_5a65f691" FOREIGN KEY ("version_id") REFERENCES "entity_record_version" ("id") ON DELETE CASCADE;
@@ -7830,7 +7582,6 @@ ALTER TABLE "entity_record_version_dataset_row" ADD CONSTRAINT "fk_entity_record
 ALTER TABLE "entity_schema_operation_event" ADD CONSTRAINT "fk_entity_schema_operation_event_fk_entity_schema_ope_0af82119" FOREIGN KEY ("operation_id") REFERENCES "entity_schema_operation" ("id") ON DELETE CASCADE;
 ALTER TABLE "flw_event_resource" ADD CONSTRAINT "fk_flw_event_resource_flw_fk_event_rsrc_dpl" FOREIGN KEY ("deployment_id_") REFERENCES "flw_event_deployment" ("id_");
 ALTER TABLE "flw_ru_batch_part" ADD CONSTRAINT "fk_flw_ru_batch_part_flw_fk_batch_part_parent" FOREIGN KEY ("batch_id_") REFERENCES "flw_ru_batch" ("id_");
-ALTER TABLE "integration_api_request_lease" ADD CONSTRAINT "fk_integration_api_request_lease_fk_integration_api_l_51a38891" FOREIGN KEY ("application_id") REFERENCES "integration_application" ("id") ON DELETE CASCADE;
 ALTER TABLE "integration_application_credential" ADD CONSTRAINT "fk_integration_application_credential_fk_integration__3f714238" FOREIGN KEY ("application_id") REFERENCES "integration_application" ("id") ON DELETE RESTRICT;
 ALTER TABLE "integration_idempotency_record" ADD CONSTRAINT "fk_integration_idempotency_record_fk_integration_idem_5cd40e8b" FOREIGN KEY ("application_id") REFERENCES "integration_application" ("id") ON DELETE RESTRICT;
 ALTER TABLE "sys_external_system_parameter" ADD CONSTRAINT "fk_sys_external_system_parameter_fk_sys_external_syst_2fbf8273" FOREIGN KEY ("external_system_id") REFERENCES "sys_external_system" ("id") ON DELETE RESTRICT;
@@ -7858,12 +7609,8 @@ CREATE TRIGGER "tr_config_import_item_update_time" BEFORE UPDATE ON "config_impo
 CREATE TRIGGER "tr_config_migration_asset_update_time" BEFORE UPDATE ON "config_migration_asset" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();
 CREATE TRIGGER "tr_embed_application_grant_update_time" BEFORE UPDATE ON "embed_application_grant" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();
 CREATE TRIGGER "tr_embed_assertion_replay_update_time" BEFORE UPDATE ON "embed_assertion_replay" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();
-CREATE TRIGGER "tr_embed_external_identity_binding_update_time" BEFORE UPDATE ON "embed_external_identity_binding" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();
-CREATE TRIGGER "tr_embed_identity_provider_update_time" BEFORE UPDATE ON "embed_identity_provider" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();
 CREATE TRIGGER "tr_embed_launch_update_time" BEFORE UPDATE ON "embed_launch" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();
 CREATE TRIGGER "tr_embed_session_update_time" BEFORE UPDATE ON "embed_session" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();
-CREATE TRIGGER "tr_embed_session_counter_update_time" BEFORE UPDATE ON "embed_session_counter" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();
-CREATE TRIGGER "tr_embed_view_update_time" BEFORE UPDATE ON "embed_view" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();
 CREATE TRIGGER "tr_embed_view_release_update_time" BEFORE UPDATE ON "embed_view_release" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();
 CREATE TRIGGER "tr_entity_code_rule_update_time" BEFORE UPDATE ON "entity_code_rule" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();
 CREATE TRIGGER "tr_entity_definition_update_time" BEFORE UPDATE ON "entity_definition" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();
@@ -7887,11 +7634,9 @@ CREATE TRIGGER "tr_entity_schema_operation_update_time" BEFORE UPDATE ON "entity
 CREATE TRIGGER "tr_entity_status_update_time" BEFORE UPDATE ON "entity_status" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();
 CREATE TRIGGER "tr_entity_unique_value_update_time" BEFORE UPDATE ON "entity_unique_value" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();
 CREATE TRIGGER "tr_entity_version_config_update_time" BEFORE UPDATE ON "entity_version_config" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();
-CREATE TRIGGER "tr_integration_api_request_lease_update_time" BEFORE UPDATE ON "integration_api_request_lease" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();
 CREATE TRIGGER "tr_integration_application_update_time" BEFORE UPDATE ON "integration_application" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();
 CREATE TRIGGER "tr_integration_application_credential_update_time" BEFORE UPDATE ON "integration_application_credential" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();
 CREATE TRIGGER "tr_integration_idempotency_record_update_time" BEFORE UPDATE ON "integration_idempotency_record" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();
-CREATE TRIGGER "tr_integration_rate_limit_bucket_update_time" BEFORE UPDATE ON "integration_rate_limit_bucket" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();
 CREATE TRIGGER "tr_process_action_update_time" BEFORE UPDATE ON "process_action" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();
 CREATE TRIGGER "tr_process_action_definition_update_time" BEFORE UPDATE ON "process_action_definition" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();
 CREATE TRIGGER "tr_process_assignee_incident_update_time" BEFORE UPDATE ON "process_assignee_incident" FOR EACH ROW EXECUTE FUNCTION flow_sql_touch_update_time();

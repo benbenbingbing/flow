@@ -76,7 +76,7 @@ public class EntityListEntryScopeAccess {
         return resolveSource(entityCode, listKey, source, userId);
     }
 
-    /** 供 Excel 在会话令牌重新校验后恢复来源，执行阶段仍检查当前入口授权。 */
+    /** 复核业务上下文保存的入口坐标，供 Excel 和关联内容重放来源授权。 */
     public EntityListScopeOverride resolveSavedSource(String entityCode, String listKey, Object locator) {
         if (locator == null) return null;
         try {
@@ -87,8 +87,11 @@ public class EntityListEntryScopeAccess {
     }
 
     private EntityListScopeOverride resolveSource(String entityCode, String listKey, Source source, String userId) {
-        if (Boolean.TRUE.equals(authorizing.get()) || listKey == null || listKey.isBlank()) return null;
+        if (listKey == null || listKey.isBlank()) return null;
         if (source == null || source.entry() == null || userId == null) throw forbidden();
+        boolean nested = Boolean.TRUE.equals(authorizing.get());
+        // 关联目标入口重查根记录时允许复核显式菜单。菜单只检查配置和授权，不会再次读取来源行。
+        if (nested && source.entry().ownerType() != EntityListEntryScopeService.Type.MENU) return null;
         var selection = scopes.find(source.entry(), entityCode, listKey);
         if (selection == null || !Objects.equals(entityCode, selection.entityCode())
                 || !Objects.equals(listKey, selection.listKey())) return null;
@@ -106,7 +109,7 @@ public class EntityListEntryScopeAccess {
             }
             return new EntityListScopeOverride(entityCode, listKey, selection.policyKeys());
         } finally {
-            authorizing.remove();
+            if (!nested) authorizing.remove();
         }
     }
 

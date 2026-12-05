@@ -28,7 +28,8 @@ export default defineConfig({
   build: {
     outDir: 'dist/embed-assets',
     emptyOutDir: false,
-    cssCodeSplit: true,
+    // 后端只链接入口样式；library mode 不会为动态加载的原生表单补载 CSS。
+    cssCodeSplit: false,
     lib: {
       entry: resolve(__dirname, 'src/embed/embed-main.js'),
       formats: ['es'],

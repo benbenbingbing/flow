@@ -1,14 +1,12 @@
 package com.workflow.openapi.infrastructure.config;
 
 import com.workflow.openapi.application.security.IntegrationCredentialUsageService;
-import com.workflow.openapi.application.security.IntegrationRateLimitService;
-import com.workflow.openapi.application.security.OpenApiConcurrencyLeaseService;
 import com.workflow.openapi.infrastructure.security.OpenApiApplicationPolicyFilter;
 import com.workflow.openapi.infrastructure.security.OpenApiSecurityResponseWriter;
 import com.workflow.openapi.infrastructure.security.OpenIntegrationClientAddressResolver;
 import com.workflow.openapi.infrastructure.security.OpenIntegrationKeyMaterial;
 import com.workflow.openapi.infrastructure.security.StatelessClientCredentialsAuthorizationService;
-import com.workflow.openapi.infrastructure.security.TokenEndpointRateLimitFilter;
+import com.workflow.openapi.infrastructure.security.TokenEndpointPolicyFilter;
 import com.workflow.openapi.security.IntegrationClientNetworkPolicy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -239,8 +237,6 @@ public class OpenIntegrationSecurityConfiguration {
          * 处理授权{@code server}安全，并将结果传给后续步骤。
          *
          * @param http HTTP，供本方法处理授权{@code server}安全时使用
-         * @param rateLimitService 频率上限服务，供本方法处理授权{@code server}安全时使用
-         * @param properties 属性集合，供本方法处理授权{@code server}安全时使用
          * @param objectMapper 对象映射器，供本方法处理授权{@code server}安全时使用
          * @param secretHasher 密钥{@code hasher}，作为 {@code setPasswordEncoder} 的输入影响后续处理
          * @param networkPolicy {@code network}策略，供本方法处理授权{@code server}安全时使用
@@ -254,8 +250,6 @@ public class OpenIntegrationSecurityConfiguration {
         @Order(1)
         SecurityFilterChain authorizationServerSecurity(
                 HttpSecurity http,
-                IntegrationRateLimitService rateLimitService,
-                OpenIntegrationProperties properties,
                 ObjectMapper objectMapper,
                 IntegrationSecretHasher secretHasher,
                 IntegrationClientNetworkPolicy networkPolicy,
@@ -319,9 +313,7 @@ public class OpenIntegrationSecurityConfiguration {
                     .authorizeHttpRequests(authorize -> authorize
                             .anyRequest().authenticated())
                     .addFilterBefore(
-                            new TokenEndpointRateLimitFilter(
-                                    rateLimitService,
-                                    properties,
+                            new TokenEndpointPolicyFilter(
                                     objectMapper,
                                     networkPolicy,
                                     addressResolver,
@@ -340,8 +332,6 @@ public class OpenIntegrationSecurityConfiguration {
          * @param applicationMapper 应用映射器，作为 {@code addFilterAfter} 的输入影响后续处理
          * @param networkPolicy {@code network}策略，供本方法处理打开API资源安全时使用
          * @param addressResolver 地址解析器，供本方法处理打开API资源安全时使用
-         * @param rateLimitService 频率上限服务，供本方法处理打开API资源安全时使用
-         * @param concurrencyService {@code concurrency}服务，供本方法处理打开API资源安全时使用
          * @param auditPort 审计端口，供本方法处理打开API资源安全时使用
          * @return 处理后的打开API资源安全结果，供调用方继续处理
          * @throws Exception 下游操作失败时向调用方传递
@@ -356,8 +346,6 @@ public class OpenIntegrationSecurityConfiguration {
                 IntegrationApplicationMapper applicationMapper,
                 IntegrationClientNetworkPolicy networkPolicy,
                 OpenIntegrationClientAddressResolver addressResolver,
-                IntegrationRateLimitService rateLimitService,
-                OpenApiConcurrencyLeaseService concurrencyService,
                 SystemOperationLogPort auditPort)
                 throws Exception {
             OpenApiSecurityResponseWriter responseWriter =
@@ -371,10 +359,6 @@ public class OpenIntegrationSecurityConfiguration {
                             session.sessionCreationPolicy(
                                     SessionCreationPolicy.STATELESS))
                     .authorizeHttpRequests(authorize -> authorize
-                            .requestMatchers(
-                                    HttpMethod.POST,
-                                    "/api/open/v1/embed-launches")
-                            .authenticated()
                             .anyRequest().denyAll())
                     .oauth2ResourceServer(resource -> resource
                             .jwt(jwt -> jwt.decoder(machineJwtDecoder))
@@ -388,8 +372,7 @@ public class OpenIntegrationSecurityConfiguration {
                                                 response,
                                                 401,
                                                 "INVALID_ACCESS_TOKEN",
-                                                "Access token is invalid",
-                                                null);
+                                                "Access token is invalid");
                                     })
                             .accessDeniedHandler(
                                     (request, response, exception) ->
@@ -398,8 +381,7 @@ public class OpenIntegrationSecurityConfiguration {
                                                     response,
                                                     403,
                                                     "ACCESS_DENIED",
-                                                    "Access is denied",
-                                                    null)))
+                                                    "Access is denied")))
                     .addFilterBefore(
                             new OpenApiRequestGuardFilter(
                                     objectMapper),
@@ -409,8 +391,6 @@ public class OpenIntegrationSecurityConfiguration {
                                     applicationMapper,
                                     networkPolicy,
                                     addressResolver,
-                                    rateLimitService,
-                                    concurrencyService,
                                     responseWriter,
                                     auditPort),
                             BearerTokenAuthenticationFilter.class);

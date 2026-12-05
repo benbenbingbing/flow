@@ -4,6 +4,7 @@ import com.workflow.entity.ui.application.UiConfigReleaseService;
 import com.workflow.entity.ui.application.UiConfigurationAccessService;
 import com.workflow.entity.ui.application.UiDataSourceBindingMatcher;
 import com.workflow.entity.ui.application.UiDataSourceExecutionAccessService;
+import com.workflow.entity.ui.application.EntityStatusOptionsProvider;
 import com.workflow.entity.ui.application.model.UiDataSourceExecutionAuthorization;
 import com.workflow.entity.ui.application.EntitySelectionRuntimeService;
 import com.workflow.entity.ui.application.UiConfigSnapshotSupport;
@@ -18,6 +19,7 @@ import com.workflow.entity.ui.application.UiInvocationContextFactory;
 import com.workflow.entity.data.application.EntityDataDynamicService;
 import com.workflow.entity.data.application.SystemEntityReadService;
 import com.workflow.entity.definition.application.EntityDefinitionAccessPolicy;
+import com.workflow.entity.definition.application.EntityStatusService;
 import com.workflow.entity.definition.application.EntityUiConfigurationPolicy;
 import com.workflow.entity.definition.application.SystemEntityService;
 import com.workflow.entity.form.application.EntityFormActionService;
@@ -36,12 +38,15 @@ import com.workflow.port.entity.context.ui.UiRuntimeResolutionContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workflow.core.error.BusinessConflictException;
 import com.workflow.core.error.BusinessForbiddenException;
+import com.workflow.core.error.ForbiddenException;
 import com.workflow.admin.identity.user.application.SysUserService;
 import com.workflow.admin.security.context.UserContext;
 import com.workflow.core.serialization.JsonDocumentCodec;
 import com.workflow.entity.ui.api.request.UiExtensionExecuteRequest;
+import com.workflow.entity.ui.api.request.UiBoundExtensionExecuteRequest;
 import com.workflow.entity.permission.application.model.DataPermissionResult;
 import com.workflow.entity.definition.infrastructure.persistence.record.EntityDefinition;
+import com.workflow.entity.definition.infrastructure.persistence.record.EntityStatus;
 import com.workflow.entity.form.infrastructure.persistence.record.EntityForm;
 import com.workflow.entity.form.infrastructure.persistence.record.EntityFormNode;
 import com.workflow.entity.list.infrastructure.persistence.record.EntityListConfig;
@@ -602,6 +607,59 @@ class UiDataSourceExecutionAccessServiceTest {
                 authorization.dataScopePlan().sqlFragment());
         assertEquals(Map.of("ownerId", "user-1"), authorization.dataScopePlan().parameters());
         assertEquals("edit", authorization.requestContext().get("mode"));
+    }
+
+    /** 新增表单按元数据权限显示状态名称，发布绑定和元数据权限在缓存命中时仍须有效。 */
+    @Test
+    void loadsPublishedStatusOptionsForCreateWithoutRecordScope() {
+        String extensionId = "platform_entity_status_options";
+        allowPublishedForm("release-1", """
+                {"FIELD_OPTIONS":{"extensionId":"platform_entity_status_options"}}
+                """);
+        when(context.dataPermissionEngine().calculatePermission("expense", null, user()))
+                .thenReturn(DataPermissionResult.denyAll());
+        var statuses = mock(EntityStatusService.class);
+        var draft = new EntityStatus();
+        draft.setStatusCode("DRAFT");
+        draft.setStatusName("草稿");
+        when(statuses.findByEntityCode("expense")).thenReturn(List.of(draft));
+        var provider = new EntityStatusOptionsProvider(statuses);
+        var extension = definition("REGISTERED_PROVIDER", "GLOBAL", null);
+        extension.setId(extensionId);
+        extension.setExtensionType("INTERFACE");
+        extension.setInterfaceContextType("FORM");
+        extension.setInterfaceKind("READ");
+        extension.setProviderCode(provider.getCode());
+        extension.setProviderOperationCode("list");
+        extension.setExecutionPolicyDocument("{\"cacheSeconds\":60}");
+        var extensions = mock(UiExtensionDefinitionMapper.class);
+        when(extensions.selectById(extensionId)).thenReturn(extension);
+        var service = new UiInterfaceExtensionService(
+                extensions, context.formMapper(), context.listMapper(), mock(EntityDefinitionAccessPolicy.class),
+                mock(EntityUiConfigurationPolicy.class), mock(SysDictItemService.class), context.service(),
+                new UiInvocationContextFactory(context.definitionMapper(), context.formMapper(), context.listMapper()),
+                new UiExtensionDefinitionValidator(context.codec()), List.of(provider), context.codec(), Runnable::run);
+        var request = new UiBoundExtensionExecuteRequest();
+        request.setOwnerType("FORM");
+        request.setOwnerId("form-1");
+        request.setBindingCode("FIELD_OPTIONS");
+        request.setTargetType("FIELD");
+        request.setTargetKey("field-1");
+        request.setExtensionId(extensionId);
+        request.setFormMode("create");
+        request.setInput(Map.of("mode", "create", "entityCode", "another-entity"));
+
+        assertEquals(List.of(Map.of("value", "DRAFT", "label", "草稿")), service.executeBoundOperation(request));
+        verify(context.actionCapabilities()).requireEntityMetadataAccess("expense");
+
+        doThrow(new ForbiddenException("缺少所需实体操作权限"))
+                .when(context.actionCapabilities()).requireEntityMetadataAccess("expense");
+        assertThrows(ForbiddenException.class, () -> service.executeBoundOperation(request));
+
+        request.setTargetKey("unbound-field");
+        assertEquals("UI_DATA_SOURCE_PUBLISHED_BINDING_REQUIRED",
+                assertThrows(BusinessForbiddenException.class, () -> service.executeBoundOperation(request)).getErrorCode());
+        verify(statuses).findByEntityCode("expense");
     }
 
     /** 测试保留事件运行时的可选空值：验证列表加载等场景不会在上下文净化时抛出空指针 */
@@ -1439,6 +1497,7 @@ class UiDataSourceExecutionAccessServiceTest {
                 mock(SysUserService.class);
         DataPermissionEngine dataPermissionEngine =
                 mock(DataPermissionEngine.class);
+        EntityActionCapabilityService actionCapabilities = mock(EntityActionCapabilityService.class);
         UiConfigurationAccessService configurationAccessService =
                 mock(UiConfigurationAccessService.class);
         UiConfigReleaseService releaseService =
@@ -1470,6 +1529,7 @@ class UiDataSourceExecutionAccessServiceTest {
                         menuMapper,
                         userService,
                         dataPermissionEngine,
+                                actionCapabilities,
                         configurationAccessService,
                         releaseService,
                         objectMapper);
@@ -1483,6 +1543,7 @@ class UiDataSourceExecutionAccessServiceTest {
                 menuMapper,
                 userService,
                 dataPermissionEngine,
+                actionCapabilities,
                 configurationAccessService,
                 releaseService,
                 codec);
@@ -1499,6 +1560,7 @@ class UiDataSourceExecutionAccessServiceTest {
             SysMenuMapper menuMapper,
             SysUserService userService,
             DataPermissionEngine dataPermissionEngine,
+            EntityActionCapabilityService actionCapabilities,
             UiConfigurationAccessService configurationAccessService,
             UiConfigReleaseService releaseService,
             JsonDocumentCodec codec) {

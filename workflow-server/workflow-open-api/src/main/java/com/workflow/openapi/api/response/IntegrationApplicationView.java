@@ -12,8 +12,6 @@ import java.util.List;
  * @param description 描述，保存在对象中供后续校验、查询或展示
  * @param ownerOrganizationId 归属方组织ID，后续用于处理集成应用视图时定位或关联目标
  * @param status 状态标识，决定后续集成应用视图采用的处理分支
- * @param rateLimitPerMinute 频率上限每分钟，保存在对象中供后续校验、查询或展示
- * @param maxConcurrency 最大{@code concurrency}，保存在对象中供后续校验、查询或展示
  * @param allowedSourceCidrs 允许来源{@code cidrs}，保存在对象中供后续校验、查询或展示
  * @param expiresAt 过期时间，后续用于判断有效期或展示该事件的发生时间
  * @param version 版本，保存在对象中供后续校验、查询或展示
@@ -30,8 +28,6 @@ public record IntegrationApplicationView(
         String description,
         String ownerOrganizationId,
         String status,
-        int rateLimitPerMinute,
-        int maxConcurrency,
         List<String> allowedSourceCidrs,
         Instant expiresAt,
         long version,

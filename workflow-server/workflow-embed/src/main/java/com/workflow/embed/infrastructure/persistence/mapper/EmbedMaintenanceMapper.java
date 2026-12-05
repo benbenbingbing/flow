@@ -1,7 +1,6 @@
 package com.workflow.embed.infrastructure.persistence.mapper;
 
 import com.workflow.core.database.mybatis.OffsetPage;
-import com.workflow.embed.infrastructure.persistence.record.EmbedSessionCounterObservationRow;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.apache.ibatis.annotations.DeleteProvider;
@@ -62,92 +61,6 @@ public interface EmbedMaintenanceMapper {
      * 空游标在 MyBatis 中判定并省略条件，避免 Oracle 将首屏空串绑定为 NULL 后返回空页。
      */
     /**
-     * 保留调用方的批次与游标条件，分页语法交给 MyBatis-Plus 插件。
-     *
-     * @param afterGrantId 之后授权ID，后续用于检查已存储计数器分页时定位或关联目标
-     * @param afterFlowUserId 之后流程用户ID，后续用于检查已存储计数器分页时定位或关联目标
-     * @param limit 上限参数，用于限制后续查询范围和返回数量
-     * @return 嵌入式会话计数器观察行集合，供调用方遍历或展示
-     */
-    default List<EmbedSessionCounterObservationRow> inspectStoredCounterPage(String afterGrantId, String afterFlowUserId, int limit) {
-        return selectStoredCounterPage(new OffsetPage<>(0, limit), afterGrantId, afterFlowUserId, limit);
-    }
-
-    /**
-     * 原查询投影和条件保持不变，page 仅用于框架生成外层分页。
-     *
-     * @param page 分页参数，用于限制后续查询范围和返回数量
-     * @param afterGrantId 之后授权ID，后续用于查询已存储计数器分页时定位或关联目标
-     * @param afterFlowUserId 之后流程用户ID，后续用于查询已存储计数器分页时定位或关联目标
-     * @param limit 上限参数，用于限制后续查询范围和返回数量
-     * @return 嵌入式会话计数器观察行集合，供调用方遍历或展示
-     */
-    @Select("""
-            <script>
-            SELECT c.grant_id, c.flow_user_id,
-                   c.active_count AS stored_count,
-                   (SELECT COUNT(*)
-                      FROM embed_session s
-                     WHERE s.status = 'ACTIVE'
-                       AND s.slot_released = 0
-                       AND s.grant_id = c.grant_id
-                       AND s.flow_user_id = c.flow_user_id) AS actual_count
-              FROM embed_session_counter c
-             <if test="afterGrantId != null and afterGrantId != ''">
-             WHERE (c.grant_id > #{afterGrantId}
-                    OR (c.grant_id = #{afterGrantId}
-                        AND c.flow_user_id > #{afterFlowUserId}))
-             </if>
-             ORDER BY c.grant_id, c.flow_user_id
-
-            </script>
-            """)
-    List<EmbedSessionCounterObservationRow> selectStoredCounterPage(
-            @Param("page") OffsetPage<EmbedSessionCounterObservationRow> page,
-            @Param("afterGrantId") String afterGrantId,
-            @Param("afterFlowUserId") String afterFlowUserId,
-            @Param("limit") int limit);
-
-    /**
-     * 先从活跃 Session 索引中截取一页复合键，再关联 Counter；这样也能发现 Counter 行缺失，
-     * 同时避免为了寻找少量漂移而创建无界聚合事务；首屏游标与 Counter 查询同样省略条件。
-     *
-     * @param afterGrantId 之后授权ID，后续用于检查活动会话{@code pair}分页时定位或关联目标
-     * @param afterFlowUserId 之后流程用户ID，后续用于检查活动会话{@code pair}分页时定位或关联目标
-     * @param limit 上限参数，用于限制后续查询范围和返回数量
-     * @return 嵌入式会话计数器观察行集合，供调用方遍历或展示
-     */
-    @Select("""
-            <script>
-            SELECT active_pairs.grant_id, active_pairs.flow_user_id,
-                   c.active_count AS stored_count,
-                   active_pairs.actual_count
-              FROM (
-                    SELECT s.grant_id, s.flow_user_id, COUNT(*) AS actual_count
-                      FROM embed_session s
-                     WHERE s.status = 'ACTIVE'
-                       AND s.slot_released = 0
-                       <if test="afterGrantId != null and afterGrantId != ''">
-                       AND (s.grant_id > #{afterGrantId}
-                            OR (s.grant_id = #{afterGrantId}
-                                AND s.flow_user_id > #{afterFlowUserId}))
-                       </if>
-                     GROUP BY s.grant_id, s.flow_user_id
-                     ORDER BY s.grant_id, s.flow_user_id
-                     ${@com.workflow.integration.database.api.query.DatabaseQuerySql@page(_databaseId, '0', 'limit')}
-                   ) active_pairs
-              LEFT JOIN embed_session_counter c
-                ON c.grant_id = active_pairs.grant_id
-               AND c.flow_user_id = active_pairs.flow_user_id
-             ORDER BY active_pairs.grant_id, active_pairs.flow_user_id
-            </script>
-            """)
-    List<EmbedSessionCounterObservationRow> inspectActiveSessionPairPage(
-            @Param("afterGrantId") String afterGrantId,
-            @Param("afterFlowUserId") String afterFlowUserId,
-            @Param("limit") int limit);
-
-    /**
      * 只有原幂等记录已不存在时，才允许按独立保留期删除业务回执。
      *
      * @param cutoff 截止点，供本方法删除{@code orphan}操作{@code receipts}时使用
@@ -194,8 +107,8 @@ public interface EmbedMaintenanceMapper {
             return DatabaseDialects.mutationsForDatabaseId(context.getDatabaseId()).deleteLimited(
                     "embed_assertion_replay",
                     "expires_at <= #{now}",
-                    order("expires_at", "provider_id", "jti_digest"),
-                    List.of("provider_id", "jti_digest"),
+                    order("expires_at", "application_id", "jti_digest"),
+                    List.of("application_id", "jti_digest"),
                     "#{limit}");
         }
 
@@ -225,8 +138,8 @@ public interface EmbedMaintenanceMapper {
             return DatabaseDialects.mutationsForDatabaseId(context.getDatabaseId()).updateLimited(
                     "embed_session",
                     "context_ciphertext = '{}', context_cipher_key_version = 'embed-erased-v1', context_digest = '0000000000000000000000000000000000000000000000000000000000000000', context_digest_key_version = 'embed-erased-v1', update_time = #{now}",
-                    "status IN ('LOGGED_OUT', 'EXPIRED', 'REVOKED') AND slot_released = 1 AND slot_released_at <= #{cutoff} AND context_cipher_key_version <> 'embed-erased-v1'",
-                    order("status", "slot_released_at", "id"),
+                    "status IN ('LOGGED_OUT', 'EXPIRED', 'REVOKED') AND terminated_at <= #{cutoff} AND context_cipher_key_version <> 'embed-erased-v1'",
+                    order("status", "terminated_at", "id"),
                     List.of("id"),
                     "#{limit}");
         }
@@ -255,8 +168,8 @@ public interface EmbedMaintenanceMapper {
         public static String deleteTerminalSessions(ProviderContext context) {
             return DatabaseDialects.mutationsForDatabaseId(context.getDatabaseId()).deleteLimited(
                     "embed_session",
-                    "status IN ('LOGGED_OUT', 'EXPIRED', 'REVOKED') AND slot_released = 1 AND slot_released_at <= #{cutoff}",
-                    order("status", "slot_released_at", "id"),
+                    "status IN ('LOGGED_OUT', 'EXPIRED', 'REVOKED') AND terminated_at <= #{cutoff}",
+                    order("status", "terminated_at", "id"),
                     List.of("id"),
                     "#{limit}");
         }

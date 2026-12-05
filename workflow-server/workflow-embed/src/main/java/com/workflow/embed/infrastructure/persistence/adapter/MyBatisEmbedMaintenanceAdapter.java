@@ -2,11 +2,9 @@ package com.workflow.embed.infrastructure.persistence.adapter;
 
 import com.workflow.embed.application.port.EmbedMaintenancePort;
 import com.workflow.embed.infrastructure.persistence.mapper.EmbedMaintenanceMapper;
-import com.workflow.embed.infrastructure.persistence.record.EmbedSessionCounterObservationRow;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.util.List;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Repository;
@@ -73,36 +71,6 @@ public class MyBatisEmbedMaintenanceAdapter implements EmbedMaintenancePort {
     }
 
     /**
-     * 检查已存储计数器分页；不满足约束时阻止后续处理。
-     *
-     * @param after 之后，供本方法检查已存储计数器分页时使用
-     * @param limit 上限参数，用于限制后续查询范围和返回数量
-     * @return 计数器观察集合，供调用方遍历或展示
-     */
-    @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
-    public List<CounterObservation> inspectStoredCounterPage(CounterCursor after, int limit) {
-        return read(() -> mapper.inspectStoredCounterPage(
-                afterGrantId(after), afterFlowUserId(after), batch(limit)));
-    }
-
-    /**
-     * 检查活动会话{@code pair}分页；不满足约束时阻止后续处理。
-     *
-     * @param after 之后，供本方法检查活动会话{@code pair}分页时使用
-     * @param limit 上限参数，用于限制后续查询范围和返回数量
-     * @return 计数器观察集合，供调用方遍历或展示
-     */
-    @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
-    public List<CounterObservation> inspectActiveSessionPairPage(
-            CounterCursor after,
-            int limit) {
-        return read(() -> mapper.inspectActiveSessionPairPage(
-                afterGrantId(after), afterFlowUserId(after), batch(limit)));
-    }
-
-    /**
      * 删除{@code orphan}操作{@code receipts}；后续读取或执行将使用更新后的状态。
      *
      * @param cutoff 截止点，供本方法删除{@code orphan}操作{@code receipts}时使用
@@ -157,54 +125,6 @@ public class MyBatisEmbedMaintenanceAdapter implements EmbedMaintenancePort {
     }
 
     /**
-     * 读取MyBatis嵌入式维护；查询结果供调用方展示或继续处理。
-     *
-     * @param operation 操作标识，决定后续MyBatis嵌入式维护采用的处理分支
-     * @return 计数器观察集合，供调用方遍历或展示
-     */
-    private static List<CounterObservation> read(ReadOperation operation) {
-        try {
-            List<EmbedSessionCounterObservationRow> rows = operation.execute();
-            return rows == null
-                    ? List.of()
-                    : rows.stream().map(MyBatisEmbedMaintenanceAdapter::map).toList();
-        } catch (DataAccessException error) {
-            throw unavailable(error);
-        }
-    }
-
-    /**
-     * 处理映射，并将结果传给后续步骤。
-     *
-     * @param row 行，作为 {@code CounterObservation} 的输入影响后续处理
-     * @return 处理后的映射结果，供调用方继续处理
-     */
-    private static CounterObservation map(EmbedSessionCounterObservationRow row) {
-        return new CounterObservation(
-                row.grantId(), row.flowUserId(), row.storedCount(), row.actualCount());
-    }
-
-    /**
-     * 生成之后授权ID文本，供后续匹配或展示。
-     *
-     * @param after 之后，供本方法处理之后授权ID时使用
-     * @return 处理后的之后授权ID文本，供调用方比较或展示
-     */
-    private static String afterGrantId(CounterCursor after) {
-        return after == null ? "" : after.grantId();
-    }
-
-    /**
-     * 生成之后流程用户ID文本，供后续匹配或展示。
-     *
-     * @param after 之后，供本方法处理之后流程用户ID时使用
-     * @return 处理后的之后流程用户ID文本，供调用方比较或展示
-     */
-    private static String afterFlowUserId(CounterCursor after) {
-        return after == null ? "" : after.flowUserId();
-    }
-
-    /**
      * 处理批次，并将结果传给后续步骤。
      *
      * @param limit 上限参数，用于限制后续查询范围和返回数量
@@ -253,18 +173,5 @@ public class MyBatisEmbedMaintenanceAdapter implements EmbedMaintenancePort {
          * @return 执行后的写入操作结果，供调用方继续处理
          */
         int execute();
-    }
-
-    /**
-     * 定义读取操作的调用契约；实现层按此提供能力，调用方无需依赖具体实现。
-     */
-    @FunctionalInterface
-    private interface ReadOperation {
-        /**
-         * 执行读取操作，并将结果传给后续步骤。
-         *
-         * @return 嵌入式会话计数器观察行集合，供调用方遍历或展示
-         */
-        List<EmbedSessionCounterObservationRow> execute();
     }
 }

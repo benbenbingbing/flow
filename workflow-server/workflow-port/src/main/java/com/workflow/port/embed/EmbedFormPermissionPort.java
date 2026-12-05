@@ -32,6 +32,12 @@ public interface EmbedFormPermissionPort {
             String recordId,
             Map<String, Object> trustedContextFilters);
 
+    /** 校验记录的数据权限和当前发布表单是否存在可用的修改操作。 */
+    void requireEditAction(Target target, String recordId);
+
+    /** 按精确发布表单的输入声明解析业务参数，拒绝未知键及不匹配的值。 */
+    Map<String, Object> resolvePageParameters(Target target, Map<String, Object> parameters);
+
     /**
      * 由服务端 Session 与不可变 Embed Release 恢复的固定坐标。
      *
@@ -57,9 +63,9 @@ public interface EmbedFormPermissionPort {
      * VIEW 授权后原生页面启动所需的最小记录上下文。
      *
      * @param processInstanceId 流程实例 ID，用于定位流程及其关联任务或业务记录
+     * @param recordListKey 详情实际使用的列表键，供同一条记录的后续读取复用行级权限
      */
-    record ViewAccess(String processInstanceId) {
-    }
+    record ViewAccess(String processInstanceId, String recordListKey) {}
 
     /** 原生操作栏不允许当前动作时抛出。 */
     class OperationNotAllowedException extends RuntimeException {

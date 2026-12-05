@@ -62,7 +62,7 @@ public class IdentitySourceStore {
     }
     public static boolean flag(Object value) { return Boolean.TRUE.equals(value) || value instanceof Number n && n.intValue() != 0; }
     public static String hash(IdentityObjectType type, ExternalIdentityKey key) {
-        return digest(type + "\0" + key.sourceCode() + "\0" + key.externalId());
+        return key.sourceKey(type);
     }
     public static String digest(String value) {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8))); }

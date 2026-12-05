@@ -1,7 +1,9 @@
 package com.workflow.embed.security;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -22,6 +24,7 @@ import com.workflow.embed.domain.AuthenticatedEmbedSession;
 import com.workflow.embed.domain.EmbedException;
 import com.workflow.embed.domain.EmbedNativeFormTarget;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -198,16 +201,23 @@ class EmbedDelegatedRuntimePolicyTest {
             throws Exception {
         AuthenticatedEmbedSession session = session(Set.of("RECORD_VIEW"));
         when(targetResolver.resolveRoot(session)).thenReturn(root);
+        var source = new EmbedNativeFormTarget("order", "form-1", "form-release-1", 3,
+                null, null, null, "VIEW", "record-1", null, Map.of(), Map.of(), Map.of(), "default");
         when(targetResolver.authorize(session, "VIEW", "record-1"))
-                .thenReturn(root);
+                .thenReturn(source);
         EmbedRelatedTargetPort traversal = mock(
                 EmbedRelatedTargetPort.class);
-        when(traversal.resolve(any())).thenReturn(
-                new com.workflow.port.embed.EmbedRelatedTargetPort.TraversalTarget(
+        when(traversal.resolve(any())).thenAnswer(invocation -> {
+            var record = com.workflow.port.embed.context.runtime.EmbedDelegatedRequestContext.compositionRoot().orElseThrow();
+            assertEquals("default", record.listKey());
+            assertTrue(record.matchesViewRecord("order", "record-1"));
+            assertFalse(record.matchesViewRecord("order", "child-record"));
+            return new com.workflow.port.embed.EmbedRelatedTargetPort.TraversalTarget(
                         "FORM", "form-1", "form-release-1", 3,
                         "record-1", "FORM", "child-form",
                         "child-release", 7, "child-record",
-                        "customer"));
+                        "customer");
+        });
         EmbedDelegatedRuntimePolicy policy = policy(null, traversal);
         MockHttpServletRequest metadata = get("/any/new/metadata/route");
         pathVariables(metadata, Map.of("entityCode", "customer"));
@@ -230,6 +240,36 @@ class EmbedDelegatedRuntimePolicyTest {
         assertEquals("child-record", policy.authorize(
                 detail, session, objectMapper.readTree("{}"),
                 declaration("recordDetail")).recordId());
+    }
+
+    @Test
+    void listButtonFormCanBeTheVerifiedRootOfAChildRequest() {
+        var session = listSession();
+        when(targetResolver.resolveRoot(session)).thenReturn(listRoot());
+        var traversal = mock(EmbedRelatedTargetPort.class);
+        var policy = policy(null, traversal);
+        var buttonForm = new EmbedNativeFormTarget(
+                "order", "button-form", "form-release-1", 3, "default", "list-release-1", 2,
+                "VIEW", "record-1", null, Map.of(), Map.of(), Map.of(), "default");
+        when(targetResolver.authorizePinnedForm(eq(session), any(), eq("VIEW"), eq("record-1"))).thenReturn(buttonForm);
+        when(traversal.resolve(any())).thenAnswer(invocation -> {
+            var source = com.workflow.port.embed.context.runtime.EmbedDelegatedRequestContext.compositionRoot().orElseThrow();
+            assertEquals("button-form", source.formId());
+            assertEquals("default", source.listKey());
+            assertTrue(source.matchesViewRecord("order", "record-1"));
+            return new EmbedRelatedTargetPort.TraversalTarget("FORM", "button-form", null, null, "record-1",
+                    "FORM", "child-form", "child-release", 7, "child-record", "customer");
+        });
+        var request = get("/api/entity-forms/child-form/runtime");
+        pathVariables(request, Map.of("formId", "child-form"));
+        request.setParameter("compositionContext", """
+                {"ownerType":"FORM","ownerId":"button-form","recordId":"record-1","compositionKey":"child",
+                 "runtimeContext":{"listKey":"default","buttonId":"view-button"}}
+                """);
+
+        assertEquals("child-record", policy.authorize(request, session, null, declaration("formRelease")).recordId());
+        verify(listRuntimePort).authorizeForm(any(), eq("order"), eq("default"), eq("button-form"),
+                eq(Map.of("listKey", "default", "buttonId", "view-button")));
     }
 
     @Test
@@ -333,6 +373,38 @@ class EmbedDelegatedRuntimePolicyTest {
         assertEquals(approvalTarget, policy.authorize(
                 post("/api/ui-runtime/form-actions/resolve"),
                 session, body, declaration("formAction")));
+    }
+
+    @Test
+    void directApprovalUsesTheTaskFormAndRejectsAnotherRecordOrTask() throws Exception {
+        AuthenticatedEmbedSession session = session(Set.of("RECORD_VIEW"));
+        when(targetResolver.resolveRoot(session)).thenReturn(root);
+        when(targetResolver.isDirectApproval(session)).thenReturn(true);
+        when(targetResolver.authorize(session, "VIEW", "record-1")).thenReturn(root);
+        when(targetResolver.resolveDirectForm(session, root)).thenReturn(new EmbedNativeFormTargetResolver.DirectForm(
+                "APPROVE", Map.of(), List.of(new com.workflow.port.process.ProcessTaskPermissionPort.ApprovalTask("task-1", "审核"))));
+        when(formRuntimePort.authorizeTaskTarget("order", "node-form", "record-1", "process-1", "task-1"))
+                .thenReturn(new EmbedPublishedFormPort.VerifiedTarget("order", "node-form", "node-release", 4));
+        var expected = new EmbedNativeFormTarget("order", "node-form", "node-release", 4, null, null, null,
+                "APPROVE", "record-1", "process-1", Map.of(), Map.of(), Map.of());
+        when(targetResolver.authorizePinnedForm(eq(session), any(EmbedNativeFormTarget.class), eq("approve"), eq("record-1")))
+                .thenAnswer(invocation -> {
+                    EmbedNativeFormTarget configured = invocation.getArgument(1);
+                    assertEquals("node-form", configured.formId());
+                    assertEquals("node-release", configured.formReleaseId());
+                    return expected;
+                });
+        var policy = policy(null, null);
+        var request = post("/api/ui-runtime/form-actions/resolve");
+        String body = """
+                {"formId":"node-form","entityCode":"order","mode":"approve","recordId":"record-1",
+                 "taskId":"task-1","runtimeContext":{"taskId":"task-1"}}
+                """;
+        assertEquals(expected, policy.authorize(request, session, objectMapper.readTree(body), declaration("formAction")));
+        assertThrows(EmbedException.class, () -> policy.authorize(request, session,
+                objectMapper.readTree(body.replace("record-1", "record-2")), declaration("formAction")));
+        assertThrows(EmbedException.class, () -> policy.authorize(request, session,
+                objectMapper.readTree(body.replace("task-1", "task-2")), declaration("formAction")));
     }
 
     @Test
@@ -503,6 +575,38 @@ class EmbedDelegatedRuntimePolicyTest {
         verify(listRuntimePort, org.mockito.Mockito.never()).authorizeFormList(any(), any(), any(), any());
     }
 
+    @Test
+    void listSessionResolvesProcessFormChildListThroughThePublishedComponent() throws Exception {
+        var session = listSession();
+        when(targetResolver.resolveRoot(session)).thenReturn(listRoot());
+        var process = mock(EmbedProcessRecordPort.class);
+        when(process.findRecordTarget("process-1")).thenReturn(Optional.of(
+                new EmbedProcessRecordPort.RecordTarget("order", "record-1")));
+        when(targetResolver.authorize(session, "VIEW", "record-1")).thenReturn(root);
+        var policy = policy(process, null);
+        var formContext = Map.<String, Object>of("rootFormId", "process-form", "rootRecordId", "record-1",
+                "processInstanceId", "process-1", "nodeId", "review", "componentPath", List.of("items"));
+        when(listRuntimePort.authorizeFormList("process-form", "item", "detail", formContext))
+                .thenReturn(new EmbedPublishedListPort.ReferencedList("item", "detail", "items-release", 4));
+        var schema = get("/api/entity-lists/item/detail/schema");
+        pathVariables(schema, Map.of("entityCode", "item", "listKey", "detail"));
+        schema.setParameter("runtimeContext", objectMapper.writeValueAsString(formContext));
+        var query = post("/api/entity-lists/item/detail/query");
+        pathVariables(query, Map.of("entityCode", "item", "listKey", "detail"));
+
+        assertEquals("items-release", policy.authorize(schema, session, null, declaration("listQuery")).listReleaseId());
+        assertEquals("items-release", policy.authorize(query, session,
+                objectMapper.valueToTree(Map.of("runtimeContext", formContext)), declaration("listQuery")).listReleaseId());
+        verify(listRuntimePort, org.mockito.Mockito.never()).authorizeTarget(any(), anyString(), anyString());
+
+        var mismatched = new java.util.LinkedHashMap<>(formContext);
+        mismatched.put("rootRecordId", "other-record");
+        assertThrows(EmbedException.class, () -> policy.authorize(query, session,
+                objectMapper.valueToTree(Map.of("runtimeContext", mismatched)), declaration("listQuery")));
+        verify(listRuntimePort, org.mockito.Mockito.never())
+                .authorizeFormList("process-form", "item", "detail", mismatched);
+    }
+
     @SuppressWarnings("unchecked")
     private EmbedDelegatedRuntimePolicy policy(
             EmbedProcessRecordPort process,
@@ -604,6 +708,12 @@ class EmbedDelegatedRuntimePolicyTest {
     }
 
     private static final class Declarations {
+
+        @EmbedDelegatedRuntimeApi(value = EmbedDelegatedRuntimeApi.Scope.RUNTIME_CONTEXT,
+                targetBinding = EmbedDelegatedRuntimeApi.TargetBinding.RUNTIME_CONTEXT,
+                requiredCapability = EmbedDelegatedRuntimeApi.Capability.LIST_QUERY)
+        void listQuery() {
+        }
 
         @EmbedDelegatedRuntimeApi(
                 value = EmbedDelegatedRuntimeApi.Scope.ROOT_ENTITY_METADATA,

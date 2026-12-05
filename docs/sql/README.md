@@ -6,6 +6,30 @@
 
 `sys_user` 的认证模式和密码列注释反映当前应用行为。外部账号初始使用 `EXTERNAL_ONLY`，有权限的重置将认证模式切换为 `EXTERNAL_AND_LOCAL_PASSWORD`。现有列可保存新增模式值，本次只更新空库列用途注释。
 
+## 2026-12-05 同步 V155 合并开放集成手册
+
+核对 SQL 和 Java 迁移后确认原最高版本为 V154。本次新增 [V155__merge_open_integration_manual.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V155__merge_open_integration_manual.sql)。`sys_menu` 中保留「用户手册 → 开放集成」，`sys_role_menu` 将只拥有旧「嵌入集成」手册权限的角色迁移到合并入口。已具备目标权限的角色保留原授权。
+
+七份空库脚本各含 **198 张表、2,738 个字段**。此次改动为菜单及角色授权种子，逐方言校验两张表的字段清单、保留菜单坐标和角色授权。隔离 MySQL 8.0 通过 V154 → V155、重复迁移、角色授权去重和空库导入。本机开发库已应用 V155。PostgreSQL、Oracle、达梦、人大金仓及两种 OceanBase 本轮校验了脚本字段清单和种子，尚未实机运行。
+
+## 2026-12-05 同步 V154 移除开放集成请求和会话配额
+
+核对 SQL 和 Java 迁移后确认业务结构的原最高版本为 V153。本次新增 [V154__remove_integration_traffic_limits.java](../../workflow-server/workflow-db-migrator/src/main/java/db/migration/V154__remove_integration_traffic_limits.java)。删除限流桶、请求并发租约和活跃会话计数三张表，以及应用、授权和会话的七个配额字段。原名额释放时间重命名为 `terminated_at`，保留时间值、终态清理索引和状态约束。授权的会话有效期约束继续生效，系统种子数据无需转换。
+
+七份空库脚本均为 **198 张表、2,738 个字段**。逐方言核对表和字段清单、退役对象、终止时间精度及可空性、授权有效期和会话终止约束、索引及用途注释。MySQL 8.0.27 通过完整 V001–V154 Flyway 链、V153 → V154 升级、重复运行和空库导入。PostgreSQL 15 通过空库导入及 V153 测试结构升级，验证终止时间的微秒精度和清理索引。H2 的 MySQL、PostgreSQL 和 Oracle 兼容模式均通过迁移测试。Oracle、达梦、人大金仓和两种 OceanBase 已做脚本核对，尚未实机执行。
+
+## 2026-12-04 同步 V152 和 V153 应用嵌入资源授权
+
+同时核对 SQL 和 Java 迁移。V152 清理旧嵌入记录、草稿、授权修订和身份列，并移除原防重放外键。V153 建立新的应用外键和接入设置，删除剩余旧身份表并迁移菜单权限。七份空库脚本各为 **201 张表、2,762 个字段**。
+
+V153 根据 `integration_application.id` 的实际字符集和排序规则建立 `embed_assertion_replay.application_id` 和 `embed_application_setting.application_id`。MySQL 和 OceanBase MySQL 空库脚本沿用已统一的 `utf8mb4_unicode_ci`。其余方言沿用各自的字符列定义和外键语义。
+
+验证覆盖隔离 MySQL 8.0.27 的完整 V001–V153 Flyway 链、V074 归一后的 V152 → V153 升级、原始 `utf8mb4_bin` ID 的两段增量，以及 MySQL 空库导入。两个应用外键均与父列排序规则相同。七份脚本的字段清单和受影响约束完成逐方言检查。PostgreSQL 15 的空库结构在拆分前导入通过，本次其 DDL 保持一致。Oracle、达梦、人大金仓和两种 OceanBase 的对应引擎尚未实机验证。
+
+本机失败现场的嵌入列、约束和索引与隔离库成功执行 V152 后一致。仅将原失败 V152 记录的校验值和状态改为新 V152 的实际结果，之后 Flyway 校验通过并执行 V153。接入系统和凭据数量与执行前一致。
+
+迁移文件为 [V152__simplify_embed_integration.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V152__simplify_embed_integration.sql) 和 [V153__finish_embed_integration.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V153__finish_embed_integration.sql)。
+
 ## 2026-12-03 同步 V151 列表入口数据权限
 
 同时核对 SQL 和 Java 迁移。原最高版本为 V150。本次仅新增 [V151__entity_list_entry_scope.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V151__entity_list_entry_scope.sql)，增加一张 7 列的入口覆盖表，无新增种子。七份脚本均为 **203 张表、2,823 个字段**。

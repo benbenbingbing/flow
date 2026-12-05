@@ -127,6 +127,7 @@
 | --- | --- | --- | --- |
 | [`EmbedFormPermissionPort`](src/main/java/com/workflow/port/embed/EmbedFormPermissionPort.java) | — | 校验原生表单查看或创建权限 | Embed 宿主 |
 | [`EmbedLaunchPort`](src/main/java/com/workflow/port/embed/EmbedLaunchPort.java) | `embed_launch` | 为已认证应用签发一次性启动信息 | Embed 开放接入 |
+| [`EmbedDirectLaunchPort`](src/main/java/com/workflow/port/embed/EmbedDirectLaunchPort.java) | `embed_launch` | 使用应用直连授权和映射用户权限签发一次性启动信息 | Embed 账号直连接入 |
 | [`EmbedListDataPort`](src/main/java/com/workflow/port/embed/EmbedListDataPort.java) | — | 读取 Embed 原生列表结构和分页数据 | Embed 宿主 |
 | [`EmbedListDependencySnapshotPort`](src/main/java/com/workflow/port/embed/EmbedListDependencySnapshotPort.java) | — | 按已认证会话读取固定版本的列表依赖快照 | Embed 宿主 |
 | [`EmbedMappedUserPort`](src/main/java/com/workflow/port/embed/EmbedMappedUserPort.java) | — | 解析映射用户的当前角色与权限快照 | Embed 宿主 |

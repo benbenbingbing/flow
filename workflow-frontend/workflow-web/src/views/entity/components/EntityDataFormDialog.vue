@@ -379,7 +379,12 @@ function beginOpening(mode: string, options: any) {
   formData.name = ''
   formData.data = opening.record
   formData.startProcess = false
-  launchRuntimeContext.value = { ...(options.context || {}), initializationKey: `${mode}:${opening.id}` }
+  launchRuntimeContext.value = {
+    ...(options.context || {}),
+    sourceListKey: props.listKey || undefined,
+    sourceListConfigHash: props.listConfigHash || undefined,
+    initializationKey: `${mode}:${opening.id}`
+  }
   dialogTitle.value = mode === 'edit' ? '编辑数据' : '新增数据'
   dialogVisible.value = true
   markOpening(opening, 'visible')

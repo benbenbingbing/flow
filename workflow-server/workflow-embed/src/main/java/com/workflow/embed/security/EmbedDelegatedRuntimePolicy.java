@@ -165,18 +165,19 @@ public class EmbedDelegatedRuntimePolicy {
                     request, body, root, session);
             case RECORD_DETAIL_PATH_QUERY -> authorizeRecordDetail(
                     request, body, root, session);
+            case FORM_RECORD_QUERY -> authorizeFormRecordQuery(request, root, session);
             case FORM_OWNER_BODY -> authorizeFormOwner(
                     request, body, root, session);
             case RUNTIME_CONTEXT -> {
                 EmbedNativeFormTarget related = authorizeTraversalTarget(request, body, root, session);
                 if (related != null) yield related;
                 if (declaration.requiredCapability() == EmbedDelegatedRuntimeApi.Capability.LIST_QUERY) {
+                    EmbedNativeFormTarget childList = authorizeReferencedList(request, body, root, session);
+                    if (childList != null) yield childList;
                     if ("LIST".equals(root.entryMode())) {
                         authorizeRootListRequest(request, body, root, session);
                         yield root;
                     }
-                    EmbedNativeFormTarget childList = authorizeReferencedList(request, body, root, session);
-                    if (childList != null) yield childList;
                 }
                 throw denied();
             }
@@ -243,8 +244,8 @@ public class EmbedDelegatedRuntimePolicy {
                     || binding == EmbedDelegatedRuntimeApi.TargetBinding
                             .FORM_UNIQUE_PRECHECK) && post;
             case RECORD_DETAIL ->
-                    binding == EmbedDelegatedRuntimeApi.TargetBinding
-                            .RECORD_DETAIL_PATH_QUERY && post;
+                    (binding == EmbedDelegatedRuntimeApi.TargetBinding.RECORD_DETAIL_PATH_QUERY && post)
+                    || (binding == EmbedDelegatedRuntimeApi.TargetBinding.FORM_RECORD_QUERY && get);
             case REFERENCE_READ ->
                     binding == EmbedDelegatedRuntimeApi.TargetBinding.NONE
                             && get;
@@ -288,11 +289,10 @@ public class EmbedDelegatedRuntimePolicy {
         String entityCode = uriVariable(request, "entityCode");
         if (traversal == null && !Objects.equals(root.entityCode(), entityCode)) {
             Map<String, Object> context = runtimeContext(request, body);
-            if ("LIST".equals(root.entryMode()) && StringUtils.hasText(string(context.get("listKey")))) {
+            target = authorizeReferencedList(request, body, root, session);
+            if (target == null && "LIST".equals(root.entryMode()) && StringUtils.hasText(string(context.get("listKey")))) {
                 Target list = authorizeList(root, session, entityCode, string(context.get("listKey")));
                 target = listTarget(root, list.entityCode(), list.listKey(), list.listReleaseId(), list.listReleaseVersion());
-            } else {
-                target = authorizeReferencedList(request, body, root, session);
             }
         }
         if (target == null || !Objects.equals(target.entityCode(), entityCode)) throw denied();
@@ -304,16 +304,48 @@ public class EmbedDelegatedRuntimePolicy {
             EmbedNativeFormTarget root, AuthenticatedEmbedSession session) {
         Map<String, Object> context = runtimeContext(request, body);
         if (!(context.get("componentPath") instanceof java.util.List<?> path) || path.isEmpty()) return null;
-        if (listRuntimePort == null || !StringUtils.hasText(root.formId())) throw denied();
+        if (listRuntimePort == null) throw denied();
         String entityCode = firstText(uriVariable(request, "entityCode"), text(body, "entityCode"));
         String listKey = firstText(firstText(uriVariable(request, "listKey"), text(body, "listKey")), string(context.get("listKey")));
         if (!StringUtils.hasText(entityCode) || !StringUtils.hasText(listKey)) throw denied();
-        String rootRecordId = string(context.get("rootRecordId"));
-        targetResolver.authorize(session, StringUtils.hasText(rootRecordId) ? "VIEW" : root.entryMode(), rootRecordId);
-        var list = listRuntimePort.authorizeFormList(root.formId(), entityCode, listKey, context);
+        String hostFormId = authorizeReferencedListHost(root, session, context);
+        var list = listRuntimePort.authorizeFormList(hostFormId, entityCode, listKey, context);
         if (list == null || !Objects.equals(entityCode, list.entityCode()) || !Objects.equals(listKey, list.listKey())) throw denied();
         EmbedDelegatedRequestContext.authorizeListTarget(list.entityCode(), list.listKey(), list.releaseId(), list.releaseVersion());
         return listTarget(root, list.entityCode(), list.listKey(), list.releaseId(), list.releaseVersion());
+    }
+
+    /**
+     * 恢复实际承载子列表的表单。列表中的流程详情可能显示节点表单，需同时校验发起记录
+     * 与当前嵌入列表的关系；表单内的具体引用及固定发布版本仍由实体模块验证。
+     */
+    private String authorizeReferencedListHost(EmbedNativeFormTarget root, AuthenticatedEmbedSession session,
+            Map<String, Object> context) {
+        String recordId = string(context.get("rootRecordId"));
+        String mode = StringUtils.hasText(recordId) ? "VIEW" : "CREATE";
+        if (!"LIST".equals(root.entryMode())) {
+            if (!StringUtils.hasText(root.formId())) throw denied();
+            targetResolver.authorize(session, "VIEW".equals(mode) ? mode : root.entryMode(), recordId);
+            return root.formId();
+        }
+
+        String formId = string(context.get("rootFormId"));
+        if (!StringUtils.hasText(formId)) throw denied();
+        String processInstanceId = string(context.get("processInstanceId"));
+        if (StringUtils.hasText(processInstanceId)) {
+            if (processRuntimePort == null || !StringUtils.hasText(recordId)) throw denied();
+            RecordTarget processRecord = processRuntimePort.findRecordTarget(processInstanceId).orElseThrow(EmbedDelegatedRuntimePolicy::denied);
+            if (!Objects.equals(root.entityCode(), processRecord.entityCode())
+                    || !Objects.equals(recordId, processRecord.recordId())) throw denied();
+            targetResolver.authorize(session, "VIEW", recordId);
+            return formId;
+        }
+
+        // 组件路径描述的是子列表，验证列表打开的根表单时只使用它自己的入口和记录。
+        Map<String, Object> hostContext = new java.util.LinkedHashMap<>(context);
+        hostContext.remove("componentPath");
+        authorizeBusinessForm(session, root, formId, hostContext, mode, recordId);
+        return formId;
     }
 
     /** 子列表审计坐标由授权端口恢复，不能用根实体替代真正读取的目标。 */
@@ -346,12 +378,20 @@ public class EmbedDelegatedRuntimePolicy {
     /** 根来自认证会话；子表单由发布组件路径或服务端列表按钮决定。 */
     private EmbedNativeFormTarget authorizeBusinessForm(AuthenticatedEmbedSession session, EmbedNativeFormTarget root, String formId,
             Map<String,Object> runtimeContext, String mode, String recordId) {
+        if (StringUtils.hasText(string(runtimeContext.get("taskId"))) && targetResolver.isDirectApproval(session)
+                && !Objects.equals(root.recordId(), recordId)) {
+            throw denied();
+        }
         EmbedNativeFormTarget configured = configurationForm(session,root,formId,runtimeContext);
         return targetResolver.authorizePinnedForm(session,configured,mode,recordId);
     }
 
     private EmbedNativeFormTarget configurationForm(AuthenticatedEmbedSession session, EmbedNativeFormTarget root, String formId, Map<String,Object> context) {
         if (formRuntimePort == null || !StringUtils.hasText(formId)) throw denied();
+        String taskId = string(context.get("taskId"));
+        if (StringUtils.hasText(taskId) && targetResolver.isDirectApproval(session)) {
+            return directTaskForm(session, root, formId, taskId);
+        }
         String rootFormId = root.formId();
         String listKey = null, listReleaseId = null; Integer listVersion = null;
         if ("LIST".equals(root.entryMode())) {
@@ -372,6 +412,25 @@ public class EmbedDelegatedRuntimePolicy {
         if (verified == null || !Objects.equals(formId,verified.formId())) throw denied();
         return new EmbedNativeFormTarget(verified.entityCode(),formId,verified.formReleaseId(),verified.formReleaseVersion(),
                 listKey,listReleaseId,listVersion,root.entryMode(),root.recordId(),root.processInstanceId(),root.initialData(),root.parameters(),root.context());
+    }
+
+    /** 原生节点表单必须来自当前直连记录的可办理待办，并由流程运行时重新校验发布绑定。 */
+    private EmbedNativeFormTarget directTaskForm(AuthenticatedEmbedSession session, EmbedNativeFormTarget root,
+            String formId, String taskId) {
+        var record = targetResolver.authorize(session, "VIEW", root.recordId());
+        var approval = targetResolver.resolveDirectForm(session, record);
+        if (approval.approvalTasks().stream().noneMatch(task -> taskId.equals(task.taskId()))) {
+            throw denied();
+        }
+        VerifiedTarget verified = formRuntimePort.authorizeTaskTarget(
+                record.entityCode(), formId, record.recordId(), record.processInstanceId(), taskId);
+        if (verified == null || !Objects.equals(formId, verified.formId())
+                || !Objects.equals(record.entityCode(), verified.entityCode())) {
+            throw denied();
+        }
+        return new EmbedNativeFormTarget(verified.entityCode(), verified.formId(), verified.formReleaseId(),
+                verified.formReleaseVersion(), null, null, null, "VIEW", record.recordId(),
+                record.processInstanceId(), record.initialData(), approval.parameters(), record.context());
     }
 
 
@@ -401,6 +460,23 @@ public class EmbedDelegatedRuntimePolicy {
         if (target==null) target=authorizeBusinessForm(session,root,request.getParameter("formId"),runtimeContext(request,body),"VIEW",recordId);
         if (!"VIEW".equals(target.entryMode()) || !Objects.equals(target.entityCode(),uriVariable(request,"entityCode"))
                 || !Objects.equals(target.recordId(),recordId) || !Objects.equals(target.formId(),request.getParameter("formId"))) throw denied();
+        return target;
+    }
+
+    /** 附属数据与主详情使用同一表单和记录授权，客户端不能只传列表键取得列表范围。 */
+    private EmbedNativeFormTarget authorizeFormRecordQuery(HttpServletRequest request, EmbedNativeFormTarget root,
+            AuthenticatedEmbedSession session) {
+        String recordId = request.getParameter("recordId");
+        String formId = request.getParameter("formId");
+        EmbedNativeFormTarget target = authorizeTraversalTarget(request, null, root, session);
+        if (target == null) {
+            target = authorizeBusinessForm(session, root, formId, runtimeContext(request, null), "VIEW", recordId);
+        }
+        if (!"VIEW".equals(target.entryMode()) || !StringUtils.hasText(recordId)
+                || !Objects.equals(target.entityCode(), request.getParameter("entityCode"))
+                || !Objects.equals(target.recordId(), recordId) || !Objects.equals(target.formId(), formId)) {
+            throw denied();
+        }
         return target;
     }
 
@@ -488,15 +564,26 @@ public class EmbedDelegatedRuntimePolicy {
         Map<String,Object> context=compositionContext(request,body);
         if (context.isEmpty()) return null;
         if (traversalRuntimePort==null) throw denied();
-        // 先检查根，避免把其他业务页面的合法路径当作当前嵌入页的授权来源。
-        boolean formRoot="FORM".equals(context.get("ownerType")) && Objects.equals(root.formId(),context.get("ownerId"));
-        boolean listRoot="LIST".equals(context.get("ownerType")) && "LIST".equals(root.entryMode());
-        if(listRoot) {
-            Target list=authorizeList(root,session,root.entityCode(),root.listKey());
-            listRuntimePort.requireListOwner(list,string(context.get("ownerId")));
-        } else if (!formRoot) throw denied();
-        String rootRecordId=string(context.get("recordId"));
-        targetResolver.authorize(session,"VIEW",rootRecordId);
+        String ownerId = string(context.get("ownerId"));
+        String rootRecordId = string(context.get("recordId"));
+        if (!StringUtils.hasText(rootRecordId)) throw denied();
+        boolean listSession = "LIST".equals(root.entryMode());
+        // 列表的查看按钮可以指定不同于默认表单的宿主。先走列表按钮与记录的原生授权，再回溯关系。
+        if (listSession && "FORM".equals(context.get("ownerType"))) {
+            EmbedNativeFormTarget form = authorizeBusinessForm(
+                    session, root, ownerId, objectContext(context.get("runtimeContext")), "VIEW", rootRecordId);
+            bindCompositionRoot(form);
+        } else {
+            if (listSession && "LIST".equals(context.get("ownerType"))) {
+                Target list = authorizeList(root, session, root.entityCode(), root.listKey());
+                listRuntimePort.requireListOwner(list, ownerId);
+            } else if (!"FORM".equals(context.get("ownerType")) || !Objects.equals(root.formId(), ownerId)) {
+                throw denied();
+            }
+            var record = targetResolver.authorize(session, "VIEW", rootRecordId);
+            // 直开表单也可能按实体默认列表授权，回溯子组件时必须使用当次已确认的来源范围。
+            if (!listSession) bindCompositionRoot(record);
+        }
         TraversalTarget fixed=traversalRuntimePort.resolve(context);
         if (fixed==null || !Objects.equals(context.get("ownerId"),fixed.rootOwnerId()) || !Objects.equals(rootRecordId,fixed.rootRecordId())) throw denied();
         boolean form="FORM".equals(fixed.targetOwnerType()), list="LIST".equals(fixed.targetOwnerType());
@@ -504,6 +591,12 @@ public class EmbedDelegatedRuntimePolicy {
         return new EmbedNativeFormTarget(fixed.targetEntityCode(),form?fixed.targetOwnerId():root.formId(),
                 form?fixed.targetReleaseId():root.formReleaseId(),form?fixed.targetReleaseVersion():root.formReleaseVersion(),
                 null,null,null,form?(StringUtils.hasText(fixed.targetRecordId())?"VIEW":"CREATE"):"LIST",form?fixed.targetRecordId():null,null,Map.of(),Map.of(),Map.of());
+    }
+
+    private static void bindCompositionRoot(EmbedNativeFormTarget form) {
+        EmbedDelegatedRequestContext.bindCompositionRoot(new EmbedDelegatedRequestContext.AuthorizedTarget(
+                form.entityCode(), form.formId(), form.formReleaseId(), form.formReleaseVersion(),
+                form.entryMode(), form.recordId(), form.recordListKey()));
     }
 
     private static String string(Object value) {return value==null?null:String.valueOf(value);}
@@ -515,8 +608,11 @@ public class EmbedDelegatedRuntimePolicy {
     private static Map<String,Object> compositionContext(HttpServletRequest request,JsonNode body) {
         Map<String,Object> direct=contextMap(request,body,"compositionContext");
         if (!direct.isEmpty()) return direct;
-        Object nested=runtimeContext(request,body).get("compositionContext");
-        return nested instanceof Map<?,?> ? new com.fasterxml.jackson.databind.ObjectMapper().convertValue(nested,
+        return objectContext(runtimeContext(request,body).get("compositionContext"));
+    }
+
+    private static Map<String, Object> objectContext(Object value) {
+        return value instanceof Map<?,?> ? new com.fasterxml.jackson.databind.ObjectMapper().convertValue(value,
                 new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>(){}):Map.of();
     }
 

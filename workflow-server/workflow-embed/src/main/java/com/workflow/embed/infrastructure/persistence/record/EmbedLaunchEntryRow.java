@@ -49,14 +49,7 @@ public record EmbedLaunchEntryRow(
         long viewSecurityVersion,
         long currentViewSecurityVersion,
         String viewStatus,
-        long providerSecurityVersion,
-        long currentProviderSecurityVersion,
-        String providerStatus,
-        long bindingVersion,
-        long currentBindingVersion,
-        String bindingStatus,
-        LocalDateTime bindingEffectiveAt,
-        LocalDateTime bindingExpiresAt,
+        int identityActive,
         String flowUserStatus,
         boolean flowUserDeleted) {
 }

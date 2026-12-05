@@ -183,13 +183,6 @@ public final class OpenIntegrationKeyMaterial {
             throw new IllegalStateException(
                     "开放接口 keyId 格式不正确");
         }
-        if (properties.getTokenClientLimitPerMinute() < 1
-                || properties.getTokenClientLimitPerMinute() > 10_000
-                || properties.getTokenAddressLimitPerMinute() < 1
-                || properties.getTokenAddressLimitPerMinute() > 100_000) {
-            throw new IllegalStateException(
-                    "开放接口令牌限流配置超出允许范围");
-        }
     }
 
     /**

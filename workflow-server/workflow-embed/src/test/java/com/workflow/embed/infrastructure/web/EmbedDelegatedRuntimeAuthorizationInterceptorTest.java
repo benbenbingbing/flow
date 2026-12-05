@@ -49,7 +49,7 @@ class EmbedDelegatedRuntimeAuthorizationInterceptorTest {
         assertEquals(
                 new EmbedDelegatedRequestContext.AuthorizedTarget(
                         "order", "form-1", "release-1", 3,
-                        "VIEW", "record-1"),
+                        "VIEW", "record-1", "default"),
                 request.getAttribute(
                         EmbedDelegatedRequestContext.TARGET_ATTRIBUTE));
     }
@@ -98,7 +98,7 @@ class EmbedDelegatedRuntimeAuthorizationInterceptorTest {
                 request, new MockHttpServletResponse(), handler));
         assertEquals(
                 new EmbedDelegatedRequestContext.AuthorizedTarget(
-                        "order", null, null, null, "LIST", null),
+                        "order", null, null, null, "LIST", null, "default"),
                 request.getAttribute(
                         EmbedDelegatedRequestContext.TARGET_ATTRIBUTE));
     }
@@ -138,9 +138,9 @@ class EmbedDelegatedRuntimeAuthorizationInterceptorTest {
     private static EmbedNativeFormTarget target() {
         return new EmbedNativeFormTarget(
                 "order", "form-1", "release-1", 3,
-                "default", "list-release-1", 2,
+                null, null, null,
                 "VIEW", "record-1", "process-1",
-                Map.of(), Map.of(), Map.of());
+                Map.of(), Map.of(), Map.of(), "default");
     }
 
     private static final class FutureReferenceController {

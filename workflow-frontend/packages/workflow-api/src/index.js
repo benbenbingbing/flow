@@ -10,3 +10,4 @@ export * from './uiCompositionRuntime.js'
 export * from './formRuntime.js'
 
 export { createEntityExcelApi } from './entityExcel.js'
+export { listScopeEntryOptions } from './listScopeEntry.js'

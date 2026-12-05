@@ -1,6 +1,11 @@
 import request from '@/utils/request'
+import { listScopeEntryOptions } from '@flow/workflow-api'
 
 const root = '/history-import'
+const archiveParams = ({ entityCode, recordId, formId, listKey, listConfigHash, runtimeContext } = {}) => ({
+  entityCode, recordId, formId, listKey, listConfigHash,
+  runtimeContext: runtimeContext ? JSON.stringify(runtimeContext) : undefined
+})
 export const historyImportApi = {
   catalog: () => request.get(`${root}/catalog`),
   list: page => request.get(`${root}/batches`, { params: { page, size: 20 } }),
@@ -18,6 +23,12 @@ export const historyImportApi = {
   // 请求绑定预检版本和具体提交组，网络响应丢失时重试也不会误执行下一组。
   execute: (id, validationHash, groupKey, retry) => request.post(`${root}/batches/${id}/execute`,
     { validationHash, groupKey, retry }, { timeout: 90000 }),
-  archives: (entityCode, recordId) => request.get('/process-archives', { params: { entityCode, recordId } }),
-  archive: id => request.get(`/process-archives/${id}`)
+  archives: (entityCode, recordId, formContext) => request.get('/process-archives', {
+    ...listScopeEntryOptions(formContext),
+    params: archiveParams({ ...formContext, entityCode, recordId })
+  }),
+  archive: (id, formContext) => request.get(`/process-archives/${id}`, {
+    ...listScopeEntryOptions(formContext),
+    params: archiveParams(formContext)
+  })
 }

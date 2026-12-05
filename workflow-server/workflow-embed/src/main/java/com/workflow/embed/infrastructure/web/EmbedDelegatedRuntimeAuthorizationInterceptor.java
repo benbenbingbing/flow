@@ -107,7 +107,7 @@ public class EmbedDelegatedRuntimeAuthorizationInterceptor
                             target.entityCode(), target.formId(),
                             target.formReleaseId(),
                             target.formReleaseVersion(), target.entryMode(),
-                            target.recordId()));
+                            target.recordId(), "LIST".equals(target.entryMode()) ? target.listKey() : target.recordListKey()));
             return true;
         } catch (EmbedException error) {
             writeError(request, response, error);

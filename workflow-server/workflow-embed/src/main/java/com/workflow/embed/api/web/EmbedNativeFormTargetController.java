@@ -9,6 +9,7 @@ import com.workflow.embed.application.runtime.EmbedNativeFormTargetResolver;
 import com.workflow.embed.domain.EmbedNativeFormTarget;
 import com.workflow.embed.security.EmbedContextHolder;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -66,7 +67,7 @@ public class EmbedNativeFormTargetController {
         EmbedRuntimeViews.Target result = new EmbedRuntimeViews.Target(
                 fixed.entityCode(), fixed.formId(), fixed.listKey(), fixed.entryMode(),
                 fixed.recordId(), fixed.processInstanceId(), configHash, true, null,
-                fixed.initialData(), fixed.parameters(), fixed.context(), runtimeContext);
+                fixed.initialData(), fixed.parameters(), fixed.context(), runtimeContext, null, List.of());
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(EmbedApiEnvelope.ok(

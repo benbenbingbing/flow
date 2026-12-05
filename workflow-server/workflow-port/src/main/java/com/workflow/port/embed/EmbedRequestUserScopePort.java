@@ -1,7 +1,7 @@
 package com.workflow.port.embed;
 
 /**
- * 将已认证 Embed 会话桥接到平台请求用户上下文的端口。
+ * 将 Embed 签发或会话中的已验证人员桥接到平台请求用户上下文。
  */
 public interface EmbedRequestUserScopePort {
 
@@ -10,7 +10,7 @@ public interface EmbedRequestUserScopePort {
      *
      * @param flowUserId 精确映射的 Flow 用户 ID
      * @param username 当前 Flow 用户名
-     * @param embedSessionId 用作请求会话标识的 Embed Session ID
+     * @param embedSessionId 用作请求上下文标识的 Launch 或 Session ID
      * @return 关闭时清理上下文的幂等作用域
      */
     Scope open(String flowUserId, String username, String embedSessionId);

@@ -154,6 +154,13 @@ public class EntityDataActionService {
             String id,
             String listKey,
             EntityListRuntimeContext runtimeContext) {
+        return getDetailReadOnlyWithList(entityCode, id, listKey, runtimeContext).record();
+    }
+
+    /** 返回已授权的详情及实际使用的列表键，供 Embed 后续请求复用同一数据权限范围。 */
+    @Transactional(readOnly = true)
+    public ReadOnlyDetail getDetailReadOnlyWithList(
+            String entityCode, String id, String listKey, EntityListRuntimeContext runtimeContext) {
         EntityListConfig config = resolveListConfig(
                 entityCode,
                 listKey,
@@ -161,6 +168,26 @@ public class EntityDataActionService {
         capabilityService.requireStandardPermission(
                 entityCode,
                 EntityPermissionAction.VIEW);
+        return new ReadOnlyDetail(findAuthorizedDetail(entityCode, id, config),
+                config == null ? null : config.getListKey());
+    }
+
+    public record ReadOnlyDetail(EntityDataDTO record, String listKey) {}
+
+    /** 从列表详情派生的只读请求沿用发布配置和行操作授权，不重复触发 DETAIL_LOAD。 */
+    @Transactional(readOnly = true)
+    public EntityDataDTO getDetailReadOnlyFromList(String entityCode, String id, String listKey,
+            EntityListRuntimeContext runtimeContext) {
+        EntityListConfig config = resolveListConfig(entityCode, listKey, runtimeContext);
+        if (config == null || !StringUtils.hasText(listKey)) {
+            throw new ForbiddenException("列表详情缺少有效的来源列表");
+        }
+        if (StringUtils.hasText(config.getAccessPermissionCode())) {
+            requireConfiguredListPermission(config);
+        } else {
+            capabilityService.requireStandardPermission(entityCode, EntityPermissionAction.LIST);
+        }
+        capabilityService.requireStandardPermission(entityCode, EntityPermissionAction.VIEW);
         return findAuthorizedDetail(entityCode, id, config);
     }
 

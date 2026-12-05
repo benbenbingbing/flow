@@ -8,7 +8,6 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.workflow.admin.identity.position.infrastructure.persistence.mapper.SysPositionAssignmentMapper;
 import com.workflow.core.database.jdbc.JdbcIdempotentInsert;
 import com.workflow.core.database.jdbc.JdbcLockedRow;
-import com.workflow.embed.management.infrastructure.persistence.EmbedOperationsMapper;
 import com.workflow.entity.data.infrastructure.persistence.mapper.EntityDataDynamicMapper;
 import com.workflow.entity.form.infrastructure.persistence.mapper.EntityFormNodeMapper;
 import com.workflow.integration.database.api.DatabaseDialects;
@@ -104,15 +103,13 @@ class MySqlNullBindingDatabaseTest {
         }
     }
 
-    @Test void nullableElementParentAndCursorParametersKeepTheirOriginalScopes() throws Exception {
+    @Test void nullableElementAndParentParametersKeepTheirOriginalScopes() throws Exception {
         try (var f = new Fixture()) {
             f.table("process_action", "id VARCHAR(64),process_config_id VARCHAR(64),version_id VARCHAR(64),scope_type VARCHAR(32),element_id VARCHAR(64),trigger_timing VARCHAR(32),sort_order INT,status VARCHAR(32),deleted INT,execution_mode VARCHAR(32),failure_policy VARCHAR(32),failure_strategy_code VARCHAR(100),failure_strategy_version INT,failure_strategy_config TEXT,retry_config TEXT,action_definition_id VARCHAR(64),action_name VARCHAR(128),description TEXT,interface_name VARCHAR(128),params_json TEXT,enabled INT,create_time DATETIME,update_time DATETIME,created_by VARCHAR(64)");
             f.table("entity_form_node", "id VARCHAR(64),form_id VARCHAR(64),parent_id VARCHAR(64),deleted INT,order_key BIGINT,create_time DATETIME,node_key VARCHAR(64),node_type VARCHAR(32),binding_type VARCHAR(32),binding_ref VARCHAR(64),component_name VARCHAR(64),component_version INT,snapshot_version INT,props_document TEXT,rules_document TEXT,data_source_bindings_document TEXT,legacy_props_document TEXT,revision INT,template_id VARCHAR(64),template_version INT,local_overrides_document TEXT,update_time DATETIME");
-            f.table("embed_session", "id VARCHAR(64),view_id VARCHAR(64),application_id VARCHAR(64),status VARCHAR(32),slot_released INT");
-            var h = new BindingHarness(f, ExecutorType.SIMPLE, FlowActionMapper.class, EntityFormNodeMapper.class, EmbedOperationsMapper.class);
+            var h = new BindingHarness(f, ExecutorType.SIMPLE, FlowActionMapper.class, EntityFormNodeMapper.class);
             h.jdbc.update("INSERT INTO process_action(id,process_config_id,version_id,scope_type,element_id,trigger_timing,sort_order,status,deleted) VALUES ('draft','p','v','PROCESS',NULL,'BEFORE',0,'DRAFT',0),('node','p','v','PROCESS','node','BEFORE',1,'DRAFT',0),('published','p','v','PROCESS',NULL,'BEFORE',2,'PUBLISHED',0),('deleted','p','v','PROCESS',NULL,'BEFORE',3,'DRAFT',1)");
             h.jdbc.update("INSERT INTO entity_form_node(id,form_id,parent_id,deleted,order_key,create_time) VALUES ('root','f',NULL,0,0,NULL),('child','f','root',0,1,NULL),('deleted','f',NULL,1,2,NULL),('other','other',NULL,0,0,NULL)");
-            h.jdbc.update("INSERT INTO embed_session VALUES ('a','view','app','ACTIVE',0),('b','view','app','ACTIVE',0),('released','view','app','ACTIVE',1),('revoked','view','app','REVOKED',0),('other','other','other','ACTIVE',0)");
             var actions = h.session.getMapper(FlowActionMapper.class);
             assertEquals(List.of("draft"), actions.findDraftActionsByBinding("p", "PROCESS", null).stream().map(row -> row.getId()).toList());
             assertEquals(List.of("published"), actions.findPublishedActionsByBinding("v", "PROCESS", null, "BEFORE").stream().map(row -> row.getId()).toList());
@@ -123,34 +120,11 @@ class MySqlNullBindingDatabaseTest {
             assertEquals(List.of("root"), nodes.findSiblings("f", null).stream().map(row -> row.getId()).toList());
             assertEquals(List.of("child"), nodes.findSiblings("f", "root").stream().map(row -> row.getId()).toList());
             assertEquals(Collections.nCopies(2, Types.VARCHAR), h.audit.nullTypes());
-            h.audit.clear();
-            var operations = h.session.getMapper(EmbedOperationsMapper.class);
-            assertEquals(List.of("a", "b"), operations.findActiveSessionIdsByView("view", null, 10));
-            assertEquals(List.of("b"), operations.findActiveSessionIdsByView("view", "a", 10));
-            assertEquals(List.of("a", "b"), operations.findActiveSessionIdsByApplication("app", null, 10));
-            assertEquals(List.of("b"), operations.findActiveSessionIdsByApplication("app", "a", 10));
-            assertEquals(Collections.nCopies(4, Types.VARCHAR), h.audit.nullTypes());
+
         }
     }
 
-    @Test void optionalProviderIssuerKeepsLookupAndLockOnTheSameLogicalKey() throws Exception {
-        try (var f = new Fixture()) {
-            f.table("embed_identity_provider", "id VARCHAR(64) PRIMARY KEY,name VARCHAR(128),type VARCHAR(32),status VARCHAR(32),issuer VARCHAR(500),subject_namespace VARCHAR(128),audiences_json TEXT,algorithms_json TEXT,jwks_mode VARCHAR(32),jwks_json TEXT,jwks_url VARCHAR(500),clock_skew_seconds INT,max_assertion_lifetime_seconds INT,key_version BIGINT,lock_version BIGINT,security_version BIGINT,create_by VARCHAR(64),create_time DATETIME,update_by VARCHAR(64),update_time DATETIME,revoked_by VARCHAR(64),revoked_at DATETIME");
-            // 调用包内 Mapper 的真实入口，覆盖默认方法对 Page 的委托及实际结果映射。
-            String mapper = "com.workflow.embed.management.infrastructure.persistence.EmbedManagementMapper";
-            var h = new BindingHarness(f, ExecutorType.SIMPLE, Class.forName(mapper));
-            h.jdbc.update("INSERT INTO embed_identity_provider(id,type,issuer,subject_namespace) VALUES ('trusted','TRUSTED_EXTERNAL_ID',NULL,'n'),('jwt','SIGNED_JWT','issuer','n'),('other','TRUSTED_EXTERNAL_ID',NULL,'other')");
-            h.jdbc.update("UPDATE embed_identity_provider SET clock_skew_seconds=30,max_assertion_lifetime_seconds=60,key_version=1,lock_version=1,security_version=1");
-            var params = new HashMap<String, Object>(); params.put("issuer", null); params.put("namespace", "n");
-            assertEquals("trusted", getField(MapperMethodCalls.<Object>call(h.session, mapper + ".findProviderByIssuerAndNamespace", params), "id"));
-            h.tx.executeWithoutResult(status -> assertEquals("trusted",
-                    getField(MapperMethodCalls.<Object>call(h.session, mapper + ".lockProviderByIssuerAndNamespace", params), "id")));
-            assertEquals("jwt", getField(MapperMethodCalls.<Object>call(h.session, mapper + ".findProviderByIssuerAndNamespace",
-                    Map.of("issuer", "issuer", "namespace", "n")), "id"));
-            assertNull(MapperMethodCalls.call(h.session, mapper + ".findProviderByIssuerAndNamespace", Map.of("issuer", "missing", "namespace", "n")));
-            assertEquals(Collections.nCopies(4, Types.VARCHAR), h.audit.nullTypes());
-        }
-    }
+
 
     /** 普通查询已建立旧快照时，当前关系仍必须通过锁定读看到其他事务提交的新人员。 */
     @Test void membershipLockingReadUsesLatestCommittedPeopleUnderRepeatableRead() throws Exception {

@@ -1,5 +1,7 @@
 package com.workflow.process.runtime;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.workflow.entity.data.application.mapping.EntityRuntimeRecordMapper;
 import com.workflow.process.instance.application.ProcessRuntimeService;
 import com.workflow.process.instance.application.ProcessEntityVariableService;
 import com.workflow.port.entity.model.EntityRecordData;
@@ -28,6 +30,7 @@ import org.flowable.task.api.TaskQuery;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import java.time.LocalDate;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -117,6 +120,27 @@ class ProcessRuntimeServiceTest {
                 assertEquals("RUNNING", result.processStatus());
         }
 
+
+        @Test
+        void startsAnExistingDraftWithSavedCalendarDates() {
+                var fixture = new Fixture();
+                var mapper = new EntityRuntimeRecordMapper(new ObjectMapper());
+                var draft = mapper.toDto(Map.of(
+                                "id", "data-1",
+                                "date_begin", java.sql.Date.valueOf("2024-02-29"),
+                                "date_end", LocalDate.of(2024, 3, 1)), "expense");
+
+                var result = fixture.service().start(new ProcessStartRequest(
+                                "process-config-1", "expense", draft.getId(), "EXP-1",
+                                "admin", "管理员", "PENDING", draft.getData(), Map.of()));
+
+                var variables = ArgumentCaptor.forClass(Map.class);
+                verify(fixture.runtimeService).startProcessInstanceById(
+                                eq("definition-v3"), eq(draft.getId()), variables.capture());
+                assertEquals("2024-02-29", variables.getValue().get("dateBegin"));
+                assertEquals("2024-03-01", variables.getValue().get("dateEnd"));
+                assertEquals("pi-1", result.processInstanceId());
+        }
 
         @Test
         void startsFlowableAndReturnsRuntimeFields() {

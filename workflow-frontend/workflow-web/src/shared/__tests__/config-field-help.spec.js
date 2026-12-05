@@ -18,12 +18,6 @@ const files = [
   'src/components/ui-config/InterfaceExtensionTestDialog.vue',
   'src/views/system/EntityVersionManagement.vue',
   'src/views/system/WorkCalendarManagement.vue',
-  'src/views/system/embed-management/EmbedViewWorkspace.vue',
-  'src/views/system/embed-management/EmbedViewDraftPanel.vue',
-  'src/views/system/embed-management/EmbedGrantPanel.vue',
-  'src/views/system/embed-management/EmbedProviderPanel.vue',
-  'src/views/system/embed-management/EmbedBindingPanel.vue',
-  'src/views/system/embed-management/EmbedOperationsWorkspace.vue',
   'src/components/form-designer/FormNodeDataSettings.vue',
   'src/components/ui-config/ListColumnTemplateEditorDialog.vue',
   'src/components/NextApproverConfigEditor.vue',
@@ -92,14 +86,7 @@ for (const required of [
   'entityVersion.scopeLimits',
   'entityVersion.diffChangedOnly',
   'entityVersion.diffTrackOrder',
-  'entityVersion.diffIgnoredFields',
-  'embed.application.internalId',
-  'embed.view.entityCode',
-  'embed.view.listKey',
-  'embed.view.defaultFormId',
-  'embed.provider.type',
-  'embed.binding.externalSubject',
-  'embed.operations.queryScope'
+  'entityVersion.diffIgnoredFields'
 ]) {
   const formButtonHelp = required.startsWith('uiEvent.formButton')
   assert.ok(

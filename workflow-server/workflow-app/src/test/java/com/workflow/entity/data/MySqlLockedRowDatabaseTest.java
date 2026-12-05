@@ -21,7 +21,6 @@ import com.workflow.entity.form.uniqueness.infrastructure.persistence.EntityForm
 import com.workflow.entity.form.uniqueness.infrastructure.persistence.mapper.EntityFormUniqueValueGateMapper;
 import com.workflow.entity.version.application.*;
 import com.workflow.entity.version.infrastructure.persistence.mapper.*;
-import com.workflow.embed.infrastructure.persistence.mapper.EmbedSessionExchangeMapper;
 import com.workflow.port.platform.WorkflowOutboxEventPort;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -199,22 +198,4 @@ class MySqlLockedRowDatabaseTest {
         }
     }
 
-    @Test
-    void sessionCounterInitializationCannotResetItsLimitOrVersion() throws Exception {
-        try (var f = new Fixture()) {
-            f.table("embed_session_counter", "grant_id VARCHAR(64), flow_user_id VARCHAR(64), active_count INT NOT NULL, lock_version BIGINT NOT NULL, "
-                    + "create_time DATETIME(6), update_time DATETIME(6), PRIMARY KEY(grant_id,flow_user_id)");
-            var h = new Harness(f, EmbedSessionExchangeMapper.class); var locks = locks(h);
-            var mapper = h.mapper(EmbedSessionExchangeMapper.class); LocalDateTime now = LocalDateTime.parse("2026-09-22T02:00:00");
-            var values = Map.<String, Object>of("grant_id", "grant", "flow_user_id", "user", "active_count", 0,
-                    "lock_version", 0L, "create_time", now, "update_time", now);
-            var increments = concurrent(6, index -> h.tx.execute(status -> {
-                locks.ensureAndLock("embed_session_counter", values, List.of("grant_id", "flow_user_id"));
-                assertNotNull(mapper.lockCounter("grant", "user")); return mapper.incrementCounter("grant", "user", 3, now);
-            }));
-            assertEquals(3, increments.stream().mapToInt(Integer::intValue).sum());
-            assertEquals(3, h.jdbc.queryForObject("SELECT active_count FROM embed_session_counter", Integer.class));
-            assertEquals(3L, h.jdbc.queryForObject("SELECT lock_version FROM embed_session_counter", Long.class));
-        }
-    }
 }

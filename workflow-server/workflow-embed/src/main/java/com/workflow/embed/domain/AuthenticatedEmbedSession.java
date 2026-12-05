@@ -11,7 +11,7 @@ import java.util.Set;
  * @param applicationId 应用ID，后续用于处理已认证嵌入式会话时定位或关联目标
  * @param grantId 授权ID，后续用于处理已认证嵌入式会话时定位或关联目标
  * @param identityProviderId 身份提供者ID，后续用于处理已认证嵌入式会话时定位或关联目标
- * @param identityBindingId 身份绑定ID，后续用于处理已认证嵌入式会话时定位或关联目标
+ * @param identitySourceKey 身份绑定ID，后续用于处理已认证嵌入式会话时定位或关联目标
  * @param viewId 视图ID，后续用于处理已认证嵌入式会话时定位或关联目标
  * @param viewReleaseId 视图发布版本ID，后续用于处理已认证嵌入式会话时定位或关联目标
  * @param flowUserId 流程用户ID，后续用于处理已认证嵌入式会话时定位或关联目标
@@ -29,8 +29,7 @@ public record AuthenticatedEmbedSession(
         String sessionId,
         String applicationId,
         String grantId,
-        String identityProviderId,
-        String identityBindingId,
+        String identitySourceKey,
         String viewId,
         String viewReleaseId,
         String flowUserId,
@@ -45,7 +44,7 @@ public record AuthenticatedEmbedSession(
         Instant absoluteExpiresAt) {
 
     /**
-     * 兼容只读用例和既有测试的构造器；写操作必须使用包含 Provider/Binding 的完整会话。
+     * 兼容只读用例和既有测试的构造器；写操作必须使用包含身份来源 的完整会话。
      *
      * @param sessionId 会话ID，后续用于初始化已认证嵌入式会话时定位或关联目标
      * @param applicationId 应用ID，后续用于初始化已认证嵌入式会话时定位或关联目标
@@ -80,7 +79,7 @@ public record AuthenticatedEmbedSession(
             Instant idleExpiresAt,
             Instant absoluteExpiresAt) {
         this(
-                sessionId, applicationId, grantId, null, null,
+                sessionId, applicationId, grantId, null,
                 viewId, viewReleaseId, flowUserId, flowUsername,
                 parentOrigin, channelId, entryMode, recordId, context,
                 capabilities, idleExpiresAt, absoluteExpiresAt);
@@ -95,7 +94,6 @@ public record AuthenticatedEmbedSession(
     public String toString() {
         return "AuthenticatedEmbedSession[sessionId=" + sessionId
                 + ", applicationId=" + applicationId
-                + ", identityProviderId=" + identityProviderId
                 + ", viewId=" + viewId
                 + ", viewReleaseId=" + viewReleaseId
                 + ", flowUserId=" + flowUserId

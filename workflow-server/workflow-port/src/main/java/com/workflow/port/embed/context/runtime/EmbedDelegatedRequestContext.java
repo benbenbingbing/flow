@@ -1,5 +1,6 @@
 package com.workflow.port.embed.context.runtime;
 
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -28,6 +29,7 @@ public final class EmbedDelegatedRequestContext {
     }
 
     private static final ThreadLocal<AuthorizedListTarget> CURRENT_LIST = new ThreadLocal<>();
+    private static final ThreadLocal<AuthorizedTarget> COMPOSITION_ROOT = new ThreadLocal<>();
 
     /** 仅由认证后的 Embed 策略保存服务端固定列表；客户端 runtimeContext 无法设置此值。 */
     public record AuthorizedListTarget(String entityCode, String listKey, String releaseId, Integer releaseVersion) {}
@@ -38,6 +40,16 @@ public final class EmbedDelegatedRequestContext {
     }
 
     public static Optional<AuthorizedListTarget> authorizedListTarget() { return Optional.ofNullable(CURRENT_LIST.get()); }
+
+    /** 保存回溯关联路径时已复核的列表表单根，供本次请求的多次关系计算复用。 */
+    public static void bindCompositionRoot(AuthorizedTarget target) {
+        if (CURRENT_SESSION.get() == null) throw new IllegalStateException("缺少已认证 Embed 会话");
+        COMPOSITION_ROOT.set(target);
+    }
+
+    public static Optional<AuthorizedTarget> compositionRoot() {
+        return Optional.ofNullable(COMPOSITION_ROOT.get());
+    }
 
     public static final String VERIFIED_ATTRIBUTE =
             EmbedDelegatedRequestContext.class.getName() + ".verified";
@@ -60,6 +72,7 @@ public final class EmbedDelegatedRequestContext {
      * @param formReleaseVersion 表单发布版本，保存在对象中供后续校验、查询或展示
      * @param mode 模式标识，决定后续已授权目标采用的处理分支
      * @param recordId 业务记录 ID，用于定位目标数据并关联后续变更或审计
+     * @param listKey 已复核该记录的列表入口，供同一记录的只读附属请求重算数据范围
      */
     public record AuthorizedTarget(
             String entityCode,
@@ -67,7 +80,13 @@ public final class EmbedDelegatedRequestContext {
             String formReleaseId,
             Integer formReleaseVersion,
             String mode,
-            String recordId) {
+            String recordId,
+            String listKey) {
+        /** 列表范围只适用于拦截器已授权查看的同一条记录。 */
+        public boolean matchesViewRecord(String entityCode, String recordId) {
+            return "VIEW".equals(mode) && this.recordId != null
+                    && Objects.equals(this.entityCode, entityCode) && this.recordId.equals(recordId);
+        }
     }
 
     /**
@@ -96,14 +115,17 @@ public final class EmbedDelegatedRequestContext {
             String viewReleaseId) {
         SessionCoordinates previous = CURRENT_SESSION.get();
         AuthorizedListTarget previousList = CURRENT_LIST.get();
+        AuthorizedTarget previousComposition = COMPOSITION_ROOT.get();
         RootListEntry previousRoot = ROOT_LIST_ENTRY.get();
         ROOT_LIST_ENTRY.remove();
         CURRENT_LIST.remove();
+        COMPOSITION_ROOT.remove();
         CURRENT_SESSION.set(new SessionCoordinates(
                 sessionId, viewReleaseId));
         return () -> {
             if (previousRoot == null) ROOT_LIST_ENTRY.remove(); else ROOT_LIST_ENTRY.set(previousRoot);
             if (previousList == null) CURRENT_LIST.remove(); else CURRENT_LIST.set(previousList);
+            if (previousComposition == null) COMPOSITION_ROOT.remove(); else COMPOSITION_ROOT.set(previousComposition);
             if (previous == null) {
                 CURRENT_SESSION.remove();
             } else {

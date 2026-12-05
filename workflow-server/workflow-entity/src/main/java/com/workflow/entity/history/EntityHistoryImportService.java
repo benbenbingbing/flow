@@ -37,6 +37,7 @@ public class EntityHistoryImportService implements EntityHistoryImportPort {
     private final com.workflow.entity.data.application.EntityRelationRuntimeService relations;
     private final com.workflow.entity.definition.infrastructure.persistence.mapper.EntityCodeRuleMapper codeRules;
     private final com.workflow.entity.data.application.DynamicTableService tables;
+    private final com.workflow.entity.data.application.EntityDataActionService recordDetails;
 
     @Override
     public List<EntitySchema> schemas() {
@@ -180,17 +181,29 @@ public class EntityHistoryImportService implements EntityHistoryImportPort {
         return new EntityResult(saved.recordId(), false, saved.record());
     }
 
-    /** 档案摘要只需当前权限和主记录范围；完整快照仍通过 readable 取得可读字段。 */
+    /** 校验主记录的读取范围，列表键只接收服务端复核过的入口。 */
     @Override
-    public void requireReadable(String entityCode, String recordId) {
+    public void requireReadable(String entityCode, String recordId, String authorizedListKey) {
         permissions.requireStandardPermission(entityCode, EntityPermissionAction.VIEW);
-        records.requireAccessibleById(entityCode, recordId, null);
+        records.requireAccessibleById(entityCode, recordId, authorizedListKey);
     }
 
     @Override
-    public Map<String, Object> readable(String entityCode, String recordId) {
+    public Map<String, Object> readable(String entityCode, String recordId, String authorizedListKey) {
         permissions.requireStandardPermission(entityCode, EntityPermissionAction.VIEW);
-        var record = records.findAccessibleById(entityCode, recordId, null);
+        return archiveFields(records.findAccessibleById(entityCode, recordId, authorizedListKey));
+    }
+
+    /** 档案请求只重查详情权限和字段，避免重复执行用户打开表单时的详情事件。 */
+    @Override
+    public Map<String, Object> readableFromList(String entityCode, String recordId, String listKey,
+                                               String listConfigHash, String runtimeContext) {
+        var context = new com.workflow.entity.list.application.EntityListRuntimeContext(listConfigHash,
+                com.workflow.entity.ui.application.RuntimeRequestContext.map(runtimeContext));
+        return archiveFields(recordDetails.getDetailReadOnlyFromList(entityCode, recordId, listKey, context));
+    }
+
+    private Map<String, Object> archiveFields(com.workflow.entity.data.api.response.EntityDataDTO record) {
         if (record == null) throw new IllegalArgumentException("关联实体记录不存在或不可读");
         Map<String, Object> result = new LinkedHashMap<>(record.getData() == null ? Map.of() : record.getData());
         result.put("name", record.getName()); result.put("status", record.getStatus());

@@ -1,6 +1,7 @@
 package com.workflow.port.process.model;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.*;
 
 /** 流程契约的纯值校验与快照转换；不读取身份、不调用平台服务。 */
@@ -39,6 +40,9 @@ public final class ProcessValues {
                 || value instanceof Long || value instanceof Float || value instanceof Double
                 || value instanceof java.math.BigInteger || value instanceof java.math.BigDecimal
                 || value instanceof Instant) return value;
+        // JDBC DATE 继承 java.util.Date，但只表示历日，调用 toInstant 会抛异常。
+        if (value instanceof java.sql.Date date) return date.toLocalDate().toString();
+        if (value instanceof LocalDate date) return date.toString();
         if (value instanceof Date date) return date.toInstant();
         if (value instanceof Map<?, ?> map) {
             Map<String, Object> result = new LinkedHashMap<>();

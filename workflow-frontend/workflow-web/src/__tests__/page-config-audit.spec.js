@@ -77,7 +77,6 @@ assert.deepEqual(
 const documentationRoutes = {
   '/manual/entity': ['EntityManual.vue', '实体配置手册'],
   '/manual/open-integration': ['OpenIntegrationManual.vue', '开放集成手册'],
-  '/manual/embed-integration': ['EmbedIntegrationManual.vue', '嵌入集成手册'],
   '/dev/manual/list-field-extension': ['DevGuide.vue', '列表字段扩展'],
   '/dev/manual/list-field-extension-v2': ['ListFieldExtensionGuide.vue', '列表字段扩展2'],
   '/dev/manual/custom-list': ['CustomListGuide.vue', '自定义列表组件'],
@@ -124,24 +123,23 @@ assert.match(
   '旧接口服务手册地址必须重定向到扩展接口目录'
 )
 
-const embedIntegrationManualMigration = readFileSync(
+assert.match(routerSource, /path:\s*'\/manual\/embed-integration',\s*redirect:\s*'\/manual\/open-integration'/)
+
+const openIntegrationManualMigration = readFileSync(
   path.join(
     backendRoot,
-    'workflow-db-migrator/src/main/resources/db/migration/V071__embed_integration_manual_menu.sql'
+    'workflow-db-migrator/src/main/resources/db/migration/V155__merge_open_integration_manual.sql'
   ),
   'utf8'
 )
 ;[
-  'user_manual_embed_integration_001',
-  '/manual/embed-integration',
-  'manual/EmbedIntegrationManual',
-  'user-manual:embed-integration:view',
-  'user_manual_interface_service_001',
-  'user_manual_dir_001'
+  "SET menu_name = '开放集成'",
+  'user_manual_open_integration_001',
+  "DELETE FROM sys_menu WHERE id = 'user_manual_embed_integration_001'"
 ].forEach((marker) => {
   assert.ok(
-    embedIntegrationManualMigration.includes(marker),
-    `嵌入集成用户手册菜单迁移缺少配置: ${marker}`
+    openIntegrationManualMigration.includes(marker),
+    `开放集成用户手册菜单迁移缺少配置: ${marker}`
   )
 })
 
@@ -2342,43 +2340,30 @@ const configurationArchitectureExpectations = {
     "extensionType: 'INTERFACE'"
   ],
   'src/data/user-manual/openIntegration.js': [
-    '开放集成解决什么问题',
+    '在 Flow 配置',
     'Application ID',
     'Client ID',
     'Client Secret',
-    'client_credentials',
-    '/oauth2/token',
-    '/api/open/v1/embed-launches',
     '来源 CIDR',
-    '凭据轮换与吊销',
-    'Cache-Control: no-store',
-    '上线检查清单'
+    '先选实体',
+    '今后发布的所有表单和列表',
+    '接入方后端 · Java',
+    'AES-256-GCM',
+    '/api/open/v1/embed-account-resources',
+    '/api/open/v1/embed-account-form-entry-options',
+    '/api/open/v1/embed-account-launches',
+    'React 示例',
+    'Vue 示例',
+    '原生 JavaScript 示例'
   ],
-  'src/data/user-manual/embedIntegration.js': [
-    '嵌入方前端需要做什么',
+  'src/data/user-manual/openIntegrationExamples.js': [
     'FlowEmbed.mount',
     'targetOrigin',
-    'await widget.destroy()',
-    'selection.changed',
-    'form.saved',
-    'session.expired',
-    '嵌入方后端需要做什么',
-    '@PostMapping',
-    'RestClient',
-    'client_credentials',
-    '/api/open/v1/embed-launches',
-    'SIGNED_JWT',
-    'flow-embed-launch',
-    'launchCode',
-    'Cache-Control',
-    'Flow 系统需要怎么配置',
-    'Integration Application',
-    'Identity Provider',
-    'Identity Binding',
-    'Application Grant',
-    'LIST_QUERY',
-    'RECORD_CREATE',
-    'RECORD_VIEW'
+    'closing?.destroy()',
+    'CacheControl.noStore()',
+    'requireLogin(user)',
+    'access.authorize(user',
+    'cipher.updateAAD'
   ],
   'src/data/user-manual/entity.js': [
     '稳定节点 ID',
@@ -2505,7 +2490,7 @@ const retiredIntegrationManualMarkers = {
     'scope=',
     'embed.launch'
   ],
-  'src/data/user-manual/embedIntegration.js': ['scope=', 'embed.launch'],
+  'src/data/user-manual/openIntegrationExamples.js': ['scope=', 'embed.launch'],
   'src/data/user-manual/entity.js': ['INTEGRATION_CONNECTOR', 'Connector']
 }
 for (const [file, markers] of Object.entries(retiredIntegrationManualMarkers)) {

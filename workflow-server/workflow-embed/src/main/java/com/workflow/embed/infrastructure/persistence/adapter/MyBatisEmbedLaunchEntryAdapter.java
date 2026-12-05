@@ -52,10 +52,7 @@ public class MyBatisEmbedLaunchEntryAdapter
                 row.currentGrantSecurityVersion(), row.grantStatus(),
                 instant(row.grantExpiresAt()), row.viewSecurityVersion(),
                 row.currentViewSecurityVersion(), row.viewStatus(),
-                row.providerSecurityVersion(), row.currentProviderSecurityVersion(),
-                row.providerStatus(), row.bindingVersion(), row.currentBindingVersion(),
-                row.bindingStatus(), instant(row.bindingEffectiveAt()),
-                instant(row.bindingExpiresAt()), row.flowUserStatus(),
+                row.identityActive(), row.flowUserStatus(),
                 row.flowUserDeleted());
     }
 

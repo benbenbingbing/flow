@@ -6,9 +6,7 @@ import com.workflow.embed.domain.EmbedException;
 import com.workflow.embed.domain.EmbedSessionSecuritySnapshot;
 import com.workflow.embed.domain.EmbedSessionTermination;
 import com.workflow.embed.domain.EmbedSessionTerminationResult;
-import com.workflow.embed.infrastructure.persistence.mapper.EmbedSessionExchangeMapper;
 import com.workflow.embed.infrastructure.persistence.mapper.EmbedSessionPersistenceMapper;
-import com.workflow.embed.infrastructure.persistence.record.EmbedSessionCounterRow;
 import com.workflow.embed.infrastructure.persistence.record.EmbedSessionSecurityRow;
 import com.workflow.embed.infrastructure.persistence.record.EmbedSessionTerminationRow;
 import java.time.Instant;
@@ -21,25 +19,21 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** MyBatis session adapter with bounded writes and exactly-once slot release. */
+/** MyBatis session adapter with atomic state transitions. */
 @Repository
 @ConditionalOnProperty(prefix = "workflow.embed", name = "enabled", havingValue = "true")
 public class MyBatisEmbedSessionPersistenceAdapter implements EmbedSessionPersistencePort {
 
     private final EmbedSessionPersistenceMapper mapper;
-    private final EmbedSessionExchangeMapper exchangeMapper;
 
     /**
      * 初始化MyBatis嵌入式会话持久化适配器，保存构造参数供后续方法使用。
      *
      * @param mapper 映射器依赖，保存到当前对象供后续业务方法调用
-     * @param exchangeMapper 交换映射器依赖，保存到当前对象供后续业务方法调用
      */
     public MyBatisEmbedSessionPersistenceAdapter(
-            EmbedSessionPersistenceMapper mapper,
-            EmbedSessionExchangeMapper exchangeMapper) {
+            EmbedSessionPersistenceMapper mapper) {
         this.mapper = mapper;
-        this.exchangeMapper = exchangeMapper;
     }
 
     /**
@@ -115,9 +109,7 @@ public class MyBatisEmbedSessionPersistenceAdapter implements EmbedSessionPersis
     }
 
     /**
-     * Locks Counter then Session, changes an ACTIVE row only when its slot is unreleased, and
-     * decrements the counter only after that guarded update succeeds. This makes all terminators
-     * (logout, expiry, revocation) idempotent under races.
+     * Atomically terminates an active session under the session row lock.
      *
      * @param tokenDigest 令牌摘要，作为 {@code terminateDetailed} 的输入影响后续处理
      * @param requestedTerminalStatus 请求终态状态标识，决定后续MyBatis嵌入式会话持久化采用的处理分支
@@ -219,18 +211,12 @@ public class MyBatisEmbedSessionPersistenceAdapter implements EmbedSessionPersis
                 return result(candidate, EmbedSessionTermination.REVOKED, false, "REVOKED");
             }
 
-            // The counter row is created during Exchange. Missing rows fail closed instead of
-            // silently terminating without maintaining the quota invariant.
-            EmbedSessionCounterRow counter = exchangeMapper.lockCounter(
-                    candidate.grantId(), candidate.flowUserId());
-            if (counter == null) {
-                throw unavailable(null);
-            }
+            // 取得会话行锁后重新判断状态，避免登出和过期清理覆盖同一次终止。
             EmbedSessionTerminationRow locked = mapper.lockSessionForTermination(candidate.id());
             if (locked == null) {
                 return EmbedSessionTerminationResult.invalid();
             }
-            if (!"ACTIVE".equals(locked.status()) || locked.slotReleased()) {
+            if (!"ACTIVE".equals(locked.status())) {
                 return result(locked, terminalOutcome(locked.status()), false, locked.status());
             }
             String actualStatus = requestedTerminalStatus;
@@ -246,12 +232,7 @@ public class MyBatisEmbedSessionPersistenceAdapter implements EmbedSessionPersis
                     : null;
             if (mapper.terminateActive(
                     locked.id(), actualStatus, safeReason, local(now)) == 1) {
-                if (mapper.decrementCounter(
-                        locked.grantId(), locked.flowUserId(), local(now)) != 1) {
-                    throw unavailable(null);
-                }
-                // Logout 到达时如果服务端时钟已判定超时，仍先原子释放 slot，但必须向调用方
-                // 返回 EXPIRED，不能把逻辑上已失效的 Token 伪装成正常 Logout 成功。
+                // 已超时的会话统一转为 EXPIRED，保留登出接口的超时语义。
                 EmbedSessionTermination outcome = actualStatus.equals(requestedTerminalStatus)
                         ? EmbedSessionTermination.TERMINATED
                         : terminalOutcome(actualStatus);
@@ -296,24 +277,18 @@ public class MyBatisEmbedSessionPersistenceAdapter implements EmbedSessionPersis
     private EmbedSessionSecuritySnapshot map(EmbedSessionSecurityRow row) {
         return new EmbedSessionSecuritySnapshot(
                 row.id(), row.sessionTokenDigest(), row.applicationId(), row.grantId(),
-                row.viewId(), row.viewReleaseId(), row.identityProviderId(), row.flowUserId(),
-                row.flowUsername(), row.identityBindingId(), row.parentOrigin(), row.channelId(),
+                row.viewId(), row.viewReleaseId(), row.flowUserId(),
+                row.flowUsername(), row.identitySourceKey(), row.parentOrigin(), row.channelId(),
                 row.entryMode(), row.recordId(), row.contextCiphertext(),
                 row.contextCipherKeyVersion(), row.capabilitySnapshotJson(),
-                row.applicationVersion(), row.grantSecurityVersion(), row.viewSecurityVersion(),
-                row.providerSecurityVersion(), row.bindingVersion(), row.sessionStatus(),
-                row.slotReleased(), instant(row.lastSeenAt()), instant(row.idleExpiresAt()),
+                row.applicationVersion(), row.grantSecurityVersion(), row.viewSecurityVersion(), row.sessionStatus(),
+                instant(row.lastSeenAt()), instant(row.idleExpiresAt()),
                 instant(row.absoluteExpiresAt()), row.applicationStatus(),
                 instant(row.applicationExpiresAt()), row.currentApplicationVersion(),
                 row.grantStatus(), instant(row.grantExpiresAt()),
                 row.currentGrantSecurityVersion(), row.viewStatus(),
-                row.currentViewSecurityVersion(), row.providerStatus(),
-                row.currentProviderSecurityVersion(), row.bindingStatus(),
-                row.currentBindingApplicationId(),
-                row.currentBindingIdentityProviderId(),
-                row.currentBindingFlowUserId(),
-                instant(row.bindingEffectiveAt()), instant(row.bindingExpiresAt()),
-                row.currentBindingVersion(), "0".equals(row.flowUserStatus()),
+                row.currentViewSecurityVersion(), row.identityActive(),
+                "0".equals(row.flowUserStatus()),
                 row.flowUserDeleted() != 0, row.flowUserPasswordResetRequired() != 0);
     }
 

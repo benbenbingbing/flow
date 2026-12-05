@@ -2052,6 +2052,10 @@ public class UiInterfaceExtensionService {
                                 && !"READ".equals(normalize(definition.getInterfaceKind()))) {
                         throw new BusinessForbiddenException("FIELD_OPTIONS_READ_REQUIRED", "字段选项接口必须为 READ");
                 }
+                // 状态名称来自实体配置。业务记录范围拒绝时按实体元数据权限校验，每次命中缓存前也要校验。
+                if (isEntityStatusFieldOptions(definition, authorization) && !authorization.dataScopePlan().allowed()) {
+                        executionAccessService.requireEntityMetadataAccess(authorization.entityCode());
+                }
                 // 面板挂载和回显会自动执行；发布时校验之外，在真正调用 Provider 前再次限制为读取。
                 if (request != null && UiDataSourceUsages.FIELD_PICKER_USAGES.contains(normalize(request.getUsage()))) {
                         if (!"READ".equals(normalize(definition.getInterfaceKind()))) {
@@ -2212,14 +2216,15 @@ public class UiInterfaceExtensionService {
                         return compute(config, input);
                 }
                 if ("REGISTERED_PROVIDER".equals(sourceType)) {
-                        if (!authorization.dataScopePlan().allowed()) {
+                        boolean dataScopeAllowed = authorization.dataScopePlan().allowed();
+                        UiDataSourceProvider provider = dataScopeAllowed || isEntityStatusFieldOptions(definition, authorization)
+                                        ? dataSourceProvider(definition, definition.getProviderVersion() != null) : null;
+                        // 只有平台状态目录实现可在记录范围拒绝时运行，接口配置改绑其他 Provider 仍按记录范围拒绝。
+                        if (!dataScopeAllowed && !(provider instanceof EntityStatusOptionsProvider)) {
                                 throw new BusinessForbiddenException(
                                                 "UI_DATA_SOURCE_DATA_SCOPE_DENIED",
                                                 "当前用户的数据权限计划拒绝执行该 Provider");
                         }
-                        UiDataSourceProvider provider = dataSourceProvider(
-                                        definition,
-                                        definition.getProviderVersion() != null);
                         return provider.execute(
                                 context,
                                 authorization.dataScopePlan(),
@@ -2228,6 +2233,15 @@ public class UiInterfaceExtensionService {
                                 ExecutionDeadline.current());
                 }
                 throw new IllegalArgumentException("不支持的数据源类型: " + sourceType);
+        }
+
+        /** 标识经表单绑定校验的内置状态选项调用，供元数据授权和实际 Provider 校验共用。 */
+        private boolean isEntityStatusFieldOptions(
+                        UiExtensionDefinition definition, UiDataSourceExecutionAuthorization authorization) {
+                return EntityStatusOptionsProvider.EXTENSION_ID.equals(definition.getId())
+                                && "REGISTERED_PROVIDER".equals(normalize(definition.getSourceType()))
+                                && "FORM".equals(authorization.configType())
+                                && UiDataSourceUsages.FIELD_OPTIONS.equals(authorization.usage());
         }
 
         /**

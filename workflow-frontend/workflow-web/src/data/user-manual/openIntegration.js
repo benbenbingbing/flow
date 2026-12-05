@@ -1,298 +1,228 @@
-const fieldColumns = [
-  { key: 'field', label: '配置项' },
-  { key: 'meaning', label: '含义' },
-  { key: 'rule', label: '配置规则' },
-  { key: 'effect', label: '运行效果 / 注意事项' }
-]
-
-const optionColumns = [
-  { key: 'option', label: '状态 / 操作' },
-  { key: 'meaning', label: '含义' },
-  { key: 'usage', label: '使用建议' }
-]
-
-const tokenExample = `FLOW_API_BASE='https://flow.example.com'
-CLIENT_ID='<创建应用时获得的 Client ID>'
-CLIENT_SECRET='<仅显示一次的 Client Secret>'
-
-curl --request POST "$FLOW_API_BASE/oauth2/token" \\
-  --user "$CLIENT_ID:$CLIENT_SECRET" \\
-  --header 'Content-Type: application/x-www-form-urlencoded' \\
-  --data-urlencode 'grant_type=client_credentials'`
-
-const embedLaunchExample = `ACCESS_TOKEN='<oauth2/token 返回的 access_token>'
-
-curl --request POST "$FLOW_API_BASE/api/open/v1/embed-launches" \\
-  --header "Authorization: Bearer $ACCESS_TOKEN" \\
-  --header 'Content-Type: application/json' \\
-  --header 'X-Trace-Id: partner-embed-20260910-001' \\
-  --data '{
-    "viewKey": "customer-overview",
-    "parentOrigin": "https://portal.example.com",
-    "channelId": "channel-20260910-0001",
-    "subject": {
-      "type": "SIGNED_JWT",
-      "assertion": "<short-lived-person-assertion>"
-    },
-    "entry": { "mode": "LIST" },
-    "context": {},
-    "ui": {
-      "locale": "zh-CN",
-      "theme": "light",
-      "formPresentation": "seamless"
-    }
-  }'`
+import {
+  browserSdk, javaClient, javaController, partnerCsrfHttp, partnerEntryOptionsHttp,
+  partnerLaunchHttp, partnerResourcesHttp, react, vanilla, vue
+} from './openIntegrationExamples.js'
 
 export default {
-  eyebrow: 'USER MANUAL · OPEN INTEGRATION',
-  title: '开放集成用户手册',
-  subtitle: '说明接入应用的创建、状态管理、Client Credentials 认证、应用凭据轮换，以及 Embed Launch 的后端调用方式。',
-  version: '接入应用精简版',
-  updatedAt: '2026-09-10',
-  intro: [
-    {
-      title: '一个应用对应一个机器调用方',
-      type: 'info',
-      text: '接入应用保存外部系统的机器身份、责任组织、来源 CIDR、请求上限和并发上限。创建完成后获得 Client ID 与一次性展示的 Client Secret。'
-    },
-    {
-      title: 'Client Secret 只显示一次',
-      type: 'warning',
-      text: '创建或轮换凭据后，应立即把 Client Secret 存入企业密钥管理系统。页面后续只显示凭据尾部提示，无法恢复原值。'
-    },
-    {
-      title: '机器凭据只能放在服务端',
-      type: 'success',
-      text: 'Client ID 与 Client Secret 用于调用方后端获取短期访问令牌。不要把 Client Secret、令牌请求或 Embed Launch 请求放进浏览器代码。'
-    }
-  ],
+  title: '开放集成手册',
+  subtitle: '在 Flow 授权接入系统，由接入方后端签发一次性入口，再在自己的页面嵌入表单或列表。',
+  updatedAt: '2026-12-05',
   sections: [
     {
-      id: 'integration-overview',
-      index: '01',
-      title: '开放集成解决什么问题',
-      summary: '为 Embed 宿主后端提供可停用、可审计、可轮换的机器身份。',
-      topics: [
-        {
-          id: 'integration-current-boundary',
-          title: '当前能力边界',
-          blocks: [
-            {
-              type: 'table',
-              columns: optionColumns,
-              rows: [
-                { option: '接入应用', meaning: '标识一个独立的机器调用方，并保存限流、并发和来源网段约束。', usage: '测试与生产环境分别创建；不同外部系统不要共用。' },
-                { option: 'Client Credentials', meaning: '调用方后端使用 Client ID 与 Client Secret 换取短期访问令牌。', usage: '在服务端缓存令牌，并在过期前安全刷新。' },
-                { option: 'Embed Launch', meaning: '调用方后端使用访问令牌签发一次性嵌入启动信息。', usage: '具体页面、人员映射与来源限制继续在“嵌入集成”中配置。' }
-              ]
-            },
-            {
-              type: 'callout',
-              tone: 'info',
-              title: '页面只管理应用与应用凭据',
-              text: '开放集成页面负责应用列表、应用状态和凭据生命周期。Embed View、Identity Provider、Identity Binding 与 Application Grant 在“嵌入集成”页面维护。'
-            }
-          ]
-        }
-      ]
-    },
-    {
       id: 'integration-application',
+      index: '01',
+      title: '在 Flow 配置',
+      topics: [
+        {
+          id: 'integration-credentials',
+          title: '新建系统并保存凭据',
+          blocks: [
+            {
+              type: 'paragraph',
+              text: 'Flow 部署时需启用开放集成和嵌入功能（WORKFLOW_OPEN_API_ENABLED、WORKFLOW_EMBED_ENABLED），并将 WORKFLOW_EMBED_PUBLIC_BASE_URL 配为浏览器可访问的 HTTPS Origin。'
+            },
+            {
+              type: 'steps',
+              items: [
+                { title: '创建接入系统', text: '进入开放集成 → 新建系统，填写名称并创建。若填写来源 CIDR，请使用接入方后端访问 Flow 时的出口网段。' },
+                { title: '在接入方后端保存凭据', text: '保存 Application ID、Client ID 和 Client Secret。Application ID 也可在系统的「查看」中复制。Client Secret 仅在创建或轮换时展示。' },
+                { title: '管理凭据', text: '在系统行的更多操作中启用、停用、轮换或吊销。轮换后旧凭据立即失效，请同步更新接入方后端。吊销后可通过轮换重新取得凭据。' }
+              ]
+            }
+          ]
+        },
+        {
+          id: 'integration-embed',
+          title: '授权资源并配置用户来源',
+          blocks: [
+            {
+              type: 'steps',
+              items: [
+                { title: '发布资源并选择实体', text: '确认实体及目标表单或列表已经发布。在系统行点击「嵌入资源」→「添加实体」，先选实体，再选表单和列表。' },
+                { title: '确定资源范围', text: '勾选具体资源可限定范围。只选实体且将资源留空时，授权其当前及今后发布的所有表单和列表。' },
+                { title: '填写接入设置', text: '宿主来源填写接入方前端的精确 HTTPS Origin（协议、域名、端口，无路径或尾斜杠）。用户来源填写已有用户同步使用的来源编码。身份加密密钥使用 32 个随机字节的标准 Base64 值，Flow 和接入方后端使用同一份。填写后保存。' },
+                { title: '确认账号同步与权限', text: '确认登录用户的外部 ID 已在该来源下同步并对应一个已启用的 Flow 用户。Flow 自动按来源编码和外部 ID 找到账号，并按该用户的功能权限和数据范围打开资源。首次对接用户同步时，在 Flow 的 workflow.identity.sources 登记来源，再由同步任务写入账号。' }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'embed-host',
       index: '02',
-      title: '应用列表与创建',
-      summary: '创建独立应用，并用稳定标识定位调用方。',
+      title: '接入方后端 · Java',
       topics: [
         {
-          id: 'integration-application-list',
-          title: '列表和详情怎么看',
+          id: 'embed-host-backend',
+          title: '查询资源、查询打开方式、签发入口',
           blocks: [
             {
+              type: 'paragraph',
+              text: '用户先登录接入方系统。浏览器带登录 Cookie 调用接入方自己的 /partner-api/ 接口，由接入方后端验证会话。下表是接入方 Java 后端调用 Flow 的接口，每次都带 Client ID 和 Client Secret 做 HTTP Basic 认证，凭据保存在接入方后端。'
+            },
+            {
               type: 'table',
-              columns: fieldColumns,
+              columns: [
+                { key: 'path', label: 'Flow 机器接口' },
+                { key: 'contract', label: '请求与结果' }
+              ],
               rows: [
-                { field: '应用名称', meaning: '管理员识别系统、环境和用途的名称。', rule: '最多 128 字符，建议包含系统与环境。', effect: '可按名称搜索。' },
-                { field: 'Application ID', meaning: '平台内部稳定应用标识。', rule: '由平台生成。', effect: '用于 Embed Application Grant 等平台配置。' },
-                { field: 'Client ID', meaning: '机器认证用户名。', rule: '由平台生成。', effect: '与 Client Secret 配对调用 /oauth2/token。' },
-                { field: '状态', meaning: 'ACTIVE、DISABLED 或 REVOKED。', rule: '只有 ACTIVE 应用可以获取新令牌。', effect: '停用用于临时隔离；吊销表示应用不可恢复。' },
-                { field: '最近使用', meaning: '当前活跃凭据最近一次成功认证时间。', rule: '从未使用时显示“从未”。', effect: '用于识别闲置应用或切换是否完成。' },
-                { field: '版本', meaning: '应用配置的乐观锁版本。', rule: '状态与凭据操作携带 expectedVersion。', effect: '版本冲突时刷新后再确认操作。' }
+                { path: 'GET /api/open/v1/embed-account-resources', contract: 'Flow 根据 Basic 凭据确定接入系统，返回应用获准嵌入的已发布资源。可选参数 entityCode，传入完整编码时只返回对应实体。data.entities 中的实体包含 entityCode、entityName 和 resources，每项资源包含 target、name 和 surfaceType。查询记录打开方式和签发入口时，再由后端提交加密用户身份，Flow 会校验用户权限。' },
+                { path: 'POST /api/open/v1/embed-account-form-entry-options', contract: '发送表单 target、recordId、parentOrigin 和新生成的 identityEnvelope。根据 data.modes 展示 VIEW、EDIT、APPROVE。Flow 会检查记录权限和待办。' },
+                { path: 'POST /api/open/v1/embed-account-launches', contract: '发送 target、mode、parentOrigin 和新生成的 identityEnvelope；按模式传 recordId。HTTP 201 的 data 中含 embedUrl、launchId、launchCode、channelId。将这四个字段返回给当前浏览器。' }
+              ]
+            },
+            {
+              type: 'code',
+              title: '接入方 Java → Flow · 带 Basic 凭据查询指定实体',
+              language: 'http',
+              code: 'GET /api/open/v1/embed-account-resources?entityCode=ZDWREQ HTTP/1.1\nHost: api.flow.example.com\nAuthorization: Basic <Base64(Client ID:Client Secret)>'
+            },
+            {
+              type: 'paragraph',
+              text: '目录查询可以作为第一笔 Flow 请求。Java 将 Client ID 和 Client Secret 用英文冒号拼接并做 Base64 编码，通过 HTTPS 发送上面的 Authorization 请求头。Flow 在本次请求内校验应用凭据，凭据缺失或无效时返回 HTTP 401（INVALID_CLIENT）。'
+            },
+            {
+              type: 'paragraph',
+              text: '实体不存在、未发布或未授权时，返回 HTTP 200，data.entities 为空数组。entityCode 为空、全是空白字符或超过 100 个字符时，返回 HTTP 400。'
+            },
+            {
+              type: 'table',
+              columns: [{ key: 'mode', label: 'mode' }, { key: 'target', label: 'target' }, { key: 'record', label: '记录参数' }],
+              rows: [
+                { mode: 'LIST（列表）', target: 'list:<entityCode>:<listKey>', record: '省略 recordId' },
+                { mode: 'CREATE（新建）', target: 'form:<formId>', record: '省略 recordId' },
+                { mode: 'VIEW / EDIT（查看 / 编辑）', target: 'form:<formId>', record: '必填 recordId' },
+                { mode: 'APPROVE（审批）', target: 'form:<formId>', record: '必填 recordId。可由接入方后端提供 taskId 指定待办。省略时，若有多个可办理待办，Flow 会显示选择。' }
               ]
             }
           ]
         },
         {
-          id: 'integration-application-create',
-          title: '新建应用',
+          id: 'embed-java-client',
+          title: 'Java 调用 Flow',
           blocks: [
             {
+              type: 'paragraph',
+              text: '示例使用 Java 17+、Spring Boot Web 和 Security。将两个 Java 类放在同一个可被 Spring 扫描的包中。在接入方 Java 服务的部署环境中设置以下变量，再配置 FLOW_APPLICATION_ID、FLOW_CLIENT_ID、FLOW_CLIENT_SECRET 和 FLOW_EMBED_IDENTITY_KEY。'
+            },
+            {
               type: 'table',
-              columns: fieldColumns,
+              columns: [{ key: 'name', label: '接入方 Java 环境变量' }, { key: 'value', label: '取值及用途' }],
               rows: [
-                { field: '应用名称', meaning: '描述机器调用方。', rule: '必填。', effect: '建议使用“系统-环境-用途”格式。' },
-                { field: '责任组织', meaning: '记录应用的业务或技术负责人归属。', rule: '可选，最多 64 字符。', effect: '方便审计与故障联络。' },
-                { field: '说明', meaning: '记录应用用途和负责人信息。', rule: '可选，最多 500 字符。', effect: '不要写入任何密钥。' },
-                { field: '每分钟请求上限', meaning: '应用级请求速率限制。', rule: '1～10000。', effect: '超过限制时请求被拒绝，应采用有上限的退避。' },
-                { field: '并发上限', meaning: '应用允许同时处理的请求数量。', rule: '1～1000。', effect: '根据调用方吞吐和平台容量设置。' },
-                { field: '来源 CIDR', meaning: '允许访问的调用方出口网段。', rule: '每行一个 CIDR；留空表示不限制。', effect: '生产建议配置固定出口，并验证代理转发链。' }
+                { name: 'FLOW_BASE_URL', value: 'Flow 机器接口的 HTTPS 地址，例如 https://api.flow.example.com。Java 用它调用资源查询和签发接口。' },
+                { name: 'FLOW_EMBED_ORIGIN', value: '向 Flow 部署人员取得 WORKFLOW_EMBED_PUBLIC_BASE_URL 的值，例如 https://embed.flow.example.com，只填 Origin。Java 用它核对 Flow 返回的 embedUrl；同一 Flow 环境共享此地址。' },
+                { name: 'FLOW_PARENT_ORIGIN', value: '接入方网页的 HTTPS Origin，例如 https://portal.example.com。它与 Flow「开放集成 → 嵌入资源 → 接入设置」中的「宿主来源」填写同一个地址。' }
               ]
             },
             {
-              type: 'steps',
-              items: [
-                { title: '填写基本信息', text: '确认系统、环境、责任组织、限流和来源 CIDR。' },
-                { title: '创建并签发凭据', text: '提交后立即保存 Application ID、Client ID 和 Client Secret。' },
-                { title: '完成后端接入', text: '仅在调用方后端配置凭据，再验证令牌与 Embed Launch。' }
-              ]
-            }
+              type: 'paragraph',
+              text: '加密使用 AES-256-GCM。密文格式是 12 字节随机 IV、密文、16 字节认证标签拼接，再做无填充 Base64URL。AAD 绑定协议版本和 Application ID。记录打开方式查询和签发分别生成新密文，示例为每次请求生成新 jti 并设置 45 秒有效期。'
+            },
+            { type: 'code', title: 'FlowEmbedClient.java', language: 'java', code: javaClient }
+          ]
+        },
+        {
+          id: 'embed-java-controller',
+          title: 'Java 提供接入方同源接口',
+          blocks: [
+            {
+              type: 'paragraph',
+              text: '把这些接口接到现有登录会话，保留 Spring Security 的 CSRF 校验。实现 PartnerAccess Bean，从已认证账号查询同步到 Flow 的稳定外部 ID，并按当前用户、资源和记录检查接入方业务授权，无权时返回 403。目录示例对已登录用户返回应用授权目录，接入方也可在目录接口按业务权限过滤。'
+            },
+            { type: 'code', title: 'PartnerEmbedController.java', language: 'java', code: javaController }
           ]
         }
       ]
     },
     {
-      id: 'integration-status-credential',
+      id: 'embed-frontend',
       index: '03',
-      title: '状态与凭据生命周期',
-      summary: '使用停用、启用、轮换和吊销完成日常变更与应急隔离。',
+      title: '接入方前端 · 挂载 Flow 页面',
       topics: [
         {
-          id: 'integration-status',
-          title: '应用状态',
+          id: 'embed-partner-api',
+          title: '页面加载后如何调用自己的后端',
           blocks: [
             {
-              type: 'table',
-              columns: optionColumns,
-              rows: [
-                { option: 'ACTIVE', meaning: '应用有效，且拥有有效凭据时可以获取新令牌。', usage: '正常运行状态。' },
-                { option: 'DISABLED', meaning: '临时阻止新令牌和新的接入请求。', usage: '故障隔离、计划维护或切换验证时使用；问题解决后可重新启用。' },
-                { option: 'REVOKED', meaning: '应用被永久吊销。', usage: '确认不再使用或发生严重泄漏时采用；后续应创建替代应用。' }
+              type: 'paragraph',
+              text: '用户先登录并打开接入方自己的业务页面，例如 https://portal.example.com/requests。页面里的代码向同源的 /partner-api/ 发请求，沿用该站点的登录 Cookie。前端与 Java 服务分开部署时，由接入方站点把 /partner-api/ 转发给自己的 Java 服务。'
+            },
+            {
+              type: 'steps',
+              items: [
+                { title: '加载资源目录', text: '登录后需要展示资源选项时，页面调用 GET /partner-api/embed-resources，浏览器自动带上接入方站点的登录 Cookie。后端验证会话后，用应用的 Basic 凭据向 Flow 查询。已知实体编码可加 entityCode，已知 target 可跳过目录查询。' },
+                { title: '发请求前取 CSRF 值', text: '本示例在每个 POST 前调用 GET /partner-api/csrf，再按响应里的 headerName 和 token 设置请求头。打开已有表单记录时，先 POST /partner-api/embed-form-entry-options，用响应里的 modes 决定可选操作。' },
+                { title: '签发并挂载', text: '前端把 target、mode 以及该模式需要的 recordId 交给 POST /partner-api/embed-launch。接入方 Java 服务从登录会话取得用户身份并调用 Flow 签发。前端取得四个入口字段后，用 SDK 打开 Flow iframe。' }
               ]
+            },
+            {
+              type: 'paragraph',
+              text: '以下示例是浏览器与接入方 Java 服务之间的请求和响应。Java 将 Flow 响应 data 中的 entities、modes 或四个入口字段放在 JSON 顶层，页面可直接读取。CSRF 响应由接入方的 Spring Security 登录会话提供。'
+            },
+            { type: 'code', title: '查询资源目录', language: 'http', code: partnerResourcesHttp },
+            { type: 'code', title: '获取 CSRF 请求头', language: 'http', code: partnerCsrfHttp },
+            { type: 'code', title: '查询已有表单记录的打开方式', language: 'http', code: partnerEntryOptionsHttp },
+            { type: 'code', title: '签发列表入口', language: 'http', code: partnerLaunchHttp },
+            {
+              type: 'paragraph',
+              text: '签发已有表单记录的入口时，同一个签发接口接收 target、从 modes 选出的 mode 和 Flow 记录 ID。例如提交 { "target": "form:request-form-01", "mode": "EDIT", "recordId": "record-123" }，成功时也返回 HTTP 201 和四个入口字段。'
             }
           ]
         },
         {
-          id: 'integration-credential',
-          title: '凭据轮换与吊销',
+          id: 'embed-host-browser',
+          title: '共用 SDK 调用',
           blocks: [
             {
-              type: 'steps',
-              items: [
-                { title: '准备变更窗口', text: '确认调用方可以立即更新 Client Secret，并准备失败处置和负责人；旧凭据不可回退。' },
-                { title: '轮换凭据', text: '平台签发新的 Client Secret，旧凭据立即失效；关闭弹窗前保存新值。' },
-                { title: '更新调用方', text: '在服务端密钥管理系统中替换凭据，重新获取令牌并执行最小验证。' },
-                { title: '确认最近使用', text: '刷新应用详情，确认新凭据已经成功使用。' }
-              ]
+              type: 'paragraph',
+              text: '使用交付的 @flow/embed-sdk 包。以下三种示例通过 openFirstList 读取目录并打开第一个列表。业务页面可用 loadResources() 或 loadResources("ZDWREQ") 展示实体和资源选项，再把所选资源的 target 原样传给 openFlow。'
             },
             {
-              type: 'callout',
-              tone: 'warning',
-              title: '吊销不会自动补发',
-              text: '吊销当前凭据后，应用无法继续获取令牌。需要恢复时由有权限的管理员执行轮换，签发一组新凭据。'
-            }
+              type: 'paragraph',
+              text: '前端从接入方后端已校验的 embedUrl 取 Origin 作为 SDK 的 targetOrigin，沿用 Java 服务中的地址配置。页面用 SDK 挂载一次性 Launch，过期或再次打开时重新请求签发。Launch 仅留在当前内存，退出时调用返回的关闭函数，SDK 会尝试注销会话并移除 iframe。'
+            },
+            { type: 'code', title: 'flow-embed.js（以下三种写法共用）', language: 'javascript', code: browserSdk }
           ]
+        },
+        {
+          id: 'embed-react',
+          title: 'React 示例',
+          lead: '页面中使用 <FlowList entityCode="ZDWREQ" /> 即可查询指定实体并打开其中第一个列表。',
+          blocks: [{ type: 'code', title: 'FlowList.jsx', language: 'jsx', code: react }]
+        },
+        {
+          id: 'embed-vue',
+          title: 'Vue 示例',
+          lead: '页面中使用 <FlowList entity-code="ZDWREQ" /> 即可查询指定实体并打开其中第一个列表。',
+          blocks: [{ type: 'code', title: 'FlowList.vue', language: 'vue', code: vue }]
+        },
+        {
+          id: 'embed-vanilla',
+          title: '原生 JavaScript 示例',
+          lead: '把 SDK 的 src 目录内容整体放到接入方站点的 /vendor/flow-embed-sdk/。示例加载目录中的第一个列表。',
+          blocks: [{ type: 'code', title: 'index.html', language: 'html', code: vanilla }]
         }
       ]
     },
     {
-      id: 'integration-client-credentials',
+      id: 'embed-troubleshooting',
       index: '04',
-      title: 'Client Credentials 认证',
-      summary: '调用方后端用应用凭据获取短期访问令牌。',
+      title: '联调检查',
       topics: [
         {
-          id: 'integration-token-request',
-          title: '获取机器令牌',
+          id: 'embed-troubleshooting-checks',
+          title: '从 Flow 接口状态定位问题',
           blocks: [
             {
-              type: 'table',
-              columns: fieldColumns,
-              rows: [
-                { field: '地址', meaning: '令牌端点。', rule: 'POST /oauth2/token。', effect: '使用 application/x-www-form-urlencoded。' },
-                { field: '客户端认证', meaning: '用 Client ID 与 Client Secret 证明应用身份。', rule: '使用 HTTP Basic。', effect: '凭据只保存在调用方后端。' },
-                { field: 'grant_type', meaning: 'OAuth 授权类型。', rule: '固定为 client_credentials。', effect: '不要提交浏览器用户信息。' },
-                { field: 'access_token', meaning: '短期机器访问令牌。', rule: '按 expires_in 缓存并刷新。', effect: '不得写入日志、URL、浏览器存储或前端代码。' }
-              ]
-            },
-            { type: 'code', title: '获取令牌', language: 'bash', code: tokenExample },
-            {
-              type: 'callout',
-              tone: 'info',
-              title: '共享短期缓存',
-              text: '同一调用方实例应复用尚未过期的令牌，避免每次请求都访问令牌端点。刷新失败时采用短暂且有上限的退避。'
-            }
-          ]
-        }
-      ]
-    },
-    {
-      id: 'integration-embed-launch',
-      index: '05',
-      title: 'Embed Launch',
-      summary: '使用机器令牌为受控宿主页面签发一次性启动信息。',
-      topics: [
-        {
-          id: 'integration-embed-request',
-          title: '调用启动接口',
-          blocks: [
-            {
-              type: 'steps',
+              type: 'bullets',
               items: [
-                { title: '完成嵌入配置', text: '先在“嵌入集成”配置 View、Identity Provider、Identity Binding 与 Application Grant。' },
-                { title: '识别当前人员', text: '调用方后端从已登录会话确定人员，并生成符合 Provider 配置的短期断言。' },
-                { title: '获取机器令牌', text: '调用 /oauth2/token，复用仍有效的后端令牌缓存。' },
-                { title: '创建 Launch', text: '调用 POST /api/open/v1/embed-launches，使用服务端确定的 viewKey、parentOrigin、channelId、人员与入口。' },
-                { title: '返回浏览器', text: '只把当前请求需要的 embedUrl 与 launchCode 返回宿主前端，并设置 Cache-Control: no-store。' }
-              ]
-            },
-            { type: 'code', title: '创建 Embed Launch', language: 'bash', code: embedLaunchExample },
-            {
-              type: 'callout',
-              tone: 'warning',
-              title: '一次性且短时有效',
-              text: 'launchCode 不应写入日志、分析参数或持久化存储。浏览器收到后应立即交给 Embed SDK，并限制消息 targetOrigin。'
-            }
-          ]
-        }
-      ]
-    },
-    {
-      id: 'integration-operations',
-      index: '06',
-      title: '排错与上线检查',
-      summary: '围绕应用状态、凭据、来源网络和 Embed 配置定位问题。',
-      topics: [
-        {
-          id: 'integration-troubleshooting',
-          title: '常见问题',
-          blocks: [
-            {
-              type: 'table',
-              columns: optionColumns,
-              rows: [
-                { option: 'invalid_client', meaning: 'Client ID 或 Client Secret 错误，凭据已失效，或者应用不可用。', usage: '核对应用状态、凭据尾部提示和最近轮换时间。' },
-                { option: '来源地址被拒绝', meaning: '调用方出口地址不在应用配置的 CIDR 内。', usage: '确认实际出口 IP、反向代理信任配置和 CIDR。' },
-                { option: '请求被限流', meaning: '超过每分钟请求上限或并发上限。', usage: '复用令牌，限制并发，并使用带抖动的有上限退避。' },
-                { option: 'Embed Launch 被拒绝', meaning: '应用、凭据、View、Grant、人员映射、Origin 或入口配置不可用。', usage: '先使用“嵌入集成”的接入检查逐项确认。' },
-                { option: '配置版本冲突', meaning: '另一管理员已经更新应用。', usage: '刷新详情，核对状态和版本后重新执行操作。' }
-              ]
-            }
-          ]
-        },
-        {
-          id: 'integration-go-live',
-          title: '上线检查清单',
-          blocks: [
-            {
-              type: 'checklist',
-              items: [
-                '测试与生产使用不同接入应用和不同凭据。',
-                '应用名称、责任组织和说明能够定位系统、环境与负责人。',
-                '生产来源 CIDR 已配置，并用真实出口和代理链验证。',
-                '每分钟请求上限和并发上限与容量评估一致。',
-                'Client Secret 只保存在服务端密钥管理系统，日志和浏览器均不可见。',
-                '令牌在服务端短期缓存，刷新失败采用有上限退避。',
-                'Embed View、Application Grant、身份提供方、人员映射和 Origin 均已验证。',
-                '停用、轮换与吊销操作具备负责人、审计记录和恢复步骤。',
-                '已验证应用停用、凭据失效、来源拒绝、限流和人员映射失败路径。'
+                '目录为空时，确认应用已保存资源授权，且实体和资源已发布。先从目录拿到 target，再发起打开请求。',
+                'Flow 返回 400 时，检查 target、mode、recordId 和身份密文格式。查询记录打开方式和正式签发时分别生成新密文。',
+                'Flow 返回 401 时，检查应用是否启用、凭据是否有效、后端出口是否匹配来源 CIDR。',
+                'Flow 返回 403 或缺少打开方式时，检查宿主 Origin、同步来源和外部 ID、嵌入资源授权、用户的数据权限与待办状态。',
+                '已签发但 iframe 未加载时，确认 targetOrigin 与 embedUrl 的 Origin 一致，宿主的 frame-src 允许该 Origin，并为本次挂载请求新的 Launch。联调时使用 Flow 响应的 traceId 定位服务端请求。'
               ]
             }
           ]

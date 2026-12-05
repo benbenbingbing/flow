@@ -6,7 +6,7 @@ import { useCascaderFieldRuntime } from '../../../../packages/workflow-core/src/
 import { useFormField } from '../../../../packages/workflow-core/src/extensions/builtin/fields/composables/useFormField.js'
 import { cascaderPath } from '../../../../packages/workflow-core/src/shared/cascader-runtime.js'
 
-const source = await readFile(new URL('../../extensions/builtin/fields/components/CascaderField.vue', import.meta.url), 'utf8')
+const source = await readFile(new URL('../../../../packages/workflow-extensions/src/extensions/platform/fields/cascader/pc/CascaderField.vue', import.meta.url), 'utf8')
 const script = source.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, '')
 const flush = async () => { await vue.nextTick(); await new Promise(resolve => setImmediate(resolve)); await vue.nextTick() }
 const tree = [{ value: 'a', label: '甲', children: [{ value: 1, label: '甲一' }] }]
@@ -27,7 +27,7 @@ function mount({ value = [], disabled = false, sourceType = 'INTERFACE', mode = 
         ? [{ value: 'a', label: '甲', leaf: false }] : [{ value: 1, label: '甲一', leaf: true }]
     } }
   })
-  const values = { ...vue, useCascaderFieldRuntime, useFormField, cascaderPath, formFieldProps: {},
+  const values = { ...vue, useCascaderFieldRuntime, useFormField, cascaderPath, formFieldProps: {}, defineOptions: () => {},
     defineProps: () => props,
     defineEmits: () => (event, value) => { events.push([event, value]); if (event === 'update:modelValue') { props.modelValue = value; record.region = value } } }
   const setup = new Function(...Object.keys(values), `${script}\nreturn { options, loading, error, revision, displayOptions, selectedPath, savedValueText, savedValueUnavailable, expandBranch, selectPath, retryLoad }`)

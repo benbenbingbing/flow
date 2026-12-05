@@ -561,6 +561,14 @@ function sourceParameterFingerprint() {
 }
 
 function currentResolveInput() {
+  const source = props.runtimeContext
+  const runtimeContext = buildRuntimeContext(source)
+  // 根入口随已解析的关联路径一起传递。子表单用自己的关系路径复核，不能拿父列表当作来源。
+  if (!runtimeContext.componentPath?.length) {
+    runtimeContext.sourceListKey = source.sourceListKey
+    runtimeContext.sourceListConfigHash = source.sourceListConfigHash
+    runtimeContext.listScopeEntry = source.listScopeEntry || source.runtimeContext?.listScopeEntry
+  }
   return buildRelatedContentResolveInput({
     ownerType: props.ownerType,
     ownerId: props.ownerId,
@@ -568,7 +576,7 @@ function currentResolveInput() {
     sourceRecordId: props.sourceRecordId,
     compositionContext: props.compositionContext,
     configHash: props.configHash,
-    runtimeContext: buildRuntimeContext(props.runtimeContext)
+    runtimeContext
   })
 }
 

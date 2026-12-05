@@ -9,8 +9,8 @@ import org.springframework.util.StringUtils;
 /**
  * 将已认证的 Embed Actor 桥接到现有业务服务使用的 {@link UserContext}。
  *
- * <p>适配器不负责认证；它只在专属过滤器已经完成 Session、Binding、用户状态和安全版本校验后
- * 建立请求线程上下文。Scope 关闭时恢复进入前的值，避免容器线程复用造成用户串号。</p>
+ * <p>调用方完成应用授权、Binding 和用户状态校验后，使用 Launch 或 Session ID 建立原生权限查询所需的
+ * 请求线程上下文。Scope 关闭时恢复进入前的值，避免容器线程复用造成用户串号。</p>
  */
 @Component
 public class EmbedRequestUserContextAdapter

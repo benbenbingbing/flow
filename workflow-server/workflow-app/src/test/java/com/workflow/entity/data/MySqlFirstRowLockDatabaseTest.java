@@ -8,8 +8,6 @@ import com.workflow.process.sla.runtime.infrastructure.persistence.mapper.Proces
 import com.workflow.process.task.infrastructure.persistence.mapper.ProcessTaskAddSignMapper;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.dao.DuplicateKeyException;
@@ -129,25 +127,6 @@ class MySqlFirstRowLockDatabaseTest {
         }
     }
 
-    @Test
-    void nullableIssuerAndTypeConstraintKeepProviderLockLookupUnique() throws Exception {
-        try (var f = new Fixture()) {
-            // 管理 Mapper 有意保持包内可见，通过生产 MappedStatement 执行，避免为测试扩大 API。
-            String mapperName = "com.workflow.embed.management.infrastructure.persistence.EmbedManagementMapper";
-            providerTable(f); var h = new Harness(f, Class.forName(mapperName));
-            h.jdbc.update("INSERT INTO embed_identity_provider (id,type,issuer,subject_namespace) VALUES ('jwt','SIGNED_JWT','issuer','ns'),('trusted','TRUSTED_EXTERNAL_ID',NULL,'ns')");
-            assertThrows(DuplicateKeyException.class, () -> h.jdbc.update("INSERT INTO embed_identity_provider (id,type,issuer,subject_namespace) VALUES ('duplicate','TRUSTED_EXTERNAL_ID',NULL,'ns')"));
-            h.tx.executeWithoutResult(status -> {
-                var params = new java.util.HashMap<String, Object>(); params.put("issuer", null); params.put("namespace", "ns");
-                Object trusted = h.session.selectOne(mapperName + ".lockProviderByIssuerAndNamespace", params);
-                assertEquals("trusted", org.springframework.test.util.ReflectionTestUtils.getField(trusted, "id"));
-                Object jwt = h.session.selectOne(mapperName + ".lockProviderByIssuerAndNamespace", Map.of("issuer", "issuer", "namespace", "ns"));
-                assertEquals("jwt", org.springframework.test.util.ReflectionTestUtils.getField(jwt, "id"));
-                assertNull(h.session.selectOne(mapperName + ".lockProviderByIssuerAndNamespace", Map.of("issuer", "issuer", "namespace", "other")));
-            });
-        }
-    }
-
     private static void assertRowLocked(Fixture f, String table, String locked, String other) {
         try (var connection = f.source.getConnection(); var statement = connection.createStatement()) {
             statement.execute("SET SESSION innodb_lock_wait_timeout=1");
@@ -159,12 +138,4 @@ class MySqlFirstRowLockDatabaseTest {
         } catch (SQLException error) { throw new IllegalStateException(error); }
     }
 
-    private static void providerTable(Fixture f) {
-        f.table("embed_identity_provider", "id VARCHAR(64) PRIMARY KEY, name VARCHAR(128), type VARCHAR(32), status VARCHAR(32), issuer VARCHAR(500), "
-                + "issuer_uniqueness_key VARCHAR(500) GENERATED ALWAYS AS (COALESCE(issuer,'<trusted-external-id>')) STORED, subject_namespace VARCHAR(128), "
-                + "audiences_json TEXT, algorithms_json TEXT, jwks_mode VARCHAR(32), jwks_json TEXT, jwks_url VARCHAR(500), "
-                + "clock_skew_seconds INT DEFAULT 30, max_assertion_lifetime_seconds INT DEFAULT 60, key_version BIGINT DEFAULT 1, lock_version BIGINT DEFAULT 1, security_version BIGINT DEFAULT 1, "
-                + "create_by VARCHAR(64), create_time DATETIME, update_by VARCHAR(64), update_time DATETIME, revoked_by VARCHAR(64), revoked_at DATETIME, "
-                + "UNIQUE(type,issuer_uniqueness_key,subject_namespace), CHECK((type='SIGNED_JWT' AND issuer IS NOT NULL) OR (type='TRUSTED_EXTERNAL_ID' AND issuer IS NULL))");
-    }
 }

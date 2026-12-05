@@ -29,7 +29,7 @@ class EmbedManagementExceptionHandlerTest {
 
     @Test
     void beanValidationFailureUsesStableHttp400Envelope() throws Exception {
-        mockMvc.perform(post("/api/embed-management/v1/probe")
+        mockMvc.perform(post("/api/integration-applications/probe/embed-resources")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isBadRequest())
@@ -41,7 +41,7 @@ class EmbedManagementExceptionHandlerTest {
 
     @Test
     void malformedJsonUsesStableHttp400Envelope() throws Exception {
-        mockMvc.perform(post("/api/embed-management/v1/probe")
+        mockMvc.perform(post("/api/integration-applications/probe/embed-resources")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{"))
                 .andExpect(status().isBadRequest())
@@ -56,7 +56,7 @@ class EmbedManagementExceptionHandlerTest {
     @RestController
     static class ProbeController {
 
-        @PostMapping("/api/embed-management/v1/probe")
+        @PostMapping("/api/integration-applications/probe/embed-resources")
         ApiResponse<Void> validate(@Valid @RequestBody ProbeRequest request) {
             return ApiResponse.success();
         }

@@ -25,6 +25,7 @@ import com.workflow.entity.permission.api.response.EntityActionCapabilityDTO;
 import com.workflow.contracts.entity.permission.model.EntityActionRule;
 import com.workflow.entity.permission.application.EntityActionCapabilityService;
 import com.workflow.entity.permission.application.EntityActionRuleStructurePolicy;
+import com.workflow.entity.permission.application.EntityListActionConfigService;
 import com.workflow.entity.permission.application.EntityPermissionAction;
 import com.workflow.entity.ui.api.request.UiEventExecuteRequest;
 import com.workflow.entity.ui.application.UiConfigReleaseService;
@@ -76,6 +77,7 @@ public class EntityFormActionService {
     private final UiConfigReleaseService releaseService;
     private final ProcessDefinitionConfigPort processCatalogPort;
     private final ProcessRecordPermissionPort processRecordReadAccessPort;
+    private final EntityListActionConfigService listConfigs;
     private final JsonDocumentCodec codec;
     private final ObjectMapper objectMapper;
 
@@ -87,19 +89,35 @@ public class EntityFormActionService {
      */
     public List<FormActionRuntimeDTO> resolve(
             FormActionResolveRequest request) {
+        return resolve(request, null);
+    }
+
+    /** Embed 按钮读取沿用拦截器已确认的表单记录范围，再按当前模式计算各按钮权限。 */
+    public List<FormActionRuntimeDTO> resolve(FormActionResolveRequest request,
+            com.workflow.port.embed.context.runtime.EmbedDelegatedRequestContext.AuthorizedTarget target) {
         long started = System.nanoTime();
         try {
             RuntimeSource source = loadSource(request.getFormId(), request.getConfigHash(), request.getRuntimeContext());
             EntityDefinition definition = requireDefinition(source.form());
             requireEntityCode(request.getEntityCode(), definition);
             String mode = requireMode(request.getMode());
+            String listKey = request.getListKey();
+            // 独立编辑入口沿用详情读取的默认列表范围，避免详情可见而按钮按实体级范围被拒绝。
+            if (target != null && ("view".equals(mode) || "edit".equals(mode))
+                    && Objects.equals(target.formId(), source.form().getId())
+                    && target.matchesViewRecord(definition.getEntityCode(), request.getRecordId())) {
+                listKey = target.listKey();
+            } else if ("edit".equals(mode) && !StringUtils.hasText(listKey)) {
+                var defaultList = listConfigs.resolveListConfig(definition.getEntityCode(), null);
+                listKey = defaultList == null ? null : defaultList.getListKey();
+            }
             // 只优化普通编辑；审批和流程查看继续执行原有实例/任务/发布绑定授权链。
             boolean summary = "edit".equals(mode) && StringUtils.hasText(request.getRecordId())
                     && definition.getStorageMode() != EntityDefinition.StorageMode.SYSTEM
                     && !requiresAggregate(source, mode);
             EntityDataDTO row = summary
-                    ? dataService.findAccessibleActionSummaryById(definition.getEntityCode(), request.getRecordId(), request.getListKey())
-                    : loadRow(definition, request.getRecordId(), request.getListKey(), mode, request.getTaskId(),
+                    ? dataService.findAccessibleActionSummaryById(definition.getEntityCode(), request.getRecordId(), listKey)
+                    : loadRow(definition, request.getRecordId(), listKey, mode, request.getTaskId(),
                             request.getRuntimeContext(), source).row();
             UiRuntimeResolutionContext entry = null;
             if (hasContextActions(source)) {
