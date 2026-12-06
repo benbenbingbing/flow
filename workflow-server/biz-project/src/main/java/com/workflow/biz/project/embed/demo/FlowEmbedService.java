@@ -97,7 +97,7 @@ class FlowEmbedService {
         }
         boolean recordMode = Set.of("VIEW", "EDIT", "APPROVE").contains(mode);
         Set<String> allowedFields = recordMode ? Set.of("mode", "recordId")
-                : "LIST".equals(mode) ? Set.of("mode", "listKey") : Set.of("mode");
+                : "LIST".equals(mode) ? Set.of("mode", "listKey", "parameters") : Set.of("mode");
         if (entry.properties().stream().anyMatch(field -> !allowedFields.contains(field.getKey()))) {
             throw EmbedDemoException.badRequest();
         }
@@ -119,6 +119,14 @@ class FlowEmbedService {
                 throw EmbedDemoException.badRequest();
             }
             authorized.put("listKey", listKey.asText());
+        }
+        if (entry.has("parameters")) {
+            JsonNode parameters = entry.path("parameters");
+            if (!parameters.isObject() || parameters.size() > 32) {
+                throw EmbedDemoException.badRequest();
+            }
+            // 参数属于列表业务输入，字段名和类型由 Flow 对照列表的发布声明校验。
+            authorized.set("parameters", parameters);
         }
         return authorized;
     }

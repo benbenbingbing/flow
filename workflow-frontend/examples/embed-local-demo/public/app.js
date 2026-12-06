@@ -10,6 +10,9 @@ const elements = {
   entity: document.querySelector('#embed-entity'),
   listField: document.querySelector('#list-field'),
   listKey: document.querySelector('#list-key'),
+  listParameterField: document.querySelector('#list-parameter-field'),
+  listParameters: document.querySelector('#list-parameters'),
+  launchStatus: document.querySelector('#launch-status'),
   mode: document.querySelector('#entry-mode'),
   recordField: document.querySelector('#record-field'),
   recordId: document.querySelector('#record-id'),
@@ -56,6 +59,7 @@ function setLaunchControlsDisabled(disabled = false) {
   elements.refreshCatalog.disabled = disabled
   elements.entity.disabled = disabled || !config?.entities.length
   elements.listKey.disabled = disabled || !selectedEntity()?.lists.length
+  elements.listParameters.disabled = disabled || elements.mode.value !== 'LIST'
   elements.mode.disabled = disabled || !elements.mode.value
   elements.recordId.disabled = disabled || !selectedEntity()
   elements.recordOptions.disabled = elements.recordId.disabled || loadingRecordOptions || !elements.recordId.value.trim()
@@ -94,6 +98,31 @@ function publicError(error) {
   const code = error?.errorCode || error?.payload?.errorCode || 'FLOW_DEMO_ERROR'
   const message = error?.message || '嵌入启动失败'
   return { code, message, traceId: error?.traceId || error?.payload?.traceId || null }
+}
+
+const requestErrorMessages = {
+  EMBED_VIEW_NOT_GRANTED: '当前系统未获此实体的嵌入授权，请刷新资源。',
+  EMBED_OPERATION_NOT_ALLOWED: '当前用户无法执行此操作，请刷新可用方式。',
+  EMBED_ORIGIN_NOT_ALLOWED: '宿主来源校验失败，请检查接入设置。',
+  EMBED_IDENTITY_ASSERTION_INVALID: '用户身份校验失败，请检查接入方后端配置。',
+  EXTERNAL_IDENTITY_NOT_MAPPED: '当前用户在 Flow 中没有对应账号。',
+  FLOW_USER_DISABLED: '当前用户对应的 Flow 账号已停用。',
+  INVALID_CLIENT: '接入凭据校验失败，请检查接入方后端配置。',
+  FLOW_DEMO_EMBED_ORIGIN_MISMATCH: 'Flow 的嵌入地址与示例配置不一致。',
+  INTEGRATION_TEMPORARILY_UNAVAILABLE: 'Flow 暂不可用，请稍后重试。',
+  FLOW_DEMO_UPSTREAM_UNAVAILABLE: '无法连接 Flow，请检查 Flow 服务是否已启动。',
+  FLOW_DEMO_UPSTREAM_TIMEOUT: '连接 Flow 超时，请稍后重试。'
+}
+
+function requestErrorMessage({ code, message, traceId }, fallback) {
+  const text = code === 'EMBED_LIST_PARAMETERS_INVALID' || code === 'FLOW_DEMO_LIST_PARAMETERS_INVALID'
+    ? message : requestErrorMessages[code] || fallback
+  return traceId ? `${text}（追踪 ID ${traceId}）` : text
+}
+
+function setLaunchMessage(message) {
+  elements.launchStatus.textContent = message
+  elements.launchStatus.hidden = !message
 }
 
 function resetEmbedSurface() {
@@ -161,8 +190,22 @@ async function launchEmbed() {
   const mode = elements.mode.value
   const intent = { entityCode: entity.entityCode, mode }
   if (['VIEW', 'EDIT', 'APPROVE'].includes(mode)) intent.recordId = elements.recordId.value.trim()
-  if (mode === 'LIST' && elements.listKey.value) intent.listKey = elements.listKey.value
+  setLaunchMessage('')
   try {
+    if (mode === 'LIST') {
+      if (elements.listKey.value) intent.listKey = elements.listKey.value
+      const input = elements.listParameters.value.trim()
+      if (input) {
+        try {
+          const parameters = JSON.parse(input)
+          if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters)) throw new Error()
+          intent.parameters = parameters
+        } catch {
+          setLaunchMessage('列表参数须填写 JSON 对象，例如 {"id":"示例值"}。')
+          return
+        }
+      }
+    }
     try {
       // 等待旧 iframe 完成关闭，再用新的 Launch 打开所选资源。
       await destroyWidget({ showIdleStatus: false })
@@ -226,7 +269,8 @@ async function launchEmbed() {
   } catch (error) {
     const detail = publicError(error)
     addEvent('launch.failed', detail)
-    setStatus(detail.code, 'error')
+    setStatus('打开失败', 'error')
+    setLaunchMessage(requestErrorMessage(detail, '无法打开嵌入，请重试或查看事件日志。'))
     elements.empty.hidden = false
   } finally {
     launchInProgress = false
@@ -269,6 +313,8 @@ function updateEntityFields() {
   elements.recordOptions.hidden = !entity
   elements.recordId.value = ''
   resetSelect(elements.listKey, '默认列表')
+  elements.listParameters.value = ''
+  setLaunchMessage('')
   for (const list of entity?.lists || []) {
     const option = document.createElement('option')
     option.value = list.listKey
@@ -289,20 +335,29 @@ function showModes(modes) {
   }
 }
 
+/** 新建和列表是实体级入口，查询已有记录的操作时也沿用同一组候选项。 */
+function entityModes(entity) {
+  if (!entity) return []
+  return entity.lists.length ? ['LIST', 'CREATE'] : ['CREATE']
+}
+
 /** 更换记录或目标时清除上次的权限结果，迟到的响应不得覆盖新选择。 */
 function updateRecordFields() {
   recordQueryVersion++
   loadingRecordOptions = false
   const entity = selectedEntity()
   const hasRecord = Boolean(elements.recordId.value.trim())
-  showModes(entity?.lists.length ? ['LIST', 'CREATE'] : entity ? ['CREATE'] : [])
+  showModes(entityModes(entity))
   setRecordStatus(hasRecord && entity ? '查询后可选择查看、编辑或审批。' : '')
   updateModeFields()
   setLaunchControlsDisabled()
 }
 
 function updateModeFields() {
-  elements.listField.hidden = elements.mode.value !== 'LIST'
+  const listMode = elements.mode.value === 'LIST'
+  elements.listField.hidden = !listMode
+  elements.listParameterField.hidden = !listMode
+  elements.listParameters.disabled = !listMode || launchInProgress || catalogLoading || Boolean(destroyPromise)
 }
 
 async function loadRecordOptions() {
@@ -312,6 +367,7 @@ async function loadRecordOptions() {
   const version = ++recordQueryVersion
   loadingRecordOptions = true
   showModes([])
+  updateModeFields()
   setRecordStatus('正在查询可用方式…')
   setLaunchControlsDisabled()
   try {
@@ -323,15 +379,16 @@ async function loadRecordOptions() {
     }))
     if (version !== recordQueryVersion) return
     const modes = data.modes
-    showModes([...modes, 'LIST', 'CREATE'])
+    showModes([...modes, ...entityModes(entity)])
     updateModeFields()
     setRecordStatus(modes.length ? '' : '当前用户无法打开这条记录。')
   } catch (error) {
     if (version !== recordQueryVersion) return
-    addEvent('record.options.failed', publicError(error))
-    showModes(['LIST', 'CREATE'])
+    const detail = publicError(error)
+    addEvent('record.options.failed', detail)
+    showModes(entityModes(entity))
     updateModeFields()
-    setRecordStatus('无法查询该记录的可用方式，请核对记录 ID 或重试。')
+    setRecordStatus(requestErrorMessage(detail, '无法查询该记录的可用方式，请核对记录 ID 或重试。'))
   } finally {
     if (version === recordQueryVersion) {
       loadingRecordOptions = false
@@ -372,8 +429,9 @@ async function loadConfig() {
     elements.catalogSummary.textContent = '暂不可用'
     resetSelect(elements.entity, '请选择实体')
     updateEntityFields()
-    addEvent('config.failed', publicError(error))
-    elements.catalogStatus.textContent = '无法加载授权资源，请刷新资源重试。'
+    const detail = publicError(error)
+    addEvent('config.failed', detail)
+    elements.catalogStatus.textContent = requestErrorMessage(detail, '无法加载授权资源，请刷新资源重试。')
   } finally {
     catalogLoading = false
     elements.catalogStatus.hidden = !elements.catalogStatus.textContent
@@ -383,7 +441,14 @@ async function loadConfig() {
 
 elements.entity.addEventListener('change', () => updateEntityFields())
 elements.refreshCatalog.addEventListener('click', loadConfig)
-elements.mode.addEventListener('change', updateModeFields)
+elements.mode.addEventListener('change', () => {
+  setLaunchMessage('')
+  updateModeFields()
+})
+elements.listKey.addEventListener('change', () => {
+  elements.listParameters.value = ''
+  setLaunchMessage('')
+})
 elements.recordId.addEventListener('input', updateRecordFields)
 elements.recordId.addEventListener('keydown', event => {
   if (event.key === 'Enter') void loadRecordOptions()

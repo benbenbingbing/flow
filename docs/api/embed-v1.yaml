@@ -280,7 +280,7 @@ paths:
       description: |
         由宿主后端发起。Flow 检查应用授权、独立生成的加密身份凭证、记录权限、匹配的表单发布版本和可用待办。
         可读记录返回 VIEW；原生编辑权限生效时返回 EDIT；当前用户有可办理待办时返回 APPROVE。
-        查询不会创建 Launch 或会话。查询和正式签发各使用一份新的身份密文。没有可用方式时返回空数组。
+        查询不会创建 Launch 或会话。查询和正式签发各使用一份新的身份密文。记录不存在或当前用户没有可用操作时返回空数组。
       security:
         - embedAccountBasic: []
       parameters:
@@ -1014,7 +1014,7 @@ components:
         parameters:
           type: object
           maxProperties: 32
-          description: 仅表单接受业务参数。字段名与类型取自目标当前发布的输入参数声明。
+          description: 列表和表单的业务输入。字段名与类型取自目标的发布声明。未声明、缺少必填值或类型无效的列表参数返回 HTTP 400（EMBED_LIST_PARAMETERS_INVALID）。
           additionalProperties: true
       allOf:
         - if:
@@ -1029,12 +1029,6 @@ components:
           then:
             properties:
               mode: { const: LIST }
-        - if:
-            properties:
-              mode: { const: LIST }
-          then:
-            properties:
-              parameters: { maxProperties: 0 }
         - if:
             required: [taskId]
           then:
@@ -1967,6 +1961,7 @@ components:
         - SOURCE_ADDRESS_NOT_ALLOWED
         - PAYLOAD_TOO_LARGE
         - EMBED_CONTEXT_INVALID
+        - EMBED_LIST_PARAMETERS_INVALID
         - EMBED_VIEW_NOT_GRANTED
         - EMBED_ORIGIN_NOT_ALLOWED
         - EMBED_IDENTITY_ASSERTION_INVALID

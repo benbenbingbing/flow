@@ -62,7 +62,7 @@ class FlowEmbedClient {
         }
     }
 
-    Launch launch(String userId, String entityCode, String mode, String recordId, String listKey)
+    Launch launch(String userId, String entityCode, String mode, String recordId, String listKey, JsonNode parameters)
             throws GeneralSecurityException, IOException, InterruptedException {
         // 固定字段顺序，空字段以空字符串占位。此示例由 Flow 自动选择待办，最后一项 taskId 留空。
         String binding = String.join("\n", "OPEN", entityCode, mode,
@@ -70,6 +70,8 @@ class FlowEmbedClient {
         ObjectNode body = identityRequest(userId, entityCode, binding).put("mode", mode);
         if (listKey != null) body.put("listKey", listKey);
         if (recordId != null) body.put("recordId", recordId);
+        // Flow 按列表发布声明验证这些输入。记录 ID 和用户身份仍由独立字段决定。
+        if (parameters != null) body.set("parameters", parameters);
         JsonNode data = send("launches", body, 201);
         String id = data.path("launchId").asText();
         String url = data.path("embedUrl").asText();
@@ -157,7 +159,7 @@ class PartnerEmbedController {
     }
 
     record EntryOptions(String entityCode, String recordId) {}
-    record Intent(String entityCode, Mode mode, String recordId, String listKey) {}
+    record Intent(String entityCode, Mode mode, String recordId, String listKey, JsonNode parameters) {}
     enum Mode { LIST, CREATE, VIEW, EDIT, APPROVE }
 
     @GetMapping("/csrf")
@@ -195,15 +197,16 @@ class PartnerEmbedController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择实体和打开方式");
         }
         boolean recordRequired = intent.mode() != Mode.LIST && intent.mode() != Mode.CREATE;
-        String entityCodePrefix = intent.mode() == Mode.LIST ? "list:" : "form:";
-        if (!intent.entityCode().startsWith(targetPrefix)
-                || (recordRequired ? missing(intent.recordId()) : intent.recordId() != null)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "列表或记录与打开方式不匹配");
+        if ((recordRequired ? missing(intent.recordId()) : intent.recordId() != null)
+                || (intent.mode() != Mode.LIST && (intent.listKey() != null || intent.parameters() != null))
+                || (intent.parameters() != null && (!intent.parameters().isObject() || intent.parameters().size() > 32))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "列表参数或记录与打开方式不匹配");
         }
         String mode = intent.mode().name();
         access.authorize(user, intent.entityCode(), mode, intent.recordId());
         // 使用已登录用户的外部 ID 签发，入口仅返回给发起请求的页面。
-        var launch = flow.launch(access.externalUserId(user), intent.entityCode(), mode, intent.recordId(), intent.listKey());
+        var launch = flow.launch(access.externalUserId(user), intent.entityCode(), mode,
+                intent.recordId(), intent.listKey(), intent.parameters());
         return ResponseEntity.status(201).cacheControl(CacheControl.noStore()).body(launch);
     }
 
@@ -422,7 +425,8 @@ export function openFirstList(container, entityCode, onError) {
       if (pending.signal.aborted) return
       const entity = entities.find(item => item.lists.length > 0)
       if (!entity) throw new Error('当前查询范围内没有可嵌入的列表')
-      // 省略 listKey 打开默认列表，需要指定列表时可传 listKey。
+      // 省略 listKey 打开默认列表。指定列表或提供发布声明中的业务参数时，
+      // 在下面的对象中加上 listKey 或 parameters，例如 parameters: { id: 'WO-1001' }。
       close = openFlow(container, { entityCode: entity.entityCode, mode: 'LIST' }, onError)
     })
     .catch(error => { if (!pending.signal.aborted) onError(error) })

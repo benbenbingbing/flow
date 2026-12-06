@@ -70,6 +70,10 @@
           <span>列表</span>
           <select id="list-key"><option value="">默认列表</option></select>
         </label>
+        <label id="list-parameter-field" hidden>
+          <span>列表参数（JSON）</span>
+          <input id="list-parameters" type="text" placeholder='如 {"id":"示例值"}' autocomplete="off">
+        </label>
         <button id="refresh-catalog-button" class="secondary-button" type="button">刷新资源</button>
         <label id="record-field" hidden>
           <span>已有记录 ID（选填）</span>
@@ -85,6 +89,7 @@
       </div>
       <p id="catalog-status" class="record-options-status" role="status" hidden></p>
       <p id="record-options-status" class="record-options-status" role="status" hidden></p>
+      <p id="launch-status" class="record-options-status" role="alert" hidden></p>
 
       <div class="command-bar" aria-label="嵌入命令">
         <span>宿主命令</span>

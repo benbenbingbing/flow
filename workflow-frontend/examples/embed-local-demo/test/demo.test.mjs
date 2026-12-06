@@ -30,6 +30,9 @@ test('宿主校验资源坐标、入口模式和记录 ID', () => {
     assert.throws(() => normalizeLaunchIntent({ mode }), FlowRemoteError)
   }
   assert.deepEqual(normalizeLaunchRequest({ entityCode, mode: 'LIST' }), { entityCode, mode: 'LIST' })
+  assert.deepEqual(normalizeLaunchRequest({ entityCode, mode: 'LIST', parameters: { id: 'record-1001' } }),
+    { entityCode, mode: 'LIST', parameters: { id: 'record-1001' } })
+  assert.throws(() => normalizeLaunchRequest({ entityCode, mode: 'LIST', parameters: ['bad'] }), FlowRemoteError)
   assert.deepEqual(normalizeLaunchRequest({ entityCode, mode: 'LIST', listKey: 'picker' }),
     { entityCode, mode: 'LIST', listKey: 'picker' })
   for (const intent of [

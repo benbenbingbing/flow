@@ -140,7 +140,7 @@ export default {
             },
             {
               type: 'paragraph',
-              text: '当前用户无可用操作时，data.modes 为空数组。仅有办理权限时也可以返回 APPROVE。应用未获实体授权或加密身份校验失败时返回 HTTP 403。正式签发时 Flow 会再次校验权限和待办状态。'
+              text: '记录不存在或当前用户无可用操作时，data.modes 为空数组。仅有办理权限时也可以返回 APPROVE。应用未获实体授权或加密身份校验失败时返回 HTTP 403。正式签发时 Flow 会再次校验权限和待办状态。'
             }
           ]
         },
@@ -153,6 +153,23 @@ export default {
               text: '以下示例为刚查询的记录签发编辑入口。后端沿用同一 entityCode、recordId 和 parentOrigin，为本次签发生成一份新的 identityEnvelope，并传入选中的 mode。'
             },
             { type: 'code', title: '签发编辑入口 · HTTP 201', language: 'http', code: flowLaunchHttp },
+            {
+              type: 'paragraph',
+              text: '打开配置了页面输入的列表时，使用 parameters 传入列表发布声明中的参数编码。Flow 会补齐声明中的默认值。参数名未声明、必填值缺失或类型无效时，签发返回 HTTP 400（EMBED_LIST_PARAMETERS_INVALID）。列表筛选仍受当前用户的数据权限约束。'
+            },
+            {
+              type: 'code',
+              title: '签发带输入参数的列表 · 请求体',
+              language: 'json',
+              code: JSON.stringify({
+                entityCode: 'work_order',
+                mode: 'LIST',
+                listKey: 'supplier_open',
+                parameters: { id: 'WO-1001' },
+                parentOrigin: 'https://portal.example.com',
+                identityEnvelope: '<本次请求生成的密文>'
+              }, null, 2)
+            },
             {
               type: 'table',
               columns: [{ key: 'field', label: 'data 返回字段' }, { key: 'meaning', label: '说明' }],

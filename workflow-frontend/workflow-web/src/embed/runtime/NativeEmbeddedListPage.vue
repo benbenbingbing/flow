@@ -24,7 +24,7 @@
       :entity-code="target.entityCode"
       :list-key="target.listKey"
       :config-hash="target.listConfigHash"
-      :context="runtimePageContext"
+      :context="listQueryContext"
       :create-initial-data="target.initialData"
       :create-context="createContext"
       :default-form="defaultForm"
@@ -65,6 +65,15 @@ const runtimePageContext = computed(() => ({
   ...(target.context || {}),
   ...(target.runtimeContext || {}),
   runtimeContext: target.runtimeContext || {}
+}))
+
+// 原生列表先在浏览器解析必填项，再向 Flow 查询；签发参数必须在这一步可见。
+const listQueryContext = computed(() => ({
+  ...runtimePageContext.value,
+  params: {
+    ...(runtimePageContext.value.params || runtimePageContext.value.parameters || {}),
+    ...(target.parameters || {})
+  }
 }))
 
 const createContext = computed(() => ({

@@ -221,3 +221,42 @@ for (const trigger of ['close', 'launch']) {
     assert.deepEqual(browser.mounted.map(item => item.options.launchId), ['launch-1', 'launch-2'])
   })
 }
+
+test('只有表单的实体查询成功或失败都不提供列表入口', async () => {
+  const entity = { ...workOrders, lists: [] }
+  const browser = await createBrowserHarness(undefined, ({ recordId }) => {
+    if (recordId === 'retry') throw new Error('资源查询暂不可用')
+    return { modes: ['APPROVE'] }
+  }, { catalog: () => [entity] })
+  const record = browser.element('#record-id')
+  const modes = () => browser.element('#entry-mode').children.map(option => option.value)
+  record.value = 'pending'
+  record.dispatch('input')
+  await browser.element('#record-options-button').dispatch('click')
+  assert.deepEqual(modes(), ['APPROVE', 'CREATE'])
+
+  record.value = 'retry'
+  record.dispatch('input')
+  await browser.element('#record-options-button').dispatch('click')
+  assert.deepEqual(modes(), ['CREATE'])
+  assert.equal(browser.element('#list-field').hidden, true)
+})
+
+test('已选列表允许传入 JSON 参数，换列表后清空旧参数', async () => {
+  const browser = await createBrowserHarness()
+  const parameters = browser.element('#list-parameters')
+  assert.equal(browser.element('#list-parameter-field').hidden, false)
+  parameters.value = '["invalid"]'
+  await browser.launch()
+  assert.equal(browser.launchCount(), 0)
+  assert.match(browser.element('#launch-status').textContent, /JSON 对象/)
+
+  parameters.value = '{"id":"record-1"}'
+  await browser.launch()
+  assert.deepEqual(browser.launchRequests, [
+    { entityCode: 'work_order', mode: 'LIST', parameters: { id: 'record-1' } }
+  ])
+  browser.element('#list-key').value = 'picker'
+  browser.element('#list-key').dispatch('change')
+  assert.equal(parameters.value, '')
+})

@@ -64,6 +64,18 @@ const launches = Object.freeze({
     formPresentation: 'seamless',
     viewKey: 'native-work-order-list'
   }),
+  directApproval: Object.freeze({
+    key: 'directApproval',
+    launchId: 'lch_native_approval_000005',
+    launchCode: 'E'.repeat(43),
+    channelId: 'native:approval:000005',
+    actorKey: 'editor',
+    actorName: '原生审批用户',
+    surfaceType: 'FORM',
+    entryMode: 'VIEW',
+    formMode: 'APPROVE',
+    viewKey: stableViewKey
+  }),
   directRestricted: Object.freeze({
     key: 'directRestricted',
     launchId: 'lch_native_restricted_000004',
@@ -312,13 +324,17 @@ function createBootstrap(session) {
       entryMode: spec.entryMode
     },
     target: spec.surfaceType === 'FORM'
-      ? nativeTarget(
-          pinnedReleaseVersion,
-          spec.entryMode,
-          spec.entryMode === 'VIEW' ? recordId : null
-        )
+      ? {
+          ...nativeTarget(pinnedReleaseVersion, spec.entryMode, spec.entryMode === 'VIEW' ? recordId : null),
+          ...(spec.formMode === 'APPROVE' ? {
+            formMode: spec.formMode,
+            processInstanceId: 'process-native-approval',
+            approvalTasks: [{ taskId: 'task-native-approval', taskName: '工单审批' }]
+          } : {})
+        }
       : {
           ...nativeTarget(pinnedReleaseVersion, 'LIST'),
+          parameters: { id: recordId },
           defaultFormResolved: true,
           listConfigHash: `rrt_native_list_v${pinnedReleaseVersion}_0123456789abcdef`
         },
@@ -355,7 +371,10 @@ function createListSchema(version) {
     configHash: `rrt_native_list_v${version}_0123456789abcdef`,
     selectionMode: 'SINGLE',
     selectionConfig: { mode: 'SINGLE', valueField: 'id' },
-    viewConfig: { pagination: { pageSize: 20 } },
+    viewConfig: {
+      pagination: { pageSize: 20 },
+      inputParameterSchema: { properties: { id: { type: 'string' } }, required: ['id'] }
+    },
     fields: [
       {
         fieldCode: 'code', fieldName: '工单号', fieldType: 'STRING',
@@ -376,6 +395,10 @@ function createListSchema(version) {
       {
         key: 'view', label: '查看', type: 'built-in',
         enabled: true, buttonType: 'primary', link: true
+      },
+      {
+        key: 'edit', label: '编辑', type: 'built-in',
+        enabled: true, buttonType: 'primary', link: true
       }
     ]
   }
@@ -393,7 +416,8 @@ function listRecord() {
     },
     updatedAt: '2026-08-31T08:20:00.000Z',
     actionCapabilities: {
-      view: { visible: true, enabled: true, reason: null }
+      view: { visible: true, enabled: true, reason: null },
+      edit: { visible: true, enabled: true, reason: null }
     }
   }
 }
@@ -580,6 +604,9 @@ function runtimeAction(key, label, sort, options = {}) {
 }
 
 function resolvedActions(session, mode) {
+  if (mode === 'approve') {
+    return [runtimeAction('submitApproval', '提交审批', 10, { buttonType: 'primary' })]
+  }
   if (mode === 'view') {
     return [runtimeAction('close', '关闭', 10)]
   }
@@ -749,6 +776,9 @@ async function main() {
     listRequests: [],
     nativeTargetRequests: [],
     actionResolutions: [],
+    recordUpdates: [],
+    approvalUpdates: [],
+    savedRecordData: null,
     logoutAcks: [],
     unhandledRequests: [],
     parentOrigin: '',
@@ -1033,7 +1063,47 @@ async function main() {
         if (request.method === 'POST'
             && url.pathname === `/api/entity-data/entity/${entityCode}/detail/${recordId}/load`) {
           await readJsonBody(request)
-          sendJson(response, 200, detailRecord())
+          const record = detailRecord()
+          if (state.savedRecordData) record.data = state.savedRecordData
+          sendJson(response, 200, record)
+          return
+        }
+        if (request.method === 'POST'
+            && url.pathname === `/api/entity-data/entity/${entityCode}/detail/${recordId}/update`) {
+          const body = await readJsonBody(request)
+          state.recordUpdates.push({ launchKey: session.spec.key, data: body.data })
+          state.savedRecordData = { ...detailRecord().data, ...body.data }
+          sendJson(response, 200, { id: recordId, data: state.savedRecordData })
+          return
+        }
+        if (request.method === 'GET' && url.pathname === '/api/process-instance/process-native-approval/form-runtime') {
+          assert.equal(url.searchParams.get('taskId'), 'task-native-approval')
+          sendJson(response, 200, {
+            status: 'RUNNING',
+            processInstanceId: 'process-native-approval',
+            entityData: { ...detailRecord(), entityCode, processInstanceId: 'process-native-approval' },
+            formConfig: runtimeRelease(session.pinnedReleaseVersion),
+            tasks: [{ taskId: 'task-native-approval', taskName: '工单审批' }],
+            approvalConfig: { enabled: true, options: [{ value: 'approve', label: '通过' }] }
+          })
+          return
+        }
+        if (request.method === 'GET' && [
+          '/api/tasks/task-native-approval/operations',
+          '/api/process-instance/process-native-approval/operations'
+        ].includes(url.pathname)) {
+          sendJson(response, 200, {})
+          return
+        }
+        if (request.method === 'POST' && url.pathname === '/api/process-task/task-native-approval/next-approval-preview') {
+          await readJsonBody(request)
+          sendJson(response, 200, { status: 'READY', nextNodes: [] })
+          return
+        }
+        if (request.method === 'POST' && url.pathname === '/api/process-task/complete') {
+          const body = await readJsonBody(request)
+          state.approvalUpdates.push({ launchKey: session.spec.key, taskId: body.taskId, action: body.action })
+          sendJson(response, 200, { completed: true })
           return
         }
         if (request.method === 'GET' && url.pathname === '/api/process-archives') {
@@ -1691,6 +1761,8 @@ async function main() {
     )
     assert.match(listText, /WO-NATIVE-001/)
     assert.equal(listText.includes('must-not-cross-list-boundary'), false)
+    assert.equal(state.listRequests.find(item => item.method === 'POST')?.context?.parameters?.id, recordId,
+      '发布列表的必填参数应从 Bootstrap 传到原生查询')
 
     await cdp.frameEvaluate(state.embedOrigin, `(() => {
       ;[...document.querySelectorAll('.native-embedded-list .entity-data-list button')]
@@ -1789,6 +1861,39 @@ async function main() {
         ['view', recordId]
       ]
     )
+
+    const editDialog = '.entity-form-dialog:not(.entity-approval-dialog)'
+    const clickListEdit = () => cdp.frameEvaluate(state.embedOrigin, `(() => {
+      const buttons = document.querySelectorAll('.native-embedded-list .el-table__body button')
+      ;[...buttons].find(button => button.textContent.trim() === '编辑')?.click()
+    })()`)
+    const titleInput = `[...document.querySelectorAll('${editDialog} .node-field')]
+      .find(field => field.querySelector('.el-form-item__label')?.textContent.includes('标题'))
+      ?.querySelector('input')`
+    const revisedTitle = '编辑保存后再次读取测试记录'
+    await clickListEdit()
+    await waitForDialog(editDialog, 'LIST → EDIT 原生表单')
+    await cdp.frameEvaluate(state.embedOrigin, `(() => {
+      const input = ${titleInput}
+      input.value = ${JSON.stringify(revisedTitle)}
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      const footer = document.querySelector('${editDialog} .el-dialog__footer')
+      ;[...footer.querySelectorAll('button')].find(button => button.textContent.trim() === '保存')?.click()
+    })()`)
+    await waitFor(() => cdp.frameEvaluate(state.embedOrigin,
+      `document.querySelector('.el-message-box')?.textContent.includes('确认由 Flow 原生表单保存吗')`),
+      '编辑保存确认')
+    await cdp.frameEvaluate(state.embedOrigin, "document.querySelector('.el-message-box__btns .el-button--primary').click()")
+    await waitFor(() => state.recordUpdates.length === 1, '更新测试记录')
+    assert.deepEqual(state.recordUpdates.map(item => [item.launchKey, item.data.title]),
+      [['listEditor', revisedTitle]])
+    await waitFor(() => cdp.frameEvaluate(state.embedOrigin,
+      `!document.querySelector('${editDialog}')?.getClientRects().length`), '保存后返回列表')
+    await clickListEdit()
+    await waitForDialog(editDialog, '保存后从同一列表再次编辑')
+    await waitFor(() => cdp.frameEvaluate(state.embedOrigin,
+      `(${titleInput})?.value === ${JSON.stringify(revisedTitle)}`), '编辑重新加载已保存内容')
+
     assert.deepEqual(state.nativeTargetRequests, [],
       '原生 LIST 弹窗必须使用自身固定表单，不能回到旧 Embed 导航投影链')
     assert.deepEqual([...new Set(state.releaseRequests
@@ -1797,6 +1902,23 @@ async function main() {
     assert.ok(state.listRequests.some(item => item.method === 'GET'))
     assert.ok(state.listRequests.some(item => item.method === 'POST'))
     await destroyFixture('listEditor')
+
+    // 提交审批使用独立的测试任务，验证 iframe 走同一个原生审批入口。
+    await mountFixture('directApproval', 'APPROVE 初始化')
+    await waitForDialog('.entity-approval-dialog', '原生审批弹窗')
+    await waitFor(() => cdp.frameEvaluate(state.embedOrigin,
+      `[...document.querySelectorAll('.entity-approval-dialog .el-dialog__footer button')]
+        .some(button => button.textContent.trim() === '提交审批' && !button.disabled)`),
+      '审批提交按钮')
+    await cdp.frameEvaluate(state.embedOrigin, `(() => {
+      ;[...document.querySelectorAll('.entity-approval-dialog .el-dialog__footer button')]
+        .find(button => button.textContent.trim() === '提交审批').click()
+    })()`)
+    await waitFor(() => state.approvalUpdates.length === 1, '提交已授权的测试待办')
+    assert.deepEqual(state.approvalUpdates, [{
+      launchKey: 'directApproval', taskId: 'task-native-approval', action: 'approve'
+    }])
+    await destroyFixture('directApproval')
 
     // 两个 Launch 的 Embed grant 相同，按钮差异只能来自映射 Flow 用户实时解析。
     const restricted = await mountFixture(

@@ -149,7 +149,7 @@ public class EmbedLifecycleMetrics {
                 return INTERNAL_ERROR;
             }
             return switch (errorCode) {
-                case INVALID_REQUEST, EMBED_CONTEXT_INVALID -> INVALID_REQUEST;
+                case INVALID_REQUEST, EMBED_CONTEXT_INVALID, EMBED_LIST_PARAMETERS_INVALID -> INVALID_REQUEST;
                 case EMBED_LAUNCH_INVALID, EMBED_SESSION_INVALID,
                         EMBED_IDENTITY_ASSERTION_INVALID,
                         EMBED_IDENTITY_ASSERTION_REPLAYED -> INVALID_CREDENTIAL;

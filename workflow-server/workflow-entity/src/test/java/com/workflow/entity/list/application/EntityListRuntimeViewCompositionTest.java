@@ -41,6 +41,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import com.workflow.port.embed.context.runtime.EmbedDelegatedRequestContext;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -1194,6 +1195,34 @@ class EntityListRuntimeViewCompositionTest {
         request.setFilters(Map.of("projectId", "injected"));
         assertTrue(assertThrows(IllegalArgumentException.class,
                 () -> service.query("target_entity", "default", request)).getMessage().contains("字段未配置为可查询条件"));
+    }
+
+    @Test
+    void rootEmbedListQueryUsesSignedParametersInsteadOfRequestValues() {
+        var config = publishedList();
+        config.setViewConfig("""
+                {"inputParameterSchema":{"properties":{"project":{"type":"string"}},"required":["project"]},
+                "inputParameterBindings":[{"parameter":"project","usage":"FILTER","targetField":"projectId"}]}
+                """);
+        configureActiveList(config);
+        var record = record("record-signed", "授权结果");
+        var filters = Map.<String, Object>of("projectId", "signed-project", "projectId_op", "EQ");
+        when(dataListService.findPageWithResolvedConfig("target_entity", "default", config, filters, 1, 10))
+                .thenReturn(new PageResult<>(List.of(record), 1, 1, 10));
+        var request = new EntityListQueryRequest();
+        request.setPageNum(1);
+        request.setPageSize(10);
+        var context = new com.workflow.entity.list.api.response.EntityListRuntimeContextDTO();
+        context.setParameters(Map.of("project", "different-project"));
+        request.setContext(context);
+
+        try (var ignored = EmbedDelegatedRequestContext.openSession("session-1", "view-release-1")) {
+            EmbedDelegatedRequestContext.bindRootListEntry("view-1", "target_entity", "default",
+                    Map.of("project", "signed-project"));
+            var result = (PageResult<?>) service.query("target_entity", "default", request);
+            assertEquals(List.of(record), result.getRecords());
+        }
+        verify(dataListService).findPageWithResolvedConfig("target_entity", "default", config, filters, 1, 10);
     }
 
     /** 参数条件必须与已发布固定条件求交，冲突时不能执行数据查询或加载事件。 */

@@ -1,12 +1,14 @@
 package com.workflow.entity.list.infrastructure.adapter;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workflow.core.result.PageResult;
+import com.workflow.port.embed.EmbedListDataPort.InvalidPageParametersException;
 import com.workflow.entity.data.api.response.EntityDataDTO;
 import com.workflow.entity.list.api.response.EntityListSchemaDTO;
 import com.workflow.entity.list.application.EntityListRuntimeService;
@@ -80,6 +82,25 @@ class EntityEmbedRuntimeAdapterTest {
                 "work_order", "supplier_open", "list-release-7", 7,
                 1, 20, Map.of("status", "PROCESSING", "status_op", "EQ"),
                 Map.of("supplier_id", "S-10086"));
+    }
+
+    @Test
+    void resolvesRequiredAndDefaultListInputsFromTheSelectedRelease() {
+        when(runtimeService.publishedPageParameterConfig(
+                "work_order", "supplier_open", "list-release-7", 7))
+                .thenReturn(Map.of("inputParameterSchema", Map.of(
+                        "required", List.of("id"),
+                        "properties", Map.of("id", Map.of("type", "string"),
+                                "active", Map.of("type", "boolean", "default", true)))));
+
+        assertEquals(Map.of("id", "record-1", "active", true),
+                adapter.resolvePageParameters("work_order", "supplier_open", "list-release-7", 7,
+                        Map.of("id", "record-1")));
+        for (var invalid : List.<Map<String, Object>>of(
+                Map.of(), Map.of("id", List.of("invalid")), Map.of("id", "record-1", "unknown", 1))) {
+            assertThrows(InvalidPageParametersException.class,
+                    () -> adapter.resolvePageParameters("work_order", "supplier_open", "list-release-7", 7, invalid));
+        }
     }
 
     @Test

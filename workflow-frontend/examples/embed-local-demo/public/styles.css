@@ -245,7 +245,7 @@ h1 {
 
 .control-strip label { display: grid; gap: 7px; min-width: 235px; }
 .control-strip [hidden] { display: none; }
-.record-options-status { margin: 0 0 16px; color: var(--muted); }
+.record-options-status { margin: 12px 28px 16px; color: var(--muted); }
 .control-strip label span,
 .command-bar > span { color: var(--muted); font-size: 12px; font-weight: 750; }
 

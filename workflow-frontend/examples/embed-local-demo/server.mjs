@@ -275,7 +275,7 @@ export function normalizeLaunchRequest(value) {
       errorCode: 'FLOW_DEMO_REQUEST_INVALID'
     })
   }
-  const { entityCode, listKey, ...rawIntent } = value
+  const { entityCode, listKey, parameters, ...rawIntent } = value
   if (typeof entityCode !== 'string' || !COORDINATE.test(entityCode)) {
     throw new FlowRemoteError('请选择有效的实体', { status: 400, errorCode: 'FLOW_DEMO_TARGET_INVALID' })
   }
@@ -283,7 +283,15 @@ export function normalizeLaunchRequest(value) {
   if (listKey !== undefined && (intent.mode !== 'LIST' || typeof listKey !== 'string' || !COORDINATE.test(listKey))) {
     throw new FlowRemoteError('列表标识只能用于打开列表', { status: 400, errorCode: 'FLOW_DEMO_TARGET_INVALID' })
   }
-  return Object.freeze({ entityCode, ...intent, ...(listKey === undefined ? {} : { listKey }) })
+  // 这里只校验形状。Flow 使用精确的列表发布声明检查参数名、类型和默认值。
+  if (parameters !== undefined && (intent.mode !== 'LIST' || !parameters
+    || typeof parameters !== 'object' || Array.isArray(parameters) || Object.keys(parameters).length > 32)) {
+    throw new FlowRemoteError('列表参数须为最多包含 32 项的 JSON 对象。', {
+      status: 400, errorCode: 'FLOW_DEMO_LIST_PARAMETERS_INVALID'
+    })
+  }
+  return Object.freeze({ entityCode, ...intent, ...(listKey === undefined ? {} : { listKey }),
+    ...(parameters === undefined ? {} : { parameters }) })
 }
 
 function parseJsonBuffer(buffer, label) {
