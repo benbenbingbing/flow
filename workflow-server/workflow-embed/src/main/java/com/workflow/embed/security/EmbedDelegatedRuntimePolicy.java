@@ -12,6 +12,7 @@ import com.workflow.port.embed.EmbedPublishedListPort;
 import com.workflow.port.embed.EmbedProcessRecordPort;
 import com.workflow.port.embed.EmbedRelatedTargetPort;
 import com.workflow.embed.application.runtime.EmbedNativeFormTargetResolver;
+import com.workflow.embed.domain.EmbedDirectTarget;
 import com.workflow.embed.domain.AuthenticatedEmbedSession;
 import com.workflow.embed.domain.EmbedErrorCode;
 import com.workflow.embed.domain.EmbedException;
@@ -109,9 +110,8 @@ public class EmbedDelegatedRuntimePolicy {
      * 校验所有浏览器可见的固定坐标，成功时返回服务端 target
      * 供下游审计使用。
      *
-     * <p>View/Grant capability 只约束 Embed 入口和宿主 Bridge；进入原生
-     * Flow 数据面后，操作权限继续由 mapped user 的平台权限、对象授权和
-     * DataScope 决定，不在此处再做 capability ceiling。</p>
+     * <p>发布快照限定会话可到达的页面与组件路径。原生操作依照映射用户的
+     * 平台权限、对象授权和 DataScope 执行。</p>
      *
      * @param request 本次请求，后续经校验后用于处理授权
      * @param session 会话，作为 {@code targetResolver.resolveRoot} 的输入影响后续处理
@@ -203,7 +203,13 @@ public class EmbedDelegatedRuntimePolicy {
     private void authorizeRootListRequest(HttpServletRequest request, JsonNode body, EmbedNativeFormTarget root, AuthenticatedEmbedSession session) {
         String entityCode = firstText(uriVariable(request,"entityCode"), text(body,"entityCode"));
         String listKey = firstText(uriVariable(request,"listKey"), text(body,"listKey"));
-        authorizeList(root, session, entityCode, listKey);
+        Target authorized = authorizeList(root, session, entityCode, listKey);
+        if (Objects.equals(root.entityCode(), authorized.entityCode())
+                && Objects.equals(root.listKey(), authorized.listKey())
+                && EmbedDirectTarget.isDirectView(targetResolver.viewKey(session))) {
+            EmbedDelegatedRequestContext.bindRootListEntry(session.viewId(), root.entityCode(), root.listKey(),
+                    root.parameters());
+        }
     }
 
     private Target authorizeList(EmbedNativeFormTarget root, AuthenticatedEmbedSession session, String entityCode, String listKey) {

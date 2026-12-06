@@ -47,29 +47,21 @@ public class EmbedAccessController {
         return ApiResponse.success(service.entities(applicationId, entityCode, keyword, lifecycleMode, pageNum, pageSize));
     }
 
-    @GetMapping("/options")
-    public ApiResponse<List<EmbedAccessService.Target>> options(
-            @PathVariable String applicationId, @RequestParam String entityCode) {
-        return ApiResponse.success(service.options(applicationId, entityCode));
-    }
-
-    /** 保存该应用的完整资源清单。目标数组为空时表示授权该实体。 */
+    /** 保存该接入系统可嵌入的完整实体编码清单。 */
     @PostMapping
     public ApiResponse<EmbedAccessService.Configuration> save(
             @PathVariable String applicationId, @Valid @RequestBody Save request) {
         return ApiResponse.success(service.save(applicationId, new EmbedAccessService.Change(
                 request.expectedVersion(), request.sourceCode(), request.parentOrigin(), request.identityKey(),
-                request.rules().stream().map(rule -> new EmbedAccessService.Rule(rule.entityCode(), rule.targets())).toList())));
+                request.entityCodes())));
     }
 
     public record Save(@PositiveOrZero long expectedVersion, @Size(max = 64) String sourceCode,
                        @Size(max = 255) String parentOrigin, @Size(max = 64) String identityKey,
-                       @NotNull @Size(max = 200) List<@NotNull @Valid Rule> rules) {
+                       @NotNull @Size(max = 200) List<@NotBlank @Size(max = 100) String> entityCodes) {
         @Override
         public String toString() {
             return "Save[expectedVersion=" + expectedVersion + "]";
         }
     }
-    public record Rule(@NotBlank @Size(max = 100) String entityCode,
-                       @NotNull @Size(max = 200) List<@NotBlank @Size(max = 206) String> targets) {}
 }

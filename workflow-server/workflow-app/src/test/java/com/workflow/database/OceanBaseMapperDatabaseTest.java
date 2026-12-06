@@ -512,7 +512,7 @@ class OceanBaseMapperDatabaseTest {
                 }
                 // 读回经过生产 Mapper 的 JOIN/结果映射，确认写入后仍可供启动配置和回执查询使用。
                 var launches = session.getMapper(com.workflow.embed.infrastructure.persistence.mapper.EmbedLaunchPersistenceMapper.class);
-                assertEquals(MISSING, launches.findConfiguration(MISSING, MISSING).applicationId());
+                assertEquals(MISSING, launches.lockConfiguration(MISSING, MISSING, MISSING).applicationId());
                 var receipts = session.getMapper(com.workflow.embed.infrastructure.persistence.mapper.EmbedOperationReceiptMapper.class);
                 assertEquals(MISSING, receipts.findById(MISSING).applicationId());
             } finally {

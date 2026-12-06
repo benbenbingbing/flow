@@ -16,7 +16,6 @@ import java.time.LocalDateTime;
  * @param viewSecurityVersion 视图安全版本，保存在对象中供后续校验、查询或展示
  * @param grantId 授权ID，后续用于处理嵌入式启动记录配置行时定位或关联目标
  * @param grantStatus 授权状态标识，决定后续嵌入式启动记录配置行采用的处理分支
- * @param capabilityCeilingJson 能力{@code ceiling}JSON，保存在对象中供后续校验、查询或展示
  * @param maxSessionSeconds 最大会话秒数，保存在对象中供后续校验、查询或展示
  * @param grantExpiresAt 授权过期时间，后续用于判断有效期或展示该事件的发生时间
  * @param grantSecurityVersion 授权安全版本，保存在对象中供后续校验、查询或展示
@@ -33,7 +32,6 @@ public record EmbedLaunchConfigurationRow(
         long viewSecurityVersion,
         String grantId,
         String grantStatus,
-        String capabilityCeilingJson,
         int maxSessionSeconds,
         LocalDateTime grantExpiresAt,
         long grantSecurityVersion

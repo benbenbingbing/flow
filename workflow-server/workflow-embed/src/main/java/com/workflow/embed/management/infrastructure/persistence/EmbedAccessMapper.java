@@ -9,7 +9,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
-/** 应用接入设置和实体、资源授权。授权保留安全版本，用于撤销已经签发的会话。 */
+/** 应用接入设置和实体授权。授权保留安全版本，用于撤销已经签发的会话。 */
 @Mapper
 public interface EmbedAccessMapper {
     @Select("SELECT id FROM integration_application WHERE id = #{id} AND status <> 'REVOKED'")
@@ -45,29 +45,35 @@ public interface EmbedAccessMapper {
     void updateSetting(Setting setting);
 
     @Select("""
-            SELECT g.id, g.entity_code, g.resource_target, v.surface_type AS surface, g.status
-              FROM embed_application_grant g JOIN embed_view v ON v.id = g.view_id
+            SELECT g.id, g.entity_code, g.status
+              FROM embed_application_grant g
              WHERE g.application_id = #{id}
-             ORDER BY g.entity_code, g.resource_target, v.surface_type
+             ORDER BY g.entity_code
             """)
     List<Grant> grants(@Param("id") String id);
 
     @Select("""
             <script>
-            SELECT e.entity_code, e.entity_name, g.resource_target, v.surface_type AS surface
+            SELECT e.entity_code, e.entity_name, l.list_key, l.list_name
               FROM embed_application_grant g
               JOIN integration_application a ON a.id = g.application_id
               JOIN embed_application_setting s ON s.application_id = a.id
-              JOIN embed_view v ON v.id = g.view_id
               JOIN entity_definition e ON e.entity_code = g.entity_code
+              LEFT JOIN entity_list_config l ON l.entity_code = e.entity_code AND l.deleted = 0
+               AND l.entity_id = ${@com.workflow.integration.database.api.query.DatabaseQuerySql@integerIdentifierText(_databaseId, 'e.id')}
+               AND EXISTS (
+                    SELECT 1 FROM ui_config_release r
+                     WHERE r.id = l.active_release_id AND r.config_type = 'LIST' AND r.config_id = l.id
+               )
              WHERE a.id = #{id} AND a.version = #{version} AND a.status = 'ACTIVE'
                AND (a.expires_at IS NULL OR a.expires_at > #{now})
                AND g.status = 'ACTIVE' AND (g.expires_at IS NULL OR g.expires_at > #{now})
-               AND v.status = 'ACTIVE' AND e.deleted = 0 AND e.status = 'PUBLISHED'
+               AND e.deleted = 0 AND e.status = 'PUBLISHED'
             <if test="entityCode != null">
                AND e.entity_code = #{entityCode}
             </if>
-             ORDER BY e.entity_name, e.entity_code, v.surface_type, g.resource_target
+             ORDER BY e.entity_name, e.entity_code, CASE WHEN l.is_default = 1 THEN 0 ELSE 1 END,
+                      l.create_time, l.id
             </script>
             """)
     List<CatalogGrant> activeCatalogGrants(@Param("id") String id, @Param("version") long version,
@@ -81,12 +87,11 @@ public interface EmbedAccessMapper {
 
     @Insert("""
             INSERT INTO embed_application_grant
-              (id, application_id, view_id, entity_code, resource_target, status, capability_ceiling_json,
+              (id, application_id, entity_code, status,
                max_session_seconds, create_by, update_by)
-            VALUES (#{key}, #{id}, #{key}, #{entity}, #{resource}, 'ACTIVE', #{capabilities}, 3600, #{actor}, #{actor})
+            VALUES (#{key}, #{id}, #{entity}, 'ACTIVE', 3600, #{actor}, #{actor})
             """)
     void insertGrant(@Param("key") String key, @Param("id") String id, @Param("entity") String entity,
-                     @Param("resource") String resource, @Param("capabilities") String capabilities,
                      @Param("actor") String actor);
 
     @Update("""
@@ -124,68 +129,6 @@ public interface EmbedAccessMapper {
             """)
     String publishedEntity(@Param("entity") String entity);
 
-    String PUBLISHED_LISTS = """
-              FROM entity_list_config l
-              JOIN entity_definition e
-                ON ${@com.workflow.integration.database.api.query.DatabaseQuerySql@integerIdentifierText(_databaseId, 'e.id')} = l.entity_id
-               AND e.entity_code = l.entity_code
-              JOIN ui_config_release r ON r.id = l.active_release_id AND r.config_type = 'LIST' AND r.config_id = l.id
-             WHERE l.deleted = 0 AND e.deleted = 0 AND e.status = 'PUBLISHED'
-            """;
-
-    @Select("""
-            <script>
-            SELECT l.list_key AS id, l.list_name AS name
-            """ + PUBLISHED_LISTS + """
-               AND l.entity_code = #{entity}
-             ORDER BY l.list_name, l.list_key
-            </script>
-            """)
-    List<Option> publishedLists(@Param("entity") String entity);
-
-    String PUBLISHED_FORMS = """
-              FROM entity_form f
-              JOIN entity_definition e
-                ON ${@com.workflow.integration.database.api.query.DatabaseQuerySql@integerIdentifierText(_databaseId, 'e.id')} = f.entity_id
-              JOIN entity_form_published r ON r.form_id = f.id
-             WHERE f.deleted = 0 AND e.deleted = 0 AND e.status = 'PUBLISHED'
-            """;
-
-    @Select("""
-            <script>
-            SELECT f.id, f.form_name AS name
-            """ + PUBLISHED_FORMS + """
-               AND e.entity_code = #{entity}
-             ORDER BY f.form_name, f.id
-            </script>
-            """)
-    List<Option> publishedForms(@Param("entity") String entity);
-
-    String CATALOG_ENTITIES = """
-              AND e.entity_code IN
-              <foreach item="code" collection="entities" open="(" separator="," close=")">
-                #{code}
-              </foreach>
-            """;
-
-    @Select("""
-            <script>
-            SELECT e.entity_code, l.list_key AS id, l.list_name AS name
-            """ + PUBLISHED_LISTS + CATALOG_ENTITIES + """
-             ORDER BY l.list_name, l.list_key
-            </script>
-            """)
-    List<CatalogOption> catalogLists(@Param("entities") List<String> entities);
-
-    @Select("""
-            <script>
-            SELECT e.entity_code, f.id, f.form_name AS name
-            """ + PUBLISHED_FORMS + CATALOG_ENTITIES + """
-             ORDER BY f.form_name, f.id
-            </script>
-            """)
-    List<CatalogOption> catalogForms(@Param("entities") List<String> entities);
-
     @Select("""
             SELECT source_key, local_id, source_code, external_id
               FROM sys_identity_source_binding
@@ -205,10 +148,8 @@ public interface EmbedAccessMapper {
     record EntityOption(String id, String entityCode, String entityName, String lifecycleMode, String storageMode,
             String status) {}
 
-    record Grant(String id, String entityCode, String resourceTarget, String surface, String status) {}
-    record Option(String id, String name) {}
-    record CatalogGrant(String entityCode, String entityName, String resourceTarget, String surface) {}
-    record CatalogOption(String entityCode, String id, String name) {}
+    record Grant(String id, String entityCode, String status) {}
+    record CatalogGrant(String entityCode, String entityName, String listKey, String listName) {}
     record Person(String sourceKey, String localId, String sourceCode, String externalId) {
         @Override
         public String toString() {

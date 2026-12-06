@@ -9,6 +9,5 @@ public record EmbedLaunchExchangeCandidate(
         Instant consumedAt,
         Instant revokedAt,
         int maxSessionSeconds,
-        String releaseCapabilitiesJson,
-        String grantCapabilitiesJson) {
+        String releaseCapabilitiesJson) {
 }

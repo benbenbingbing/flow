@@ -14,6 +14,4 @@ public interface EmbedManagementRepository {
     ReleaseState findReleaseByConfigHash(String viewId, String configHash);
 
     ResolvedResource resolvePublishedResource(SurfaceType surfaceType, JsonNode target, JsonNode releasePolicy);
-
-    String findPublishedFormEntityCode(String formId);
 }

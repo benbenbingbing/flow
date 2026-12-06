@@ -75,6 +75,9 @@ public interface EntityFormPort {
      */
     Optional<ResolvedForm> resolveNewRecordForm(String entityCode);
 
+    /** 按记录当前或历史流程节点解析查看表单；普通记录使用实体默认表单。 */
+    Optional<String> resolveRecordViewForm(String entityCode, String recordId);
+
     /**
      * 原生解析得到的精确表单发布坐标。
      *

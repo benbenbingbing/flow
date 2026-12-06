@@ -9,6 +9,6 @@ public class EmbedFormDeletionReferenceAdapter implements EntityFormDeletionRefe
     private final EmbedRuntimeReleaseMapper mapper;
     public EmbedFormDeletionReferenceAdapter(EmbedRuntimeReleaseMapper mapper) { this.mapper = mapper; }
     @Override public List<String> references(String formId) {
-        return mapper.findFormReferences(formId, "form:" + formId).stream().map(id -> "接入系统 " + id).toList();
+        return mapper.findFormReferences(formId).stream().map(id -> "接入系统 " + id).toList();
     }
 }

@@ -2,7 +2,6 @@ package com.workflow.biz.project.embed.demo;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -13,7 +12,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Profile;
 import org.springframework.validation.annotation.Validated;
 
-/** 所有授权坐标由宿主后端固定配置；浏览器不能覆盖目标、身份、Origin 或 Context。 */
+/** 所有实体范围由宿主后端固定配置；浏览器不能覆盖目标、身份、Origin 或 Context。 */
 @Validated
 @ConfigurationProperties("partner.embed-demo")
 @Profile("partner-embed-demo")
@@ -27,9 +26,7 @@ public record EmbedDemoProperties(@NotNull @Valid Flow flow, @NotNull @Valid Hos
             @NotNull URI parentOrigin,
             @NotBlank String applicationId,
             @NotBlank String identityKey,
-            @NotBlank @Pattern(regexp = "list:[A-Za-z0-9_.-]{1,100}:[A-Za-z0-9_.-]{1,100}|form:[A-Za-z0-9_.-]{1,64}")
-            String target,
-            @NotEmpty Set<@Pattern(regexp = "LIST|CREATE|VIEW") String> allowedEntryModes) {
+            @NotBlank @Pattern(regexp = "[A-Za-z0-9_.-]{1,100}") String entityCode) {
 
         public Flow {
             requireOrigin(apiBaseUrl, true);
@@ -38,11 +35,6 @@ public record EmbedDemoProperties(@NotNull @Valid Flow flow, @NotNull @Valid Hos
             if (identityKey == null || Base64.getDecoder().decode(identityKey).length != 32) {
                 throw new IllegalArgumentException("Identity key must be a 32-byte Base64 key");
             }
-            if (target != null && allowedEntryModes != null
-                    && (target.startsWith("list:") ? !Set.of("LIST").equals(allowedEntryModes)
-                            : !Set.of("CREATE", "VIEW").containsAll(allowedEntryModes))) {
-                throw new IllegalArgumentException("Entry modes must match the target resource type");
-            }
             if (embedOrigin.equals(parentOrigin)) {
                 throw new IllegalArgumentException("Embed Origin must differ from parent Origin");
             }
@@ -50,7 +42,7 @@ public record EmbedDemoProperties(@NotNull @Valid Flow flow, @NotNull @Valid Hos
 
         @Override
         public String toString() {
-            return "Flow[target=" + target + ", credentials=<redacted>]";
+            return "Flow[entityCode=" + entityCode + ", credentials=<redacted>]";
         }
     }
 

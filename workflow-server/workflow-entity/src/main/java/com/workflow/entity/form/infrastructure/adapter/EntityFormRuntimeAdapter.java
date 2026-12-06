@@ -269,6 +269,11 @@ public class EntityFormRuntimeAdapter implements EntityFormPort {
 
     /** 延迟解析由流程模块提供的回退规则，流程表单解析本身也会读取此端口的发布表单。 */
     @Override
+    public Optional<String> resolveRecordViewForm(String entityCode, String recordId) {
+        return newRecordForms.getObject().resolveRecordViewForm(entityCode, recordId);
+    }
+
+    @Override
     public Optional<ResolvedForm> resolveNewRecordForm(String entityCode) {
         return newRecordForms.getObject().resolveNewRecordForm(entityCode);
     }

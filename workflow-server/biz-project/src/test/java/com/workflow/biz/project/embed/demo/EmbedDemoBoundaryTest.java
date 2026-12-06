@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URI;
-import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -44,6 +43,6 @@ class EmbedDemoBoundaryTest {
     private EmbedDemoProperties.Flow config(String apiBase, String embedOrigin) {
         return new EmbedDemoProperties.Flow(URI.create(apiBase), "client", "secret", URI.create(embedOrigin),
                 URI.create("https://portal.partner.example"), "app-demo", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-                "list:demo:default", Set.of("LIST"));
+                "demo");
     }
 }

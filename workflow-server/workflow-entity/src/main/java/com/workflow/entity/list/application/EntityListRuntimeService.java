@@ -52,6 +52,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import com.workflow.port.embed.context.runtime.EmbedDelegatedRequestContext;
 import java.util.*;
 
 /**
@@ -133,6 +134,25 @@ public class EntityListRuntimeService {
                 requirePinnedList(entityCode, listKey, releaseId, releaseVersion));
     }
 
+    /** 返回通过原生列表权限校验的发布配置，用于签发入口前校验页面输入。 */
+    @Transactional(readOnly = true)
+    public Map<String, Object> publishedPageParameterConfig(
+            String entityCode, String listKey, String releaseId, int releaseVersion) {
+        EntityListConfig config = requirePinnedList(entityCode, listKey, releaseId, releaseVersion);
+        requireSchemaAccess(entityCode, config);
+        return readObject(config.getViewConfig(), "列表视图配置");
+    }
+
+    private EntityDefinition requireSchemaAccess(String entityCode, EntityListConfig config) {
+        requireListAccess(config);
+        EntityDefinition definition = definitionMapper.findByEntityCode(entityCode)
+                .orElseThrow(() -> new IllegalArgumentException("实体不存在: " + entityCode));
+        if (definition.getStorageMode() == EntityDefinition.StorageMode.SYSTEM) {
+            systemEntityReadService.requirePermissions(entityCode);
+        }
+        return definition;
+    }
+
     /**
      * 处理结构已解析，并将结果传给后续步骤。
      *
@@ -149,15 +169,8 @@ public class EntityListRuntimeService {
             EntityListConfig config) {
         // 场景仅作为事件和查询扩展的上下文，不再作为列表访问限制。
         String scene = normalized(requestedScene, "PAGE");
-        requireListAccess(config);
-        EntityDefinition definition = definitionMapper.findByEntityCode(entityCode)
-                .orElseThrow(() -> new IllegalArgumentException("实体不存在: " + entityCode));
-        boolean systemEntity =
-                definition.getStorageMode()
-                        == EntityDefinition.StorageMode.SYSTEM;
-        if (systemEntity) {
-            systemEntityReadService.requirePermissions(entityCode);
-        }
+        EntityDefinition definition = requireSchemaAccess(entityCode, config);
+        boolean systemEntity = definition.getStorageMode() == EntityDefinition.StorageMode.SYSTEM;
 
         EntityListSchemaDTO schema = new EntityListSchemaDTO();
         schema.setId(config.getId());
@@ -369,8 +382,15 @@ public class EntityListRuntimeService {
         String scene = normalized(safeRequest.getScene(), "PAGE");
         validateRequestedSort(config, safeRequest.getSortField(), safeRequest.getSortDirection());
         Map<String, Object> parameterConfig = readObject(config.getViewConfig(), "列表视图配置");
+        Map<String, Object> suppliedParameters = safeRequest.getContext() == null
+                ? Map.of() : safeRequest.getContext().getParameters();
+        Map<String, Object> trustedParameters = EmbedDelegatedRequestContext.rootListEntry()
+                .filter(entry -> compositionContext == null
+                        && entityCode.equals(entry.entityCode()) && listKey.equals(entry.listKey()))
+                .map(EmbedDelegatedRequestContext.RootListEntry::parameters).orElse(suppliedParameters);
+        // 根列表重查、分页和筛选复用签发值，固定条件始终与原生数据范围求交。
         Map<String, Object> parameters = com.workflow.entity.ui.application.PageParameterPolicy.resolve(
-                parameterConfig, safeRequest.getContext() == null ? Map.of() : safeRequest.getContext().getParameters());
+                parameterConfig, trustedParameters);
         if (safeRequest.getContext() == null) safeRequest.setContext(new EntityListRuntimeContextDTO());
         safeRequest.getContext().setParameters(parameters);
 

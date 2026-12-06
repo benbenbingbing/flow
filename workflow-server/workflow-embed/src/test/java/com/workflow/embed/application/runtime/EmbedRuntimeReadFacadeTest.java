@@ -429,6 +429,12 @@ class EmbedRuntimeReadFacadeTest {
         }
 
         @Override
+        public Map<String, Object> resolvePageParameters(String entityCode, String listKey, String listReleaseId,
+                int listReleaseVersion, Map<String, Object> supplied) {
+            throw new UnsupportedOperationException("运行时测试不签发列表入口");
+        }
+
+        @Override
         public ListPage queryList(
                 String entityCode, String listKey, String listReleaseId,
                 int listReleaseVersion, int pageNum, int pageSize,

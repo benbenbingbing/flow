@@ -59,6 +59,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -170,6 +171,29 @@ public class EntityDataActionService {
                 EntityPermissionAction.VIEW);
         return new ReadOnlyDetail(findAuthorizedDetail(entityCode, id, config),
                 config == null ? null : config.getListKey());
+    }
+
+    /**
+     * 探测当前用户能否读取记录。未命中和权限拒绝使用空结果，调用方可继续检查其他入口。
+     * 仍按原生列表范围、查看权限和行操作规则校验，数据库故障交给外层事务处理。
+     */
+    @Transactional(readOnly = true)
+    public Optional<ReadOnlyDetail> findDetailReadOnly(
+            String entityCode, String id, String listKey, EntityListRuntimeContext runtimeContext) {
+        EntityListConfig config = resolveListConfig(entityCode, listKey, runtimeContext);
+        String resolvedListKey = config == null ? null : config.getListKey();
+        try {
+            capabilityService.requireStandardPermission(entityCode, EntityPermissionAction.VIEW);
+            EntityDataDTO row = dynamicService.findDetailCandidate(entityCode, id, resolvedListKey);
+            if (row == null) {
+                auditDetailDenied(entityCode, id, resolvedListKey, "数据不存在或无权访问");
+                return Optional.empty();
+            }
+            capabilityService.requireRowActionForConfig(entityCode, config, "view", row);
+            return Optional.of(new ReadOnlyDetail(row, resolvedListKey));
+        } catch (ForbiddenException denied) {
+            return Optional.empty();
+        }
     }
 
     public record ReadOnlyDetail(EntityDataDTO record, String listKey) {}
@@ -1439,17 +1463,14 @@ public class EntityDataActionService {
                     id,
                     config == null ? null : config.getListKey());
         } catch (ForbiddenException exception) {
-            scopeAuditService.record(
-                    entityCode,
-                    config == null ? null : config.getListKey(),
-                    UserContext.getUserId(),
-                    "DENY",
-                    "DENIED",
-                    java.util.Map.of(
-                            "dataId", id,
-                            "reason", exception.getMessage()));
+            auditDetailDenied(entityCode, id, config == null ? null : config.getListKey(), exception.getMessage());
             throw exception;
         }
+    }
+
+    private void auditDetailDenied(String entityCode, String id, String listKey, String reason) {
+        scopeAuditService.record(entityCode, listKey, UserContext.getUserId(), "DENY", "DENIED",
+                Map.of("dataId", id, "reason", reason));
     }
 
     /**

@@ -1,4 +1,5 @@
 -- PostgreSQL 16 平台基础表空库初始化脚本。
+-- 2026-12-06 同步至 V156，开放集成改为按实体授权。
 -- 2026-12-05 同步至 V155，合并开放集成和嵌入接入手册菜单。
 -- 2026-12-05 同步至 V154，移除开放集成请求配额及嵌入活跃会话计数。
 -- 2026-12-03 同步至 V151，新增实体列表入口数据权限配置表。
@@ -1231,11 +1232,8 @@ CREATE TABLE "config_migration_asset_dependency" (
 CREATE TABLE "embed_application_grant" (
   "id" varchar(64) NOT NULL,
   "entity_code" varchar(100) NOT NULL,
-  "resource_target" varchar(206) NOT NULL,
   "application_id" varchar(64) NOT NULL,
-  "view_id" varchar(64) NOT NULL,
   "status" varchar(16) NOT NULL DEFAULT 'ACTIVE',
-  "capability_ceiling_json" text NOT NULL,
   "max_session_seconds" integer NOT NULL DEFAULT '1800',
   "expires_at" timestamp(6),
   "security_version" bigint NOT NULL DEFAULT '1',
@@ -1244,7 +1242,6 @@ CREATE TABLE "embed_application_grant" (
   "update_by" varchar(64) NOT NULL,
   "update_time" timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   CONSTRAINT "pk_embed_application_grant_embed_application_grant" PRIMARY KEY ("id"),
-  CONSTRAINT "ck_embed_application_grant_chk_embed_grant_capabilities" CHECK ((flow_sql_is_json("capability_ceiling_json") and (length("capability_ceiling_json") <= 65536))),
   CONSTRAINT "chk_embed_grant_session_ttl" CHECK ("max_session_seconds" BETWEEN 60 AND 86400),
   CONSTRAINT "ck_embed_application_grant_chk_embed_grant_status" CHECK (("status" in ('ACTIVE','DISABLED','REVOKED'))),
   CONSTRAINT "ck_embed_application_grant_chk_embed_grant_versions" CHECK ("security_version" > 0)
@@ -2195,8 +2192,7 @@ CREATE TABLE "embed_application_setting" (
   CONSTRAINT "chk_embed_setting_version" CHECK ("edit_version" > 0)
 );
 COMMENT ON TABLE "embed_application_setting" IS '应用嵌入接入设置表';
-COMMENT ON COLUMN "embed_application_grant"."entity_code" IS '授权实体编码，指定资源必须属于该实体。';
-COMMENT ON COLUMN "embed_application_grant"."resource_target" IS '资源坐标，星号表示该实体下所有已发布表单和列表。';
+COMMENT ON COLUMN "embed_application_grant"."entity_code" IS '应用已授权的实体编码，用户的操作仍由 Flow 原生权限决定。';
 COMMENT ON COLUMN "embed_launch"."identity_source_key" IS '同步用户的来源键，用于换取会话时复核身份。';
 COMMENT ON COLUMN "embed_session"."identity_source_key" IS '同步用户的来源键，用于每次会话鉴权复核身份。';
 COMMENT ON COLUMN "embed_application_setting"."application_id" IS '接入系统 ID，应用级嵌入设置的主键。';
@@ -2205,7 +2201,6 @@ COMMENT ON COLUMN "embed_application_setting"."parent_origin" IS '获准承载�
 COMMENT ON COLUMN "embed_application_setting"."key_ciphertext" IS '用户身份加密密钥的密文，仅供后端签发时解密。';
 COMMENT ON COLUMN "embed_application_setting"."key_cipher_version" IS '保护应用密钥时使用的平台密钥版本。';
 COMMENT ON COLUMN "embed_application_setting"."edit_version" IS '编辑版本，用于阻止并发保存覆盖。';
-CREATE INDEX "idx_embed_grant_resource" ON "embed_application_grant" ("application_id", "entity_code", "resource_target");
 ALTER TABLE "embed_assertion_replay" ADD CONSTRAINT "fk_embed_replay_application" FOREIGN KEY ("application_id") REFERENCES "integration_application" ("id") ON DELETE RESTRICT;
 
 CREATE TABLE "integration_application_credential" (
@@ -4026,9 +4021,8 @@ CREATE UNIQUE INDEX "uq_config_migration_asset_dependency_uk_config_asset__bb4d5
 CREATE INDEX "ix_config_migration_asset_dependency_idx_config_depen_5e3fd228" ON "config_migration_asset_dependency" ("dependency_type", "dependency_key");
 CREATE INDEX "ix_config_migration_asset_dependency_idx_config_refer_04932a1e" ON "config_migration_asset_dependency" ("source_asset_type", "source_business_key", "source_version");
 CREATE INDEX "ix_config_migration_asset_dependency_idx_config_refer_aaeac515" ON "config_migration_asset_dependency" ("parse_status", "extracted_at");
-CREATE UNIQUE INDEX "uq_embed_application_grant_uk_embed_grant_application_view" ON "embed_application_grant" ("application_id", "view_id");
+CREATE UNIQUE INDEX "uk_embed_grant_application_entity" ON "embed_application_grant" ("application_id", "entity_code");
 CREATE INDEX "ix_embed_application_grant_idx_embed_grant_status_expiry" ON "embed_application_grant" ("status", "expires_at");
-CREATE INDEX "ix_embed_application_grant_fk_embed_grant_view" ON "embed_application_grant" ("view_id");
 CREATE INDEX "ix_embed_assertion_replay_idx_embed_assertion_replay_expiry" ON "embed_assertion_replay" ("expires_at");
 CREATE UNIQUE INDEX "uq_embed_launch_uk_embed_launch_code_digest" ON "embed_launch" ("launch_code_digest");
 CREATE UNIQUE INDEX "uq_embed_launch_uk_embed_launch_consumed_session" ON "embed_launch" ("consumed_session_id");
@@ -5329,12 +5323,10 @@ COMMENT ON COLUMN "config_migration_asset_dependency"."reference_location" IS '�
 COMMENT ON COLUMN "config_migration_asset_dependency"."dependency_strength" IS '依赖强度。';
 COMMENT ON COLUMN "config_migration_asset_dependency"."parse_status" IS '解析状态。';
 COMMENT ON COLUMN "config_migration_asset_dependency"."extracted_at" IS '引用抽取时间。';
-COMMENT ON TABLE "embed_application_grant" IS '嵌入视图应用授权表';
+COMMENT ON TABLE "embed_application_grant" IS '应用嵌入实体授权表';
 COMMENT ON COLUMN "embed_application_grant"."id" IS '主键ID。';
 COMMENT ON COLUMN "embed_application_grant"."application_id" IS '应用ID。';
-COMMENT ON COLUMN "embed_application_grant"."view_id" IS '视图ID。';
 COMMENT ON COLUMN "embed_application_grant"."status" IS '状态；CHECK 枚举：\\''ACTIVE\\'',\\''DISABLED\\'',\\''REVOKED\\''。';
-COMMENT ON COLUMN "embed_application_grant"."capability_ceiling_json" IS '能力上限JSON。';
 COMMENT ON COLUMN "embed_application_grant"."max_session_seconds" IS '会话最长秒数。';
 COMMENT ON COLUMN "embed_application_grant"."expires_at" IS '过期时间。';
 COMMENT ON COLUMN "embed_application_grant"."security_version" IS '安全版本。';
@@ -7559,7 +7551,6 @@ ALTER TABLE "act_ru_variable" ADD CONSTRAINT "fk_act_ru_variable_act_fk_var_byte
 ALTER TABLE "act_ru_variable" ADD CONSTRAINT "fk_act_ru_variable_act_fk_var_exe" FOREIGN KEY ("execution_id_") REFERENCES "act_ru_execution" ("id_");
 ALTER TABLE "act_ru_variable" ADD CONSTRAINT "fk_act_ru_variable_act_fk_var_procinst" FOREIGN KEY ("proc_inst_id_") REFERENCES "act_ru_execution" ("id_");
 ALTER TABLE "embed_application_grant" ADD CONSTRAINT "fk_embed_application_grant_fk_embed_grant_application" FOREIGN KEY ("application_id") REFERENCES "integration_application" ("id") ON DELETE RESTRICT;
-ALTER TABLE "embed_application_grant" ADD CONSTRAINT "fk_embed_application_grant_fk_embed_grant_view" FOREIGN KEY ("view_id") REFERENCES "embed_view" ("id") ON DELETE RESTRICT;
 ALTER TABLE "embed_launch" ADD CONSTRAINT "fk_embed_launch_fk_embed_launch_application" FOREIGN KEY ("application_id") REFERENCES "integration_application" ("id") ON DELETE RESTRICT;
 ALTER TABLE "embed_launch" ADD CONSTRAINT "fk_embed_launch_fk_embed_launch_flow_user" FOREIGN KEY ("flow_user_id") REFERENCES "sys_user" ("id") ON DELETE RESTRICT;
 ALTER TABLE "embed_launch" ADD CONSTRAINT "fk_embed_launch_fk_embed_launch_grant" FOREIGN KEY ("grant_id") REFERENCES "embed_application_grant" ("id") ON DELETE RESTRICT;

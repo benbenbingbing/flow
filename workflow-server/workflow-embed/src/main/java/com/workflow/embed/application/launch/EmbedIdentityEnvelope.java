@@ -43,7 +43,7 @@ public class EmbedIdentityEnvelope {
      * 密文格式为 Base64URL(12 字节随机 IV || AES-256-GCM 密文及标签)。
      * AAD 绑定已认证的应用，受保护的资源和来源必须精确匹配请求。
      */
-    public Identity open(Setting setting, String envelope, String target, String origin, Instant now) {
+    public Identity open(Setting setting, String envelope, String requestBinding, String origin, Instant now) {
         if (envelope == null || !BASE64_URL.matcher(envelope).matches() || setting == null) throw invalid();
         try {
             var storedKey = protection.unprotectSession(setting.applicationId(), EmbedAccessService.KEY_CONTEXT,
@@ -56,7 +56,7 @@ public class EmbedIdentityEnvelope {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"),
                     new GCMParameterSpec(TAG_BITS, contents, 0, IV_LENGTH));
-            cipher.updateAAD(("flow-embed-identity/1\n" + setting.applicationId()).getBytes(StandardCharsets.UTF_8));
+            cipher.updateAAD(("flow-embed-identity/2\n" + setting.applicationId()).getBytes(StandardCharsets.UTF_8));
             Arrays.fill(key, (byte) 0);
             byte[] clear = cipher.doFinal(contents, IV_LENGTH, contents.length - IV_LENGTH);
             try (var parser = json.getFactory().createParser(clear).enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)) {
@@ -68,7 +68,7 @@ public class EmbedIdentityEnvelope {
                 if (externalId == null || externalId.isBlank() || externalId.length() > 255
                         || jti == null || !JTI.matcher(jti).matches() || !expiry.isIntegralNumber()
                         || !expiry.canConvertToLong()
-                        || !Objects.equals(target, payload.path("target").textValue())
+                        || !Objects.equals(requestBinding, payload.path("requestBinding").textValue())
                         || !Objects.equals(origin, payload.path("parentOrigin").textValue())) {
                     throw invalid();
                 }

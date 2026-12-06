@@ -11,28 +11,26 @@ import org.apache.ibatis.annotations.Select;
 @Mapper
 public interface EmbedRuntimeReleaseMapper {
     /**
-     * 保护已明确授权的表单和正在使用的发布版本。已移除授权的历史快照不会阻止删除表单。
+     * 正在使用的发布版本需要保留。实体级授权本身不引用具体表单。
      */
     @Select("""
             SELECT DISTINCT g.application_id
               FROM embed_application_grant g
              WHERE g.status = 'ACTIVE'
-               AND (g.resource_target = #{target}
-                    OR EXISTS (
-                        SELECT 1 FROM embed_view_release r
-                         WHERE r.view_id = g.view_id AND r.default_form_id = #{formId}
-                           AND (EXISTS (SELECT 1 FROM embed_launch l
-                                         WHERE l.view_release_id = r.id AND l.status = 'ISSUED'
-                                           AND l.expires_at > CURRENT_TIMESTAMP
-                                           AND l.grant_security_version = g.security_version)
-                               OR EXISTS (SELECT 1 FROM embed_session s
-                                           WHERE s.view_release_id = r.id AND s.status = 'ACTIVE'
-                                             AND s.idle_expires_at > CURRENT_TIMESTAMP
-                                             AND s.absolute_expires_at > CURRENT_TIMESTAMP
-                                             AND s.grant_security_version = g.security_version))
-                    ))
+               AND EXISTS (
+                   SELECT 1 FROM embed_view_release r
+                    WHERE r.default_form_id = #{formId}
+                      AND (EXISTS (SELECT 1 FROM embed_launch l
+                                    WHERE l.view_release_id = r.id AND l.grant_id = g.id
+                                      AND l.status = 'ISSUED' AND l.expires_at > CURRENT_TIMESTAMP
+                                      AND l.grant_security_version = g.security_version)
+                        OR EXISTS (SELECT 1 FROM embed_session s
+                                    WHERE s.view_release_id = r.id AND s.grant_id = g.id
+                                      AND s.status = 'ACTIVE' AND s.idle_expires_at > CURRENT_TIMESTAMP
+                                      AND s.absolute_expires_at > CURRENT_TIMESTAMP
+                                      AND s.grant_security_version = g.security_version)))
             """)
-    List<String> findFormReferences(@Param("formId") String formId, @Param("target") String target);
+    List<String> findFormReferences(@Param("formId") String formId);
 
 
     /**

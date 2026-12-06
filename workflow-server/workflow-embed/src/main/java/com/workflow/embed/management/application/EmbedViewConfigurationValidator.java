@@ -97,9 +97,6 @@ public class EmbedViewConfigurationValidator {
         JsonNode target = draft.path("target");
         JsonNode releasePolicy = draft.path("releasePolicy");
         requiredText(target, "entityCode", "target.entityCode", violations);
-        if (surfaceType == SurfaceType.LIST) {
-            requiredText(target, "listKey", "target.listKey", violations);
-        }
         requiredText(releasePolicy, "strategy", "releasePolicy.strategy", violations);
 
         List<Capability> capabilities = enumArray(
@@ -116,12 +113,9 @@ public class EmbedViewConfigurationValidator {
         validateContextSchema(draft.path("contextSchema"), violations);
 
         ResolvedResource resolved = null;
-        // 只要目标定位字段完整，就继续解析资源并聚合字段/动作违规；这样一次预检可返回尽量完整的
-        // 修复清单，而不会因一个独立的 Schema 或 Capability 错误遮蔽后续问题。
+        // 列表标识可省略，由发布查询解析同实体默认入口。
         boolean targetResolvable = StringUtils.hasText(text(target, "entityCode"))
-                && StringUtils.hasText(text(releasePolicy, "strategy"))
-                && (surfaceType != SurfaceType.LIST
-                    || StringUtils.hasText(text(target, "listKey")));
+                && StringUtils.hasText(text(releasePolicy, "strategy"));
         if (targetResolvable) {
             resolved = repository.resolvePublishedResource(surfaceType, target, releasePolicy);
             if (resolved == null) {

@@ -10,6 +10,7 @@ import com.workflow.entity.list.api.response.EntityListSchemaDTO;
 import com.workflow.entity.list.application.EntityListRuntimeService;
 import com.workflow.entity.list.infrastructure.persistence.record.EntityListField;
 import com.workflow.entity.permission.api.response.EntityActionCapabilityDTO;
+import com.workflow.entity.ui.application.PageParameterPolicy;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -89,6 +90,25 @@ public class EntityEmbedRuntimeAdapter implements EmbedListDataPort {
                 List.copyOf(fields),
                 actions(schema.getToolbarConfig(), "TOOLBAR"),
                 actions(schema.getRowActionConfig(), "ROW"));
+    }
+
+    /** 只校验已发布声明中的业务值，权限和发布读取异常沿用原生列表处理。 */
+    @Override
+    public Map<String, Object> resolvePageParameters(String entityCode, String listKey, String listReleaseId,
+            int listReleaseVersion, Map<String, Object> supplied) {
+        Map<String, Object> config = runtimeService.publishedPageParameterConfig(
+                entityCode, listKey, listReleaseId, listReleaseVersion);
+        var schema = PageParameterPolicy.map(config.get("inputParameterSchema"));
+        var properties = PageParameterPolicy.map(schema.get("properties"));
+        var values = supplied == null ? Map.<String, Object>of() : supplied;
+        if (values.size() > 32 || !properties.keySet().containsAll(values.keySet())) {
+            throw new InvalidPageParametersException("列表输入包含未声明的参数，或参数超过 32 项");
+        }
+        try {
+            return PageParameterPolicy.resolve(config, values);
+        } catch (IllegalArgumentException invalid) {
+            throw new InvalidPageParametersException(invalid.getMessage());
+        }
     }
 
     /**

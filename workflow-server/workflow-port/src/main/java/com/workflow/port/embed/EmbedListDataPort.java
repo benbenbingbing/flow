@@ -25,6 +25,21 @@ public interface EmbedListDataPort {
             int listReleaseVersion);
 
     /**
+     * 检查当前用户的列表访问权限，并按固定发布版本校验业务参数、补齐默认值。
+     * 参数不参与决定实体、列表版本或用户的数据权限。
+     *
+     * @throws InvalidPageParametersException 参数未声明、缺失或类型不符合发布声明
+     */
+    Map<String, Object> resolvePageParameters(String entityCode, String listKey, String listReleaseId,
+            int listReleaseVersion, Map<String, Object> supplied);
+
+    class InvalidPageParametersException extends IllegalArgumentException {
+        public InvalidPageParametersException(String message) {
+            super(message);
+        }
+    }
+
+    /**
      * 查询固定列表发布版本。
      *
      * @param entityCode 实体编码，用于限定后续数据读取、校验或写入的实体范围

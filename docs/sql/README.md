@@ -6,6 +6,14 @@
 
 `sys_user` 的认证模式和密码列注释反映当前应用行为。外部账号初始使用 `EXTERNAL_ONLY`，有权限的重置将认证模式切换为 `EXTERNAL_AND_LOCAL_PASSWORD`。现有列可保存新增模式值，本次只更新空库列用途注释。
 
+## 2026-12-06 同步 V156 开放集成按实体授权
+
+核对 SQL 和 Java 迁移后确认原最高版本是 V155。本次新增 [V156__authorize_embed_by_entity.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V156__authorize_embed_by_entity.sql)，将授权收敛为每个接入系统与实体一条记录。删除 `embed_application_grant` 的 `view_id`、`resource_target`、`capability_ceiling_json`，以及相应的外键、检查约束和索引，新增应用与实体的组合唯一索引。
+
+迁移保留原有的整个实体授权及接入设置，清理旧的单表单、单列表授权和测试期运行快照、票据、会话及回执。系统种子数据保持一致。七份空库脚本均包含 **198 张表、2,735 个字段**。
+
+隔离 MySQL 8.0.27 已验证 V001 至 V156 的完整 Flyway 迁移、V155 存量授权升级、组合唯一约束、默认及指定列表的生产 Mapper 查询和 MySQL 空库导入。OceanBase MySQL 脚本已在 MySQL 8.0.27 验证导入。七个方言均完成表列、索引、外键与种子核对。其余方言的目标引擎尚未实机执行。
+
 ## 2026-12-05 同步 V155 合并开放集成手册
 
 核对 SQL 和 Java 迁移后确认原最高版本为 V154。本次新增 [V155__merge_open_integration_manual.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V155__merge_open_integration_manual.sql)。`sys_menu` 中保留「用户手册 → 开放集成」，`sys_role_menu` 将只拥有旧「嵌入集成」手册权限的角色迁移到合并入口。已具备目标权限的角色保留原授权。

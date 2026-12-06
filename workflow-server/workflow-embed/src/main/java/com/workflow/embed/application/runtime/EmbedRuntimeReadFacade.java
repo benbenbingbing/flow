@@ -22,6 +22,7 @@ import com.workflow.embed.api.response.EmbedRuntimeViews;
 import com.workflow.embed.api.response.EmbedRuntimeViews.ExternalActionDescriptor;
 import com.workflow.embed.application.port.EmbedRuntimeReleasePort;
 import com.workflow.embed.infrastructure.config.EmbedProperties;
+import com.workflow.embed.domain.EmbedDirectTarget;
 import com.workflow.embed.domain.AuthenticatedEmbedSession;
 import com.workflow.embed.domain.EmbedErrorCode;
 import com.workflow.embed.domain.EmbedException;
@@ -357,8 +358,11 @@ public class EmbedRuntimeReadFacade {
      */
     public EmbedRuntimeViews.ListResult query(EmbedRuntimeListQueryRequest request) {
         RuntimeTarget target = requireListTarget();
+        Map<String, Object> parameters = nativeTargetResolver != null
+                && EmbedDirectTarget.isDirectView(target.release().viewKey())
+                ? nativeTargetResolver.directListParameters(target.session()) : null;
         com.workflow.port.embed.context.runtime.EmbedDelegatedRequestContext.bindRootListEntry(
-                target.session().viewId(), target.release().entityCode(), target.release().listKey());
+                target.session().viewId(), target.release().entityCode(), target.release().listKey(), parameters);
         ListSchema source = loadSchema(target.release());
         ProjectionPolicy policy = projectionPolicy(target.release());
         UiPolicy ui = uiPolicy(target.release());

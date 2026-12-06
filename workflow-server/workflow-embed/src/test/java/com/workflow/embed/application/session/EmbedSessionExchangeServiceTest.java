@@ -85,8 +85,6 @@ class EmbedSessionExchangeServiceTest {
         Fixture fixture = new Fixture(candidate(
                 NOW.plusSeconds(60), "LIST",
                 "[\"LIST_QUERY\",\"RECORD_VIEW\",\"RECORD_UPDATE\","
-                        + "\"ACTION_EXECUTE\",\"PROCESS_START\"]",
-                "[\"LIST_QUERY\",\"RECORD_VIEW\",\"RECORD_UPDATE\","
                         + "\"ACTION_EXECUTE\",\"PROCESS_START\"]"));
 
         fixture.service.exchange(command(LAUNCH_CODE), CORRELATION);
@@ -101,7 +99,6 @@ class EmbedSessionExchangeServiceTest {
     void rejectsLegacyEditLaunchBeforeCreatingSession() {
         Fixture fixture = new Fixture(candidate(
                 NOW.plusSeconds(60), "EDIT",
-                "[\"RECORD_VIEW\",\"RECORD_UPDATE\"]",
                 "[\"RECORD_VIEW\",\"RECORD_UPDATE\"]"));
 
         EmbedException error = assertThrows(
@@ -178,15 +175,13 @@ class EmbedSessionExchangeServiceTest {
     private static EmbedLaunchExchangeCandidate candidate(Instant expiry) {
         return candidate(
                 expiry, "LIST",
-                "[\"LIST_QUERY\",\"RECORD_VIEW\",\"RECORD_DELETE\"]",
                 "[\"LIST_QUERY\",\"RECORD_VIEW\",\"RECORD_DELETE\"]");
     }
 
     private static EmbedLaunchExchangeCandidate candidate(
             Instant expiry,
             String entryMode,
-            String releaseCapabilities,
-            String grantCapabilities) {
+            String releaseCapabilities) {
         ObjectMapper mapper = new ObjectMapper();
         AesGcmEmbedContextProtection protection = protection(mapper);
         ProtectedContext launchContext = protection.protectLaunch(
@@ -198,7 +193,7 @@ class EmbedSessionExchangeServiceTest {
                 "seamless",
                 new Sha256EmbedDigest().sha256(LAUNCH_CODE), expiry, "trace-1", "request-1", NOW);
         return new EmbedLaunchExchangeCandidate(
-                launch, "ISSUED", null, null, 1200, releaseCapabilities, grantCapabilities);
+                launch, "ISSUED", null, null, 1200, releaseCapabilities);
     }
 
     private static AesGcmEmbedContextProtection protection(ObjectMapper mapper) {

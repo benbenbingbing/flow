@@ -34,6 +34,5 @@ public record EmbedLaunchExchangeRow(
         String requestId,
         LocalDateTime createTime,
         int maxSessionSeconds,
-        String releaseCapabilitiesJson,
-        String grantCapabilitiesJson) {
+        String releaseCapabilitiesJson) {
 }

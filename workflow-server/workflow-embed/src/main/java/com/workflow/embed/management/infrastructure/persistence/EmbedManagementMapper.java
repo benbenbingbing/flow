@@ -99,11 +99,11 @@ interface EmbedManagementMapper {
     }
 
     /**
-     * 保留原投影和连接，仅将外层首行限制交给 MyBatis-Plus。
+     * 只读取已发布列表。未指定列表键时按原生规则优先取标为默认的列表，其次取最早创建的列表。
      *
      * @param page 分页参数，用于限制后续查询范围和返回数量
-     * @param entityCode 实体编码，用于限定后续数据读取、校验或写入的实体范围
-     * @param listKey 列表配置键，后续用于确定数据权限与展示字段范围
+     * @param entityCode 实体编码，用于限定查询范围
+     * @param listKey 指定列表的标识，省略时用默认查找规则
      * @param releaseId 发布版本ID，后续用于查询列表目标分页时定位或关联目标
      * @return 列表目标行集合，供调用方遍历或展示
      */
@@ -119,8 +119,10 @@ interface EmbedManagementMapper {
                AND e.entity_code = l.entity_code
               JOIN ui_config_release r ON r.id = COALESCE(#{releaseId,jdbcType=VARCHAR}, l.active_release_id)
                AND r.config_type = 'LIST' AND r.config_id = l.id
-             WHERE l.entity_code = #{entityCode} AND l.list_key = #{listKey}
+             WHERE l.entity_code = #{entityCode}
+            <if test="listKey != null">AND l.list_key = #{listKey}</if>
                AND l.deleted = 0 AND e.deleted = 0 AND e.status = 'PUBLISHED'
+             ORDER BY CASE WHEN l.is_default = 1 THEN 0 ELSE 1 END, l.create_time, l.id
 
             </script>
             """)
@@ -171,19 +173,6 @@ interface EmbedManagementMapper {
             @Param("entityCode") String entityCode,
                                  @Param("formId") String formId,
                                  @Param("releaseId") String releaseId);
-
-    /** 从与运行时相同的发布表识别表单归属，避免由宿主指定实体。 */
-    @Select("""
-            <script>
-            SELECT e.entity_code FROM entity_form f
-              JOIN entity_definition e
-                ON ${@com.workflow.integration.database.api.query.DatabaseQuerySql@integerIdentifierText(_databaseId, 'e.id')} = f.entity_id
-              JOIN entity_form_published r ON r.form_id = f.id
-             WHERE f.id = #{formId} AND f.deleted = 0
-               AND e.deleted = 0 AND e.status = 'PUBLISHED'
-            </script>
-            """)
-    String findPublishedFormEntityCode(@Param("formId") String formId);
 
     /**
      * 查询字段；查询结果供调用方展示或继续处理。

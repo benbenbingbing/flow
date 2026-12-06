@@ -41,25 +41,14 @@ class EmbedPersistenceSqlContractTest {
         assertFalse(sql.contains("assertion"));
 
         String configuration = sql(findByName(
-                EmbedLaunchPersistenceMapper.class, "findConfiguration")
-                .getAnnotation(Select.class).value());
-        assertFalse(configuration.contains("g.launch_limit_per_minute"));
-        assertFalse(configuration.contains("g.runtime_limit_per_minute"));
-        assertFalse(configuration.contains("g.max_concurrency"));
-        assertTrue(configuration.contains("g.view_id = v.id"));
-        assertFalse(configuration.contains("published_release_id"));
-        assertFalse(configuration.contains("revision_mode"));
-        assertFalse(configuration.contains("pinned_revision"));
-        assertFalse(configuration.contains("FOR UPDATE"),
-                "candidate lookup must precede the locked read of the selected grant");
-
-        String lockedConfiguration = sql(findByName(
                 EmbedLaunchPersistenceMapper.class, "lockConfiguration")
                 .getAnnotation(Select.class).value());
-        assertTrue(lockedConfiguration.contains("FOR UPDATE"),
-                "final Launch issuance must reload and lock its security configuration");
-        assertTrue(lockedConfiguration.contains(
-                "g.application_id = a.id"));
+        assertTrue(configuration.contains("FOR UPDATE"));
+        assertTrue(configuration.contains("g.application_id = a.id"));
+        assertTrue(configuration.contains("g.entity_code = #{entityCode}"));
+        assertTrue(configuration.contains("v.view_key = #{viewKey}"));
+        assertFalse(configuration.contains("g.view_id"));
+        assertFalse(configuration.contains("g.capability_ceiling_json"));
     }
 
     @Test

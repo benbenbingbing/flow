@@ -63,8 +63,8 @@ class EntityEmbedNativeFormAccessAdapterTest {
         when(definitions.findByEntityCode("work_order")).thenReturn(Optional.of(entity));
         EntityDataDTO draft = new EntityDataDTO();
         draft.setId("draft");
-        when(details.getDetailReadOnlyWithList("work_order", "draft", null, null))
-                .thenReturn(new EntityDataActionService.ReadOnlyDetail(draft, "default-list"));
+        when(details.findDetailReadOnly("work_order", "draft", null, null))
+                .thenReturn(Optional.of(new EntityDataActionService.ReadOnlyDetail(draft, "default-list")));
 
         assertEquals(new EmbedFormPermissionPort.ViewAccess(null, "default-list"),
                 adapter.authorizeView(TARGET, "draft", Map.of()).orElseThrow());

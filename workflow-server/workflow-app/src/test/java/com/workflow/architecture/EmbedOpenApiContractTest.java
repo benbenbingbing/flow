@@ -143,7 +143,7 @@ class EmbedOpenApiContractTest {
 
     private static final Set<String> CLOSED_REQUEST_SCHEMAS = Set.of(
             "EmbedAccountLaunchRequest",
-            "EmbedAccountFormEntryOptionsRequest",
+            "EmbedAccountRecordEntryOptionsRequest",
             "ExchangeRequest",
             "HeartbeatRequest",
             "ListQueryRequest",
@@ -185,18 +185,20 @@ class EmbedOpenApiContractTest {
                             EmbedAccountLaunchController.LaunchRequest.class,
                             """
                                     {
-                                      "target":"list:work_order:supplier_open",
+                                      "entityCode":"work_order",
+                                      "mode":"LIST",
+                                      "listKey":"supplier_open",
                                       "parentOrigin":"https://portal.partner.example",
                                       "identityEnvelope":"eW91ci1lbmNyeXB0ZWQtaWRlbnRpdHk"
                                     }
                                     """),
                     requestDto(
                             EmbedAccountLaunchController.RECORD_OPTIONS_PATH,
-                            "EmbedAccountFormEntryOptionsRequest",
+                            "EmbedAccountRecordEntryOptionsRequest",
                             EmbedAccountLaunchController.RecordOptionsRequest.class,
                             """
                                     {
-                                      "target":"form:order-form",
+                                      "entityCode":"work_order",
                                       "parentOrigin":"https://portal.partner.example",
                                       "identityEnvelope":"eW91ci1lbmNyeXB0ZWQtaWRlbnRpdHk",
                                       "recordId":"order-27"
@@ -255,7 +257,7 @@ class EmbedOpenApiContractTest {
                     operation(
                             EmbedAccountLaunchController.RECORD_OPTIONS_PATH,
                             HttpMethod.POST,
-                            "queryEmbedAccountFormEntryOptions",
+                            "queryEmbedAccountRecordEntryOptions",
                             SecurityBoundary.EMBED_ACCOUNT_BASIC,
                             Set.of("200")),
                     operation(
@@ -719,20 +721,20 @@ class EmbedOpenApiContractTest {
                 .thenReturn(new EmbedDirectLaunchPort.Issued(issued, "66f82f09-89ec-4a5a-b81b-f54f02d22262"));
         recordStatus(statuses, new OperationKey(EmbedAccountLaunchController.PATH, HttpMethod.POST),
                 account.issue(
-                        new EmbedAccountLaunchController.LaunchRequest("list:work_order:supplier_open",
-                                "https://portal.partner.example", "eW91ci1lbmNyeXB0ZWQtaWRlbnRpdHk", null, null, null, null),
+                        new EmbedAccountLaunchController.LaunchRequest("work_order",
+                                "https://portal.partner.example", "eW91ci1lbmNyeXB0ZWQtaWRlbnRpdHk",
+                                null, "LIST", "supplier_open", null, null),
                         client, launchServletRequest));
         when(directPort.recordEntryOptions(any(), org.mockito.ArgumentMatchers.eq(7L), any()))
                 .thenReturn(List.of("VIEW", "EDIT"));
         recordStatus(statuses, new OperationKey(EmbedAccountLaunchController.RECORD_OPTIONS_PATH, HttpMethod.POST),
                 account.recordOptions(
-                        new EmbedAccountLaunchController.RecordOptionsRequest("form:order-form",
+                        new EmbedAccountLaunchController.RecordOptionsRequest("work_order",
                                 "https://portal.partner.example", "eW91ci1lbmNyeXB0ZWQtaWRlbnRpdHk", "order-27"),
                         client, launchServletRequest));
         when(catalog.listResources("app-contract", 7L, "work_order")).thenReturn(List.of(
-                new EmbedResourceCatalogPort.Entity("work_order", "工单", List.of(
-                        new EmbedResourceCatalogPort.Resource("form:order-form", "工单表单",
-                                EmbedResourceCatalogPort.Surface.FORM)))));
+                new EmbedResourceCatalogPort.Entity("work_order", "工单",
+                        List.of(new EmbedResourceCatalogPort.ListOption("orders", "工单列表")))));
         recordStatus(statuses, new OperationKey(EmbedAccountLaunchController.RESOURCES_PATH, HttpMethod.GET),
                 account.listResources(client, "work_order", launchServletRequest));
 

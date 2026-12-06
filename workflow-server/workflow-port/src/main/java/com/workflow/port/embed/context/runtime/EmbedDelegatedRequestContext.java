@@ -1,5 +1,6 @@
 package com.workflow.port.embed.context.runtime;
 
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -15,12 +16,18 @@ public final class EmbedDelegatedRequestContext {
 
     private static final ThreadLocal<RootListEntry> ROOT_LIST_ENTRY = new ThreadLocal<>();
 
-    /** 只由已验证会话设置；同一视图的其他依赖列表使用自己的入口。 */
-    public record RootListEntry(String viewId, String entityCode, String listKey) {}
+    /** 参数来自签发时的已验证会话。null 表示入口没有固定参数契约，空对象表示没有业务输入。 */
+    public record RootListEntry(String viewId, String entityCode, String listKey, Map<String, Object> parameters) {}
 
     public static void bindRootListEntry(String viewId, String entityCode, String listKey) {
+        bindRootListEntry(viewId, entityCode, listKey, null);
+    }
+
+    /** 将已签发的参数限定在同一个根列表，依赖列表单独解析自己的业务输入。 */
+    public static void bindRootListEntry(String viewId, String entityCode, String listKey, Map<String, Object> parameters) {
         if (CURRENT_SESSION.get() != null && viewId != null && entityCode != null && listKey != null) {
-            ROOT_LIST_ENTRY.set(new RootListEntry(viewId, entityCode, listKey));
+            ROOT_LIST_ENTRY.set(new RootListEntry(viewId, entityCode, listKey,
+                    parameters == null ? null : Map.copyOf(parameters)));
         }
     }
 

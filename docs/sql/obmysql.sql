@@ -1,4 +1,5 @@
 -- OceanBase 4.x MySQL 模式平台基础表空库初始化脚本。
+-- 2026-12-06 同步至 V156，开放集成改为按实体授权。
 -- 2026-12-05 同步至 V155，合并开放集成和嵌入接入手册菜单。
 -- 2026-12-05 同步至 V154，移除开放集成请求配额及嵌入活跃会话计数。
 -- 2026-12-03 同步至 V151，新增实体列表入口数据权限配置表。
@@ -1408,12 +1409,9 @@ CREATE TABLE `config_migration_asset_dependency` (
 
 CREATE TABLE `embed_application_grant` (
   `id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '主键ID。',
-  `entity_code` varchar(100) NOT NULL COMMENT '授权实体编码，指定资源必须属于该实体。',
-  `resource_target` varchar(206) NOT NULL COMMENT '资源坐标，星号表示该实体下所有已发布表单和列表。',
+  `entity_code` varchar(100) NOT NULL COMMENT '应用已授权的实体编码，用户的操作仍由 Flow 原生权限决定。',
   `application_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '应用ID。',
-  `view_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '视图ID。',
   `status` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE' COMMENT '状态；CHECK 枚举：\\\'ACTIVE\\\',\\\'DISABLED\\\',\\\'REVOKED\\\'。',
-  `capability_ceiling_json` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '能力上限JSON。',
   `max_session_seconds` int NOT NULL DEFAULT '1800' COMMENT '会话最长秒数。',
   `expires_at` datetime(6) DEFAULT NULL COMMENT '过期时间。',
   `security_version` bigint NOT NULL DEFAULT '1' COMMENT '安全版本。',
@@ -1422,15 +1420,12 @@ CREATE TABLE `embed_application_grant` (
   `update_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '修改人。',
   `update_time` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '更新时间；更新时自动设置为 CURRENT_TIMESTAMP(6)。',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_embed_grant_application_view` (`application_id`,`view_id`),
+  UNIQUE KEY `uk_embed_grant_application_entity` (`application_id`,`entity_code`),
   KEY `idx_embed_grant_status_expiry` (`status`,`expires_at`),
-  KEY `fk_embed_grant_view` (`view_id`),
-  CONSTRAINT `chk_embed_grant_capabilities` CHECK ((json_valid(`capability_ceiling_json`) and (length(`capability_ceiling_json`) <= 65536))),
   CONSTRAINT `chk_embed_grant_session_ttl` CHECK (`max_session_seconds` BETWEEN 60 AND 86400),
   CONSTRAINT `chk_embed_grant_status` CHECK ((`status` in (_utf8mb4'ACTIVE',_utf8mb4'DISABLED',_utf8mb4'REVOKED'))),
-  CONSTRAINT `chk_embed_grant_versions` CHECK (`security_version` > 0),
-  KEY `idx_embed_grant_resource` (`application_id`,`entity_code`,`resource_target`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='嵌入视图应用授权表';
+  CONSTRAINT `chk_embed_grant_versions` CHECK (`security_version` > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='应用嵌入实体授权表';
 
 CREATE TABLE `embed_assertion_replay` (
   `application_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '接入系统 ID，防重放记录按应用隔离。',
@@ -4627,7 +4622,6 @@ ALTER TABLE `ACT_RU_VARIABLE` ADD CONSTRAINT `ACT_FK_VAR_BYTEARRAY` FOREIGN KEY 
 ALTER TABLE `ACT_RU_VARIABLE` ADD CONSTRAINT `ACT_FK_VAR_EXE` FOREIGN KEY (`EXECUTION_ID_`) REFERENCES `ACT_RU_EXECUTION` (`ID_`);
 ALTER TABLE `ACT_RU_VARIABLE` ADD CONSTRAINT `ACT_FK_VAR_PROCINST` FOREIGN KEY (`PROC_INST_ID_`) REFERENCES `ACT_RU_EXECUTION` (`ID_`);
 ALTER TABLE `embed_application_grant` ADD CONSTRAINT `fk_embed_grant_application` FOREIGN KEY (`application_id`) REFERENCES `integration_application` (`id`) ON DELETE RESTRICT;
-ALTER TABLE `embed_application_grant` ADD CONSTRAINT `fk_embed_grant_view` FOREIGN KEY (`view_id`) REFERENCES `embed_view` (`id`) ON DELETE RESTRICT;
 ALTER TABLE `embed_launch` ADD CONSTRAINT `fk_embed_launch_application` FOREIGN KEY (`application_id`) REFERENCES `integration_application` (`id`) ON DELETE RESTRICT;
 ALTER TABLE `embed_launch` ADD CONSTRAINT `fk_embed_launch_flow_user` FOREIGN KEY (`flow_user_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT;
 ALTER TABLE `embed_launch` ADD CONSTRAINT `fk_embed_launch_grant` FOREIGN KEY (`grant_id`) REFERENCES `embed_application_grant` (`id`) ON DELETE RESTRICT;

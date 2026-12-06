@@ -1,6 +1,6 @@
 <template>
   <el-button type="primary" link size="small" @click="emit('edit', role)">编辑</el-button>
-  <el-button type="primary" link size="small" @click="emit('assign-menu', role)">分配</el-button>
+  <el-button type="primary" link size="small" @click="emit('assign-menu', role)">分配权限</el-button>
   <el-button type="primary" link size="small" @click="emit('users', role)">用户</el-button>
   <el-button
     type="danger"

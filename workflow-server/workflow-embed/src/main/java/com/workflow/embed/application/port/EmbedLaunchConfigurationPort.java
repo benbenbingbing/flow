@@ -8,28 +8,17 @@ import java.util.Optional;
 public interface EmbedLaunchConfigurationPort {
 
     /**
-     * 先读取候选授权，用于按照资源和实体的优先级选择实际签发范围。
-     *
-     * @param applicationId 应用ID，后续用于查询嵌入式启动记录配置时定位或关联目标
-     * @param viewKey 视图键，后续用于授权校验、关联或幂等去重
-     * @param now 当前时间，供本方法查询嵌入式启动记录配置时使用
-     * @return 匹配的嵌入式启动记录配置；未找到时为空
-     */
-    Optional<EmbedLaunchConfiguration> find(
-            String applicationId,
-            String viewKey,
-            Instant now);
-
-    /**
      * Locks and reloads the complete security configuration used by the final Launch transaction.
      *
      * @param applicationId 应用ID，后续用于锁定更新时定位或关联目标
+     * @param entityCode 应用授权的根实体编码
      * @param viewKey 视图键，后续用于授权校验、关联或幂等去重
      * @param now 当前时间，供本方法锁定更新时使用
      * @return 匹配的更新；未找到时为空
      */
     Optional<EmbedLaunchConfiguration> lockForUpdate(
             String applicationId,
+            String entityCode,
             String viewKey,
             Instant now);
 }

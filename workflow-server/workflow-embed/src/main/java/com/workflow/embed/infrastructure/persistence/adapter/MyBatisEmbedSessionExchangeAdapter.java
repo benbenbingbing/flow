@@ -198,7 +198,7 @@ public class MyBatisEmbedSessionExchangeAdapter implements
                 instant(row.expiresAt()), row.traceId(), row.requestId(), instant(row.createTime()));
         return new EmbedLaunchExchangeCandidate(launch, row.launchStatus(), instant(row.consumedAt()),
                 instant(row.revokedAt()), row.maxSessionSeconds(),
-                row.releaseCapabilitiesJson(), row.grantCapabilitiesJson());
+                row.releaseCapabilitiesJson());
     }
 
     /**

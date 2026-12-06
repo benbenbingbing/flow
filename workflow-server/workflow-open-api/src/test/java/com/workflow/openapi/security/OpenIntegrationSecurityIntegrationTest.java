@@ -111,7 +111,8 @@ class OpenIntegrationSecurityIntegrationTest {
                         && CLIENT_ID.equals(actor.clientId())),
                 Mockito.eq(7L),
                 Mockito.eq(new EmbedDirectLaunchPort.Request(
-                        "list:work_orders:default", "https://portal.partner.example", "authenticated-encrypted-identity", null)));
+                        "work_orders", "https://portal.partner.example", "authenticated-encrypted-identity",
+                        null, "LIST", "default", null, null)));
     }
 
     @Test
@@ -141,7 +142,7 @@ class OpenIntegrationSecurityIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.data.entities[0].entityCode", is("work_orders")))
-                .andExpect(jsonPath("$.data.entities[0].resources[0].target", is("list:work_orders:default")));
+                .andExpect(jsonPath("$.data.entities[0].entityName", is("工单")));
     }
 
     @Test
@@ -152,7 +153,7 @@ class OpenIntegrationSecurityIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.entities.length()", is(1)))
                 .andExpect(jsonPath("$.data.entities[0].entityCode", is("work_orders")))
-                .andExpect(jsonPath("$.data.entities[0].resources[0].target", is("list:work_orders:default")));
+                .andExpect(jsonPath("$.data.entities[0].entityName", is("工单")));
         mockMvc.perform(get(EmbedAccountLaunchController.RESOURCES_PATH)
                         .with(httpBasic(CLIENT_ID, CLIENT_SECRET))
                         .queryParam("entityCode", "work"))
@@ -183,7 +184,7 @@ class OpenIntegrationSecurityIntegrationTest {
 
     private static String directRequest() {
         return """
-                {"target":"list:work_orders:default","parentOrigin":"https://portal.partner.example",
+                {"entityCode":"work_orders","mode":"LIST","listKey":"default","parentOrigin":"https://portal.partner.example",
                  "identityEnvelope":"authenticated-encrypted-identity"}
                 """;
     }
@@ -522,9 +523,7 @@ class OpenIntegrationSecurityIntegrationTest {
         EmbedResourceCatalogPort embedResourceCatalogPort() {
             var port = Mockito.mock(EmbedResourceCatalogPort.class);
             var catalog = List.of(
-                    new EmbedResourceCatalogPort.Entity("work_orders", "工单", List.of(
-                            new EmbedResourceCatalogPort.Resource("list:work_orders:default", "工单列表",
-                                    EmbedResourceCatalogPort.Surface.LIST))));
+                    new EmbedResourceCatalogPort.Entity("work_orders", "工单", List.of()));
             Mockito.when(port.listResources("app-test-1", 7L, null)).thenReturn(catalog);
             Mockito.when(port.listResources("app-test-1", 7L, "work_orders")).thenReturn(catalog);
             return port;

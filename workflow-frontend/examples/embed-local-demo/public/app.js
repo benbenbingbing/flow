@@ -8,7 +8,8 @@ const elements = {
   refreshCatalog: document.querySelector('#refresh-catalog-button'),
   runtimeViewKey: document.querySelector('#runtime-view-key'),
   entity: document.querySelector('#embed-entity'),
-  target: document.querySelector('#embed-target'),
+  listField: document.querySelector('#list-field'),
+  listKey: document.querySelector('#list-key'),
   mode: document.querySelector('#entry-mode'),
   recordField: document.querySelector('#record-field'),
   recordId: document.querySelector('#record-id'),
@@ -54,19 +55,15 @@ function setLaunchControlsDisabled(disabled = false) {
   disabled = disabled || catalogLoading || launchInProgress || Boolean(destroyPromise)
   elements.refreshCatalog.disabled = disabled
   elements.entity.disabled = disabled || !config?.entities.length
-  elements.target.disabled = disabled || !selectedEntity()?.resources.length
+  elements.listKey.disabled = disabled || !selectedEntity()?.lists.length
   elements.mode.disabled = disabled || !elements.mode.value
-  elements.recordId.disabled = disabled || selectedTarget()?.surfaceType !== 'FORM'
+  elements.recordId.disabled = disabled || !selectedEntity()
   elements.recordOptions.disabled = elements.recordId.disabled || loadingRecordOptions || !elements.recordId.value.trim()
   elements.launch.disabled = disabled || !elements.mode.value
 }
 
 function selectedEntity() {
   return config?.entities.find(entity => entity.entityCode === elements.entity.value)
-}
-
-function selectedTarget() {
-  return selectedEntity()?.resources.find(resource => resource.target === elements.target.value)
 }
 
 function safeEventSummary(event) {
@@ -103,7 +100,7 @@ function resetEmbedSurface() {
   elements.container.replaceChildren()
   elements.empty.hidden = false
   setCommandsEnabled(false)
-  elements.runtimeViewKey.textContent = selectedTarget()?.target || '未选择'
+  elements.runtimeViewKey.textContent = selectedEntity()?.entityCode || '未选择'
 }
 
 /**
@@ -160,10 +157,11 @@ async function launchEmbed() {
   if (elements.launch.disabled || launchInProgress || destroyPromise) return
   launchInProgress = true
   setLaunchControlsDisabled(true)
-  const target = selectedTarget()
+  const entity = selectedEntity()
   const mode = elements.mode.value
-  const intent = { targetKey: target.target, mode }
-  if (target?.surfaceType === 'FORM' && mode !== 'CREATE') intent.recordId = elements.recordId.value.trim()
+  const intent = { entityCode: entity.entityCode, mode }
+  if (['VIEW', 'EDIT', 'APPROVE'].includes(mode)) intent.recordId = elements.recordId.value.trim()
+  if (mode === 'LIST' && elements.listKey.value) intent.listKey = elements.listKey.value
   try {
     try {
       // 等待旧 iframe 完成关闭，再用新的 Launch 打开所选资源。
@@ -190,7 +188,7 @@ async function launchEmbed() {
       launchCode: launch.launchCode,
       channelId: launch.channelId,
       targetOrigin: config.embedOrigin,
-      title: target.name,
+      title: entity.entityName,
       height: { mode: 'auto', min: 520, max: 1400, initial: 620 },
       onEvent(event) {
         addEvent(event.type, safeEventSummary(event))
@@ -198,7 +196,7 @@ async function launchEmbed() {
           setStatus('安全通道已连接', 'connected')
         }
         if (event.type === 'initialized') {
-          elements.runtimeViewKey.textContent = event.payload?.viewKey || target.target
+          elements.runtimeViewKey.textContent = event.payload?.viewKey || entity.entityCode
           setStatus('Flow 已加载', 'connected')
           // connected 只确认通道；首屏初始化后再开放刷新，避免命令在兑换期间丢失。
           setCommandsEnabled(true)
@@ -264,19 +262,21 @@ function resetSelect(select, placeholder) {
   select.replaceChildren(option)
 }
 
-/** 换实体时只展示该实体的授权资源，并清除上一实体的记录与打开方式。 */
-function updateEntityFields(preferredTarget = '') {
+/** 切换实体时清空记录和列表输入，避免把上一个实体的坐标带到新请求。 */
+function updateEntityFields() {
   const entity = selectedEntity()
-  const resources = entity?.resources || []
-  resetSelect(elements.target, !entity ? '请先选择实体' : resources.length ? '请选择表单或列表' : '暂无可嵌入资源')
-  for (const resource of resources) {
+  elements.recordField.hidden = !entity
+  elements.recordOptions.hidden = !entity
+  elements.recordId.value = ''
+  resetSelect(elements.listKey, '默认列表')
+  for (const list of entity?.lists || []) {
     const option = document.createElement('option')
-    option.value = resource.target
-    option.textContent = `${resource.name}（${resource.surfaceType === 'LIST' ? '列表' : '表单'}）`
-    elements.target.append(option)
+    option.value = list.listKey
+    option.textContent = list.listName
+    elements.listKey.append(option)
   }
-  elements.target.value = resources.some(resource => resource.target === preferredTarget) ? preferredTarget : ''
-  updateTargetFields()
+  if (!widget) elements.runtimeViewKey.textContent = entity?.entityCode || '未选择'
+  updateRecordFields()
 }
 
 function showModes(modes) {
@@ -293,27 +293,21 @@ function showModes(modes) {
 function updateRecordFields() {
   recordQueryVersion++
   loadingRecordOptions = false
-  const target = selectedTarget()
-  const form = target?.surfaceType === 'FORM'
-  const hasRecord = form && Boolean(elements.recordId.value.trim())
-  showModes(!target || hasRecord ? [] : [form ? 'CREATE' : 'LIST'])
-  setRecordStatus(hasRecord ? '请查询该记录的可用方式。' : '')
+  const entity = selectedEntity()
+  const hasRecord = Boolean(elements.recordId.value.trim())
+  showModes(entity?.lists.length ? ['LIST', 'CREATE'] : entity ? ['CREATE'] : [])
+  setRecordStatus(hasRecord && entity ? '查询后可选择查看、编辑或审批。' : '')
+  updateModeFields()
   setLaunchControlsDisabled()
 }
 
-function updateTargetFields() {
-  const target = selectedTarget()
-  const form = target?.surfaceType === 'FORM'
-  elements.recordField.hidden = !form
-  elements.recordOptions.hidden = !form
-  elements.recordId.value = ''
-  if (!widget) elements.runtimeViewKey.textContent = target?.target || '未选择'
-  updateRecordFields()
+function updateModeFields() {
+  elements.listField.hidden = elements.mode.value !== 'LIST'
 }
 
 async function loadRecordOptions() {
   if (elements.recordOptions.disabled) return
-  const target = selectedTarget()
+  const entity = selectedEntity()
   const recordId = elements.recordId.value.trim()
   const version = ++recordQueryVersion
   loadingRecordOptions = true
@@ -321,19 +315,22 @@ async function loadRecordOptions() {
   setRecordStatus('正在查询可用方式…')
   setLaunchControlsDisabled()
   try {
-    const data = await readJson(await fetch('/partner-api/embed-form-entry-options', {
+    const data = await readJson(await fetch('/partner-api/embed-record-entry-options', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ targetKey: target.target, recordId })
+      body: JSON.stringify({ entityCode: entity.entityCode, recordId })
     }))
     if (version !== recordQueryVersion) return
     const modes = data.modes
-    showModes(modes)
+    showModes([...modes, 'LIST', 'CREATE'])
+    updateModeFields()
     setRecordStatus(modes.length ? '' : '当前用户无法打开这条记录。')
   } catch (error) {
     if (version !== recordQueryVersion) return
     addEvent('record.options.failed', publicError(error))
+    showModes(['LIST', 'CREATE'])
+    updateModeFields()
     setRecordStatus('无法查询该记录的可用方式，请核对记录 ID 或重试。')
   } finally {
     if (version === recordQueryVersion) {
@@ -346,7 +343,6 @@ async function loadRecordOptions() {
 async function loadConfig() {
   if (catalogLoading || launchInProgress || destroyPromise) return
   const previousEntity = elements.entity.value
-  const previousTarget = elements.target.value
   catalogLoading = true
   setLaunchControlsDisabled()
   elements.catalogStatus.textContent = '正在查询授权资源…'
@@ -367,10 +363,12 @@ async function loadConfig() {
       elements.entity.append(option)
     }
     elements.entity.value = config.entities.some(entity => entity.entityCode === previousEntity) ? previousEntity : ''
-    updateEntityFields(previousTarget)
+    updateEntityFields()
     elements.catalogStatus.textContent = config.entities.length ? '' : '这个接入系统还没有可用的嵌入授权。'
   } catch (error) {
     config = undefined
+    elements.hostOrigin.textContent = '暂不可用'
+    elements.embedOrigin.textContent = '暂不可用'
     elements.catalogSummary.textContent = '暂不可用'
     resetSelect(elements.entity, '请选择实体')
     updateEntityFields()
@@ -385,7 +383,7 @@ async function loadConfig() {
 
 elements.entity.addEventListener('change', () => updateEntityFields())
 elements.refreshCatalog.addEventListener('click', loadConfig)
-elements.target.addEventListener('change', updateTargetFields)
+elements.mode.addEventListener('change', updateModeFields)
 elements.recordId.addEventListener('input', updateRecordFields)
 elements.recordId.addEventListener('keydown', event => {
   if (event.key === 'Enter') void loadRecordOptions()

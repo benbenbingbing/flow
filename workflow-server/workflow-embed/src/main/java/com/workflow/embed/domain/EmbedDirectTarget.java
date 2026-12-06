@@ -4,60 +4,50 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
-import java.util.Set;
+import java.util.Objects;
 import java.util.regex.Pattern;
 
-/** 直连目标只接受 Flow 资源坐标，并由服务端选定对应的内部授权视图。 */
-public record EmbedDirectTarget(
-        String entityCode, String listKey, String formId, EmbedEntryMode mode, String recordId,
-        String formMode, String taskId) {
-
+/** 接入方请求的实体与操作。具体表单由 Flow 解析，列表标识仅在打开列表时使用。 */
+public record EmbedDirectTarget(String entityCode, String listKey, EmbedEntryMode mode,
+                                String recordId, String formMode, String taskId) {
     public static final String VIEW_PREFIX = "flow.internal.embed.direct-";
-    private static final Pattern COORDINATE = Pattern.compile("[A-Za-z0-9_.-]{1,100}");
-    private static final Pattern RECORD_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}");
-    private static final Pattern TASK_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}");
-    private static final Set<String> FORM_MODES = Set.of("CREATE", "VIEW", "EDIT", "APPROVE");
+    private static final Pattern ENTITY = Pattern.compile("[A-Za-z0-9_.-]{1,100}");
+    private static final Pattern LIST = Pattern.compile("[A-Za-z0-9_.-]{1,100}");
+    private static final Pattern RECORD = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}");
+    private static final Pattern TASK = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}");
 
-    public static EmbedDirectTarget parse(String target, String recordId) {
-        return parse(target, recordId, null, null);
-    }
-
-    /** 保留一次性协议的记录入口规范，编辑和审批意图另存于受保护的会话上下文。 */
-    public static EmbedDirectTarget parse(String target, String recordId, String mode, String taskId) {
-        if (target == null || target.length() > 206
-                || (recordId != null && !RECORD_ID.matcher(recordId).matches())
-                || (taskId != null && !TASK_ID.matcher(taskId).matches())) {
+    /** 拒绝与操作不相符的坐标。编辑和审批沿用同一个记录会话协议。 */
+    public static EmbedDirectTarget parse(String entityCode, String recordId, String operation, String listKey, String taskId) {
+        if (entityCode == null || !ENTITY.matcher(entityCode).matches() || operation == null
+                || (listKey != null && (!"LIST".equals(operation) || !LIST.matcher(listKey).matches()))
+                || (taskId != null && (!"APPROVE".equals(operation) || !TASK.matcher(taskId).matches()))) {
             throw invalid();
         }
-        String[] parts = target.split(":", -1);
-        if (parts.length == 3 && "list".equals(parts[0]) && recordId == null
-                && (mode == null || "LIST".equals(mode)) && taskId == null
-                && coordinate(parts[1]) && coordinate(parts[2])) {
-            return new EmbedDirectTarget(parts[1], parts[2], null, EmbedEntryMode.LIST, null, null, null);
-        }
-        if (parts.length == 2 && "form".equals(parts[0])
-                && parts[1].length() <= 64 && coordinate(parts[1])) {
-            String formMode = mode == null ? (recordId == null ? "CREATE" : "VIEW") : mode;
-            if (!FORM_MODES.contains(formMode)
-                    || ("CREATE".equals(formMode) != (recordId == null))
-                    || (taskId != null && !"APPROVE".equals(formMode))) {
-                throw invalid();
-            }
-            return new EmbedDirectTarget(null, null, parts[1],
-                    recordId == null ? EmbedEntryMode.CREATE : EmbedEntryMode.VIEW, recordId, formMode, taskId);
-        }
-        throw invalid();
+        boolean hasRecord = recordId != null && RECORD.matcher(recordId).matches();
+        EmbedEntryMode entryMode = switch (operation) {
+            case "LIST" -> recordId == null ? EmbedEntryMode.LIST : null;
+            case "CREATE" -> recordId == null ? EmbedEntryMode.CREATE : null;
+            case "VIEW", "EDIT", "APPROVE" -> hasRecord ? EmbedEntryMode.VIEW : null;
+            default -> null;
+        };
+        if (entryMode == null) throw invalid();
+        return new EmbedDirectTarget(entityCode, listKey, entryMode, recordId, operation, taskId);
+    }
+
+    /** 密文绑定本次动作与完整请求坐标，空参数保留位置，防止将查询证明用于其他入口。 */
+    public String requestBinding(boolean options) {
+        if (options) return String.join("\n", "OPTIONS", entityCode, recordId);
+        return String.join("\n", "OPEN", entityCode, formMode, Objects.toString(recordId, ""),
+                Objects.toString(listKey, ""), Objects.toString(taskId, ""));
     }
 
     public static boolean isDirectView(String key) {
         return key != null && key.startsWith(VIEW_PREFIX);
     }
 
-    /**
-     * 为应用生成稳定的内部视图 ID，各应用各自锁定其列表或表单快照，避免共用全局行锁。
-     */
-    public static String viewKey(String applicationId, String entity, String resource, boolean list) {
-        String scope = String.join("\0", applicationId, entity, resource);
+    /** 实体授权共享，两类入口各有自己的不可变运行快照。保留现有全实体视图的键。 */
+    public static String viewKey(String applicationId, String entity, boolean list) {
+        String scope = String.join("\0", applicationId, entity, "*");
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(scope.getBytes(StandardCharsets.UTF_8));
             return VIEW_PREFIX + (list ? "list." : "form.") + HexFormat.of().formatHex(digest, 0, 16);
@@ -66,12 +56,7 @@ public record EmbedDirectTarget(
         }
     }
 
-    private static boolean coordinate(String value) {
-        return COORDINATE.matcher(value).matches();
-    }
-
     private static EmbedException invalid() {
-        return new EmbedException(400, EmbedErrorCode.INVALID_REQUEST,
-                "target, mode, recordId or taskId is invalid");
+        return new EmbedException(400, EmbedErrorCode.INVALID_REQUEST, "Invalid embed entity or operation coordinates");
     }
 }

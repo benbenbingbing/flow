@@ -134,7 +134,7 @@
   - [11.1 embed_view 嵌入发布快照分组表](#111-embed_view-嵌入发布快照分组表)
   - [11.2 embed_view_release 嵌入视图发布快照表](#112-embed_view_release-嵌入视图发布快照表)
   - [11.3 embed_application_setting 应用嵌入接入设置表](#113-embed_application_setting-应用嵌入接入设置表)
-  - [11.4 embed_application_grant 应用嵌入资源授权表](#114-embed_application_grant-应用嵌入资源授权表)
+  - [11.4 embed_application_grant 应用嵌入实体授权表](#114-embed_application_grant-应用嵌入实体授权表)
   - [11.7 embed_assertion_replay 嵌入用户身份信封防重放表](#117-embed_assertion_replay-嵌入用户身份信封防重放表)
   - [11.8 embed_launch 嵌入一次性启动凭据表](#118-embed_launch-嵌入一次性启动凭据表)
   - [11.9 embed_session 嵌入运行会话表](#119-embed_session-嵌入运行会话表)
@@ -5304,25 +5304,22 @@ active_application_id varchar(64) COLLATE utf8mb4_bin GENERATED ALWAYS AS ( CASE
 
 应用主键采用被引用的 `integration_application.id` 列定义。[V153__finish_embed_integration.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V153__finish_embed_integration.sql)
 
-### 11.4 embed_application_grant 应用嵌入资源授权表
+### 11.4 embed_application_grant 应用嵌入实体授权表
 
 #### 11.4.1 业务说明
 
-记录接入系统可嵌入的实体及发布资源，以及签发和运行时执行的能力与限额。
+每个接入系统与已发布实体只保存一条授权。打开列表或表单共享该实体授权，记录数据及操作由当前 Flow 用户权限决定。
 
-物理属性：InnoDB；字符集 utf8mb4；表排序规则 utf8mb4_unicode_ci。现存字段 14 个。
+物理属性：InnoDB；字符集 utf8mb4；表排序规则 utf8mb4_unicode_ci。现存字段 11 个。
 
 #### 11.4.2 字段设计
 
 | 字段名 | 中文名称 | 数据类型 | 允许空 | 数据库默认值 | 业务含义与约束 | 使用状态 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `id` | 主键ID | `varchar(64)` | 否 | 无 | 主键ID。 | 现存 |
-| `entity_code` | 实体编码 | `varchar(100)` | 否 | 无 | 指定资源必须属于该实体。 | 现存 |
-| `resource_target` | 资源坐标 | `varchar(206)` | 否 | 无 | 具体表单或列表坐标。星号覆盖该实体的所有已发布资源。 | 现存 |
+| `entity_code` | 实体编码 | `varchar(100)` | 否 | 无 | 限定应用可直接打开的根实体。 | 现存 |
 | `application_id` | 应用ID | `varchar(64)` | 否 | 无 | 应用ID。 | 现存 |
-| `view_id` | 视图ID | `varchar(64)` | 否 | 无 | 视图ID。 | 现存 |
 | `status` | 状态 | `varchar(16)` | 否 | `'ACTIVE'` | 状态；CHECK 枚举：'ACTIVE','DISABLED','REVOKED'。 | 现存 |
-| `capability_ceiling_json` | 能力上限JSON | `longtext` | 否 | 无 | 能力上限JSON。 | 现存 |
 | `max_session_seconds` | 会话最长秒数 | `int` | 否 | `'1800'` | 会话最长秒数。 | 现存 |
 | `expires_at` | 过期时间 | `datetime(6)` | 是 | `NULL` | 过期时间。 | 现存 |
 | `security_version` | 安全版本 | `bigint` | 否 | `'1'` | 安全版本。 | 现存 |
@@ -5333,30 +5330,26 @@ active_application_id varchar(64) COLLATE utf8mb4_bin GENERATED ALWAYS AS ( CASE
 
 #### 11.4.3 索引与关联
 
-- `idx_embed_grant_resource` 按应用、实体和资源坐标索引授权。
 
 - ``PRIMARY KEY (`id`)``。
-- ``UNIQUE KEY `uk_embed_grant_application_view` (`application_id`,`view_id`)``。
+- ``UNIQUE KEY `uk_embed_grant_application_entity` (`application_id`,`entity_code`)``。
 - ``KEY `idx_embed_grant_status_expiry` (`status`,`expires_at`)``。
 - ``CONSTRAINT `fk_embed_grant_application` FOREIGN KEY (`application_id`) REFERENCES `integration_application` (`id`) ON DELETE RESTRICT``。
-- ``CONSTRAINT `fk_embed_grant_view` FOREIGN KEY (`view_id`) REFERENCES `embed_view` (`id`) ON DELETE RESTRICT``。
 - ``CONSTRAINT `chk_embed_grant_status` CHECK (`status` IN ('ACTIVE','DISABLED','REVOKED'))``。
-- ``CONSTRAINT `chk_embed_grant_capabilities` CHECK (JSON_VALID(`capability_ceiling_json`) AND OCTET_LENGTH(`capability_ceiling_json`) <= 65536)``。
 - ``CONSTRAINT `chk_embed_grant_session_ttl` CHECK (`max_session_seconds` BETWEEN 60 AND 86400)``。
 - ``CONSTRAINT `chk_embed_grant_versions` CHECK (`security_version` > 0)``。
 
 业务关联：
 
 - `application_id` → [integration_application](#101-integration_application-外部集成应用表).`id`。
-- `view_id` → [embed_view](#111-embed_view-嵌入发布快照分组表).`id`。
 
 #### 11.4.4 业务规则
 
-仅选择实体时，为表单和列表分别保存通配授权。签发时以目标资源实际归属匹配，因此新发布的资源自动纳入。具体资源仅能在所属的已发布实体下保存。移除授权或更换应用身份配置会提升对应安全版本，已有 Launch 和会话随即失效。
+移除实体授权或更换接入身份配置会提升安全版本，已有 Launch 和会话随即失效。实际表单、列表和发布版本由每次签发固定在 `embed_view_release`。V156 清理旧协议的临时运行数据，保留已授权整个实体的配置，仅曾勾选个别页面的系统需重新选择实体。
 
 #### 11.4.5 来源与迁移
 
-结构依据：[V067__embed_views_identity_and_grants.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V067__embed_views_identity_and_grants.sql)、[V152__simplify_embed_integration.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V152__simplify_embed_integration.sql)、[V154__remove_integration_traffic_limits.java](../../workflow-server/workflow-db-migrator/src/main/java/db/migration/V154__remove_integration_traffic_limits.java)。
+结构依据：[V156__authorize_embed_by_entity.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V156__authorize_embed_by_entity.sql)。
 
 实现定位：[EmbedAccessMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/management/infrastructure/persistence/EmbedAccessMapper.java)、[EmbedSessionExchangeMapper.java](../../workflow-server/workflow-embed/src/main/java/com/workflow/embed/infrastructure/persistence/mapper/EmbedSessionExchangeMapper.java)。
 
@@ -5476,7 +5469,7 @@ active_application_id varchar(64) COLLATE utf8mb4_bin GENERATED ALWAYS AS ( CASE
 - `flow_user_id` → [sys_user](#95-sys_user-系统用户表).`id`。
 - `application_id` → [integration_application](#101-integration_application-外部集成应用表).`id`。
 - `view_id` → [embed_view](#111-embed_view-嵌入发布快照分组表).`id`。
-- `grant_id` → [embed_application_grant](#114-embed_application_grant-应用嵌入资源授权表).`id`。
+- `grant_id` → [embed_application_grant](#114-embed_application_grant-应用嵌入实体授权表).`id`。
 - `view_release_id` → [embed_view_release](#112-embed_view_release-嵌入视图发布快照表).`id`。
 
 #### 11.8.4 业务规则
@@ -5579,7 +5572,7 @@ launch_code_digest 为启动码摘要；ui_form_presentation 在 V077 新增并�
 - `flow_user_id` → [sys_user](#95-sys_user-系统用户表).`id`。
 - `application_id` → [integration_application](#101-integration_application-外部集成应用表).`id`。
 - `view_id` → [embed_view](#111-embed_view-嵌入发布快照分组表).`id`。
-- `grant_id` → [embed_application_grant](#114-embed_application_grant-应用嵌入资源授权表).`id`。
+- `grant_id` → [embed_application_grant](#114-embed_application_grant-应用嵌入实体授权表).`id`。
 - `launch_id` → [embed_launch](#118-embed_launch-嵌入一次性启动凭据表).`id`。
 - `view_release_id` → [embed_view_release](#112-embed_view_release-嵌入视图发布快照表).`id`。
 

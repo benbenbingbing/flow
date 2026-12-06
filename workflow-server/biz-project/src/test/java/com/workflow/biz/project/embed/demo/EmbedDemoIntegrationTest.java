@@ -42,8 +42,7 @@ import org.springframework.test.web.servlet.MockMvc;
         "partner.embed-demo.flow.client-id=client-demo",
         "partner.embed-demo.flow.client-secret=client-secret",
         "partner.embed-demo.flow.identity-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-        "partner.embed-demo.flow.target=form:requirements",
-        "partner.embed-demo.flow.allowed-entry-modes=CREATE,VIEW",
+        "partner.embed-demo.flow.entity-code=requirements",
         "partner.embed-demo.host.username=demo",
         "partner.embed-demo.host.password=test-password",
         "partner.embed-demo.host.external-user-id=employee-000123",
@@ -95,15 +94,15 @@ class EmbedDemoIntegrationTest {
                 eq("application/json"), sent.capture(), any());
         var request = mapper.readTree(sent.getValue());
         assertThat(request.has("externalUserId")).isFalse();
-        assertThat(request.path("target").asText()).isEqualTo("form:requirements");
+        assertThat(request.path("entityCode").asText()).isEqualTo("requirements");
         byte[] packed = Base64.getUrlDecoder().decode(request.path("identityEnvelope").asText());
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(new byte[32], "AES"),
                 new GCMParameterSpec(128, Arrays.copyOfRange(packed, 0, 12)));
-        cipher.updateAAD("flow-embed-identity/1\napp-demo".getBytes(StandardCharsets.UTF_8));
+        cipher.updateAAD("flow-embed-identity/2\napp-demo".getBytes(StandardCharsets.UTF_8));
         var identity = mapper.readTree(cipher.doFinal(packed, 12, packed.length - 12));
         assertThat(identity.path("externalUserId").asText()).isEqualTo("employee-000123");
-        assertThat(identity.path("target")).isEqualTo(request.path("target"));
+        assertThat(identity.path("requestBinding").asText()).isEqualTo("OPEN\nrequirements\nCREATE\n\n\n");
         assertThat(identity.path("parentOrigin")).isEqualTo(request.path("parentOrigin"));
     }
 

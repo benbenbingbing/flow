@@ -31,30 +31,29 @@ class EmbedManagementMapperContractTest {
         assertTrue(configuration.hasStatement(namespace + "findReleaseByConfigHashPage"));
         configuration.addMapper(EmbedAccessMapper.class);
         String access = EmbedAccessMapper.class.getName() + ".";
-        for (String query : List.of("publishedEntities", "publishedLists", "publishedForms", "findPerson", "insertGrant")) {
+        for (String query : List.of("publishedEntities", "findPerson", "insertGrant")) {
             assertTrue(configuration.hasStatement(access + query), query);
         }
     }
 
     @Test
-    void directFormLookupUsesThePublishedJoinAndBindsTheFormIdForEachDialect() {
+    void listLookupUsesEntityScopeWithOptionalExactKeyAndPublishedDefaultOrder() {
         for (DatabaseVendor vendor : DatabaseVendor.values()) {
             Configuration configuration = new Configuration();
             configuration.setDatabaseId(vendor.name());
             configuration.addMapper(EmbedManagementMapper.class);
-            var parameters = Map.of("entityCode", "orders", "formId", "test-form");
-            var namespace = EmbedManagementMapper.class.getName() + ".";
-            var direct = configuration.getMappedStatement(namespace + "findPublishedFormEntityCode")
-                    .getBoundSql(parameters);
-            var regular = configuration.getMappedStatement(namespace + "findFormTargetPage")
-                    .getBoundSql(parameters);
-            String directSql = direct.getSql().replaceAll("\\s+", " ").trim();
-            String regularSql = regular.getSql().replaceAll("\\s+", " ").trim();
-            String publicationJoin = directSql.substring(directSql.indexOf("FROM "), directSql.indexOf(" WHERE "));
+            var statement = configuration.getMappedStatement(
+                    EmbedManagementMapper.class.getName() + ".findListTargetPage");
 
-            assertTrue(regularSql.contains(publicationJoin), vendor.name());
-            assertTrue(directSql.contains("WHERE f.id = ? AND f.deleted = 0"), vendor.name());
-            assertEquals(List.of("formId"), direct.getParameterMappings().stream()
+            var defaultList = statement.getBoundSql(Map.of("entityCode", "orders"));
+            assertTrue(defaultList.getSql().contains("WHERE l.entity_code = ?"), vendor.name());
+            assertFalse(defaultList.getSql().contains("AND l.list_key = ?"), vendor.name());
+            assertTrue(defaultList.getSql().contains("JOIN ui_config_release"), vendor.name());
+            assertTrue(defaultList.getSql().contains("ORDER BY CASE WHEN l.is_default = 1 THEN 0 ELSE 1 END"), vendor.name());
+
+            var selectedList = statement.getBoundSql(Map.of("entityCode", "orders", "listKey", "picker"));
+            assertTrue(selectedList.getSql().contains("AND l.list_key = ?"), vendor.name());
+            assertEquals(List.of("releaseId", "entityCode", "listKey"), selectedList.getParameterMappings().stream()
                     .map(mapping -> mapping.getProperty()).toList(), vendor.name());
         }
     }

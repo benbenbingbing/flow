@@ -104,6 +104,7 @@ public class MyBatisEmbedManagementRepository implements EmbedManagementReposito
             if (list == null) {
                 return null;
             }
+            listKey = list.listKey();
         }
         String formId = firstText(target, "formId", "defaultFormId");
         FormTargetRow form = null;
@@ -146,11 +147,6 @@ public class MyBatisEmbedManagementRepository implements EmbedManagementReposito
 
         return snapshotParser.parse(surfaceType, entityCode, listKey, formId,
                 list, form, mapper.findFields(entityCode));
-    }
-
-    @Override
-    public String findPublishedFormEntityCode(String formId) {
-        return mapper.findPublishedFormEntityCode(formId);
     }
 
     /**

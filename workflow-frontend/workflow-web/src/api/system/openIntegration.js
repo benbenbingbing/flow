@@ -30,10 +30,5 @@ export const integrationEmbedApi = {
   },
   entities(applicationId, params) {
     return request.get(`${applicationPath(applicationId)}/embed-resources/entities`, { params })
-  },
-  targets(applicationId, entityCode) {
-    return request.get(`${applicationPath(applicationId)}/embed-resources/options`, {
-      params: { entityCode }
-    })
   }
 }

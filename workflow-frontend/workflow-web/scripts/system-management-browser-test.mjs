@@ -253,7 +253,7 @@ try {
   await button('编辑',"document.querySelector('.role-management .el-table__body tr')")
   assert.match(await evaluate(`${dialog}.textContent`),/角色名称/,'编辑入口仍有效')
   await button('取消',dialog)
-  await button('分配',"document.querySelector('.role-management .el-table__body tr')")
+  await button('分配权限',"document.querySelector('.role-management .el-table__body tr')")
   assert.match(await evaluate(`${dialog}.textContent`),/未分配/)
   await button('取消',dialog)
   await button('用户',"document.querySelector('.role-management .el-table__body tr')")

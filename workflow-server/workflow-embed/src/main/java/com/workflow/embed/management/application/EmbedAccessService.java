@@ -6,8 +6,6 @@ import com.workflow.embed.application.port.EmbedContextProtectionPort;
 import com.workflow.embed.domain.EmbedDirectTarget;
 import com.workflow.embed.management.api.error.EmbedManagementException;
 import com.workflow.embed.management.infrastructure.persistence.EmbedAccessMapper;
-import com.workflow.embed.management.infrastructure.persistence.EmbedAccessMapper.CatalogGrant;
-import com.workflow.embed.management.infrastructure.persistence.EmbedAccessMapper.CatalogOption;
 import com.workflow.embed.management.infrastructure.persistence.EmbedAccessMapper.EntityOption;
 import com.workflow.embed.management.infrastructure.persistence.EmbedAccessMapper.Grant;
 import com.workflow.embed.management.infrastructure.persistence.EmbedAccessMapper.Setting;
@@ -19,7 +17,6 @@ import com.workflow.port.system.CurrentActorPort;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,7 +35,6 @@ import org.springframework.util.StringUtils;
 @Service
 @ConditionalOnProperty(prefix = "workflow.embed", name = "enabled", havingValue = "true")
 public class EmbedAccessService implements EmbedResourceCatalogPort {
-    public static final String ALL = "*";
     public static final String KEY_CONTEXT = "embed-identity-key";
     private static final Pattern SOURCE = Pattern.compile("[a-zA-Z0-9_.-]{1,64}");
 
@@ -80,53 +76,24 @@ public class EmbedAccessService implements EmbedResourceCatalogPort {
         return new PageResult<>(records, page.getTotal(), page.getCurrent(), page.getSize());
     }
 
-    /** 可选项来自与运行时相同的发布表，草稿不进入可授权清单。 */
-    public List<Target> options(String applicationId, String entity) {
-        requireApplication(mapper.findApplication(applicationId));
-        return publishedTargets(entity);
-    }
-
-    /** 先按应用授权和可选的实体编码查询，再展开匹配实体的发布资源。打开时仍会校验 Flow 用户权限。 */
+    /** 枚举已授权实体和可指定的发布列表，打开时再检查映射用户的原生权限。 */
     @Override
     @Transactional(readOnly = true)
     public List<Entity> listResources(String applicationId, long applicationVersion, String entityCode) {
-        var grants = mapper.activeCatalogGrants(applicationId, applicationVersion,
-                LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC), entityCode);
-        if (grants.isEmpty()) return List.of();
-
-        var byEntity = grants.stream().collect(Collectors.groupingBy(CatalogGrant::entityCode,
-                LinkedHashMap::new, Collectors.toList()));
-        var entityCodes = List.copyOf(byEntity.keySet());
-        var lists = mapper.catalogLists(entityCodes).stream().collect(Collectors.groupingBy(CatalogOption::entityCode));
-        var forms = mapper.catalogForms(entityCodes).stream().collect(Collectors.groupingBy(CatalogOption::entityCode));
-        return byEntity.entrySet().stream().map(entry -> {
-            String code = entry.getKey();
-            var entityGrants = entry.getValue();
-            var resources = new ArrayList<Resource>();
-            appendResources(resources, lists.getOrDefault(code, List.of()), entityGrants, Surface.LIST, "list:" + code + ":");
-            appendResources(resources, forms.getOrDefault(code, List.of()), entityGrants, Surface.FORM, "form:");
-            return new Entity(code, entityGrants.get(0).entityName(), List.copyOf(resources));
-        }).toList();
-    }
-
-    private static void appendResources(List<Resource> resources, List<CatalogOption> published,
-            List<CatalogGrant> grants, Surface surface, String prefix) {
-        // 整体授权也按入口种类生效，列表授权不能带出同一实体的表单。
-        var allowed = grants.stream().filter(grant -> surface.name().equals(grant.surface()))
-                .map(CatalogGrant::resourceTarget).collect(Collectors.toSet());
-        boolean all = allowed.contains(ALL);
-        for (CatalogOption option : published) {
-            String target = prefix + option.id();
-            if (all || allowed.contains(target)) {
-                resources.add(new Resource(target, option.name(), surface));
-            }
-        }
+        var byEntity = mapper.activeCatalogGrants(applicationId, applicationVersion,
+                        LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC), entityCode).stream()
+                .collect(Collectors.groupingBy(EmbedAccessMapper.CatalogGrant::entityCode,
+                        LinkedHashMap::new, Collectors.toList()));
+        return byEntity.entrySet().stream().map(entry -> new Entity(entry.getKey(),
+                entry.getValue().get(0).entityName(),
+                entry.getValue().stream().filter(row -> row.listKey() != null)
+                        .map(row -> new ListOption(row.listKey(), row.listName())).toList())).toList();
     }
 
     /**
-     * 以一次完整保存替换清单。空目标表示授权整个实体；密钥和来源变更使该应用的既有授权会话失效。
+     * 以一次完整保存替换实体清单；撤回实体或变更接入设置时使对应会话失效。
      * @param applicationId 已注册的接入系统
-     * @param change 期望版本、接入设置和每个实体授权的已发布资源
+     * @param change 期望版本、接入设置和授权实体编码
      * @return 保存后的可回显配置
      */
     @Transactional(rollbackFor = Exception.class)
@@ -140,7 +107,9 @@ public class EmbedAccessService implements EmbedResourceCatalogPort {
             throw new EmbedManagementException(409, "EMBED_CONFIGURATION_CHANGED", "嵌入资源配置已变更，请重新打开");
         }
         var oldGrants = mapper.grants(applicationId);
-        var desired = desiredGrants(applicationId, change.rules());
+        var desired = new java.util.LinkedHashSet<>(change.entityCodes());
+        if (desired.size() != change.entityCodes().size()) throw invalid("同一实体只允许配置一次");
+        desired.forEach(this::requirePublishedEntity);
         if (old == null && desired.isEmpty() && change.sourceCode() == null
                 && change.parentOrigin() == null && change.identityKey() == null) {
             return configuration(null, oldGrants);
@@ -179,16 +148,17 @@ public class EmbedAccessService implements EmbedResourceCatalogPort {
             mapper.updateSetting(next);
         }
         for (Grant grant : oldGrants) {
-            String status = desired.remove(grant.id()) == null ? "DISABLED" : "ACTIVE";
+            String status = !desired.remove(grant.entityCode()) ? "DISABLED" : "ACTIVE";
             if (!status.equals(grant.status()) || (settingsChanged && "ACTIVE".equals(status))) {
                 mapper.updateGrant(grant.id(), status, actor.userId());
             }
         }
-        desired.values().forEach(grant -> {
-            mapper.insertView(grant.id(), grant.surface());
-            mapper.insertGrant(grant.id(), applicationId, grant.entityCode(), grant.resourceTarget(),
-                    "LIST".equals(grant.surface()) ? "[\"LIST_QUERY\"]" : "[\"RECORD_CREATE\",\"RECORD_VIEW\"]",
-                    actor.userId());
+        desired.forEach(entity -> {
+            // 每个实体一条可撤销授权。列表和表单仍独立生成运行快照，避免不同发布版本互相覆盖。
+            String formView = EmbedDirectTarget.viewKey(applicationId, entity, false);
+            mapper.insertView(formView, "FORM");
+            mapper.insertView(EmbedDirectTarget.viewKey(applicationId, entity, true), "LIST");
+            mapper.insertGrant(formView, applicationId, entity, actor.userId());
         });
         Configuration after = configuration(next, mapper.grants(applicationId));
         EmbedManagementSupport.audit(audit, actor, AuditAction.CONFIGURE, "配置应用嵌入资源", "INTEGRATION_APPLICATION",
@@ -203,54 +173,11 @@ public class EmbedAccessService implements EmbedResourceCatalogPort {
         }
     }
 
-    private List<Target> publishedTargets(String entity) {
-        requirePublishedEntity(entity);
-        var targets = new ArrayList<Target>();
-        mapper.publishedLists(entity).forEach(row -> targets.add(new Target("list:" + entity + ":" + row.id(), row.name())));
-        mapper.publishedForms(entity).forEach(row -> targets.add(new Target("form:" + row.id(), row.name())));
-        return targets;
-    }
-
-    private Map<String, Grant> desiredGrants(String applicationId, List<Rule> rules) {
-        var entities = new java.util.HashSet<String>();
-        var result = new LinkedHashMap<String, Grant>();
-        for (Rule rule : rules) {
-            if (!entities.add(rule.entityCode())) {
-                throw invalid("同一实体只允许配置一次");
-            }
-            if (rule.targets().isEmpty()) {
-                requirePublishedEntity(rule.entityCode());
-                // 给两类入口各分配一个运行授权。完整资源坐标仍写入每次打开的运行快照。
-                add(result, applicationId, rule.entityCode(), ALL, true);
-                add(result, applicationId, rule.entityCode(), ALL, false);
-            } else {
-                var published = publishedTargets(rule.entityCode()).stream().map(Target::target).collect(Collectors.toSet());
-                if (!published.containsAll(rule.targets())) {
-                    throw invalid("资源必须属于所选实体，并且已发布");
-                }
-                rule.targets().forEach(target -> add(result, applicationId, rule.entityCode(), target, target.startsWith("list:")));
-            }
-        }
-        return result;
-    }
-
-    private static void add(Map<String, Grant> grants, String application, String entity, String target, boolean list) {
-        String key = EmbedDirectTarget.viewKey(application, entity, target, list);
-        grants.put(key, new Grant(key, entity, target, list ? "LIST" : "FORM", "ACTIVE"));
-    }
-
     private static Configuration configuration(Setting setting, List<Grant> grants) {
         var settings = setting == null ? new Settings(0, null, null, false)
                 : new Settings(setting.editVersion(), setting.sourceCode(), setting.parentOrigin(), true);
-        var byEntity = new LinkedHashMap<String, List<String>>();
-        for (Grant grant : grants) {
-            if ("ACTIVE".equals(grant.status())) {
-                var targets = byEntity.computeIfAbsent(grant.entityCode(), ignored -> new ArrayList<>());
-                if (!ALL.equals(grant.resourceTarget())) targets.add(grant.resourceTarget());
-            }
-        }
-        return new Configuration(settings, byEntity.entrySet().stream()
-                .map(entry -> new Rule(entry.getKey(), List.copyOf(entry.getValue()))).toList());
+        return new Configuration(settings, grants.stream().filter(grant -> "ACTIVE".equals(grant.status()))
+                .map(Grant::entityCode).toList());
     }
 
     private static void requireApplication(String id) {
@@ -261,14 +188,12 @@ public class EmbedAccessService implements EmbedResourceCatalogPort {
         return new EmbedManagementException(422, "EMBED_CONFIGURATION_INVALID", message);
     }
 
-    public record Change(long expectedVersion, String sourceCode, String parentOrigin, String identityKey, List<Rule> rules) {
+    public record Change(long expectedVersion, String sourceCode, String parentOrigin, String identityKey, List<String> entityCodes) {
         @Override
         public String toString() {
             return "Change[expectedVersion=" + expectedVersion + "]";
         }
     }
-    public record Rule(String entityCode, List<String> targets) {}
-    public record Target(String target, String name) {}
     public record Settings(long version, String sourceCode, String parentOrigin, boolean keyConfigured) {}
-    public record Configuration(Settings settings, List<Rule> rules) {}
+    public record Configuration(Settings settings, List<String> entityCodes) {}
 }

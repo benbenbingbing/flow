@@ -49,8 +49,7 @@ public interface EmbedSessionExchangeMapper {
                    l.status AS launch_status, l.expires_at, l.consumed_at, l.revoked_at,
                    l.trace_id, l.request_id, l.create_time,
                    g.max_session_seconds,
-                   r.capabilities_json AS release_capabilities_json,
-                   g.capability_ceiling_json AS grant_capabilities_json
+                   r.capabilities_json AS release_capabilities_json
               FROM embed_launch l
               JOIN embed_application_grant g ON g.id = l.grant_id
               JOIN embed_view_release r ON r.id = l.view_release_id

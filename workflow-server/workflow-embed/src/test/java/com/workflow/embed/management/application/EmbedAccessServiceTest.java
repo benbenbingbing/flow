@@ -17,8 +17,7 @@ import com.workflow.embed.management.api.error.EmbedManagementException;
 import com.workflow.embed.management.infrastructure.persistence.EmbedAccessMapper;
 import com.workflow.embed.management.security.ExactOriginPolicy;
 import com.workflow.port.embed.EmbedResourceCatalogPort.Entity;
-import com.workflow.port.embed.EmbedResourceCatalogPort.Resource;
-import com.workflow.port.embed.EmbedResourceCatalogPort.Surface;
+import com.workflow.port.embed.EmbedResourceCatalogPort.ListOption;
 import com.workflow.port.platform.SystemOperationLogPort;
 import com.workflow.port.system.CurrentActorPort;
 import com.workflow.port.system.model.identity.CurrentActor;
@@ -63,83 +62,48 @@ class EmbedAccessServiceTest {
     }
 
     @Test
-    void savingOnlyAnEntityPersistsListAndFormWildcards() {
-        String list = EmbedDirectTarget.viewKey(APP, ENTITY, "*", true);
-        String form = EmbedDirectTarget.viewKey(APP, ENTITY, "*", false);
-        when(mapper.grants(APP)).thenReturn(List.of(), List.of(
-                new EmbedAccessMapper.Grant(list, ENTITY, "*", "LIST", "ACTIVE"),
-                new EmbedAccessMapper.Grant(form, ENTITY, "*", "FORM", "ACTIVE")));
+    void storesOneEntityGrantForBothPublishedPageTypes() {
+        String list = EmbedDirectTarget.viewKey(APP, ENTITY, true);
+        String form = EmbedDirectTarget.viewKey(APP, ENTITY, false);
+        when(mapper.grants(APP)).thenReturn(List.of(), List.of(new EmbedAccessMapper.Grant(form, ENTITY, "ACTIVE")));
 
-        var rule = new EmbedAccessService.Rule(ENTITY, List.of());
-        assertEquals(List.of(rule), service.save(APP, change(List.of(rule))).rules());
-        verify(mapper).insertGrant(list, APP, ENTITY, "*", "[\"LIST_QUERY\"]", "admin");
-        verify(mapper).insertGrant(form, APP, ENTITY, "*", "[\"RECORD_CREATE\",\"RECORD_VIEW\"]", "admin");
-        verify(mapper, never()).publishedLists(ENTITY);
-        verify(mapper, never()).publishedForms(ENTITY);
+        assertEquals(List.of(ENTITY), service.save(APP, change(List.of(ENTITY))).entityCodes());
+        verify(mapper).insertGrant(form, APP, ENTITY, "admin");
+        verify(mapper).insertView(form, "FORM");
+        verify(mapper).insertView(list, "LIST");
     }
 
     @Test
-    void removingAnEntityDisablesItsExistingGrants() {
-        String list = EmbedDirectTarget.viewKey(APP, ENTITY, "*", true);
-        when(mapper.grants(APP)).thenReturn(
-                List.of(new EmbedAccessMapper.Grant(list, ENTITY, "*", "LIST", "ACTIVE")), List.of());
-
-        assertEquals(List.of(), service.save(APP, change(List.of())).rules());
-        verify(mapper).updateGrant(list, "DISABLED", "admin");
+    void removingAnEntityDisablesItsGrant() {
+        String key = EmbedDirectTarget.viewKey(APP, ENTITY, false);
+        when(mapper.grants(APP)).thenReturn(List.of(new EmbedAccessMapper.Grant(key, ENTITY, "ACTIVE")), List.of());
+        assertEquals(List.of(), service.save(APP, change(List.of())).entityCodes());
+        verify(mapper).updateGrant(key, "DISABLED", "admin");
     }
 
     @Test
-    void rejectsExplicitTargetsOutsideTheSelectedEntity() {
-        when(mapper.publishedForms(ENTITY)).thenReturn(List.of(new EmbedAccessMapper.Option("order-form", "订单")));
-        var rule = new EmbedAccessService.Rule(ENTITY, List.of("form:invoice-form"));
-
-        assertEquals(422, assertThrows(EmbedManagementException.class, () -> service.save(APP, change(List.of(rule)))).status());
+    void rejectsDuplicateOrUnpublishedEntities() {
+        assertEquals(422, assertThrows(EmbedManagementException.class,
+                () -> service.save(APP, change(List.of(ENTITY, ENTITY)))).status());
+        assertEquals(422, assertThrows(EmbedManagementException.class,
+                () -> service.save(APP, change(List.of("unpublished")))).status());
     }
 
     @Test
-    void catalogExpandsEachEntityAgainstItsOwnCurrentPublishedResources() {
-        var invoices = new EmbedAccessMapper.CatalogGrant("invoices", "发票", "form:invoice", "FORM");
-        var orders = new EmbedAccessMapper.CatalogGrant("orders", "订单", "*", "LIST");
-        var orderForms = new EmbedAccessMapper.CatalogGrant("orders", "订单", "*", "FORM");
-        var empty = new EmbedAccessMapper.CatalogGrant("empty", "空实体", "*", "LIST");
-        var entityCodes = List.of("invoices", "orders", "empty");
-        when(mapper.activeCatalogGrants(eq(APP), eq(7L), any(), isNull()))
-                .thenReturn(List.of(invoices, orders, orderForms, empty));
-        when(mapper.catalogLists(entityCodes)).thenReturn(List.of(
-                new EmbedAccessMapper.CatalogOption("orders", "main", "订单列表"),
-                new EmbedAccessMapper.CatalogOption("invoices", "main", "发票列表")));
-        when(mapper.catalogForms(entityCodes)).thenReturn(List.of(
-                new EmbedAccessMapper.CatalogOption("orders", "order", "订单表单"),
-                new EmbedAccessMapper.CatalogOption("orders", "new-order", "新发布的订单表单"),
-                new EmbedAccessMapper.CatalogOption("empty", "ungranted", "未授权表单"),
-                new EmbedAccessMapper.CatalogOption("invoices", "invoice", "发票表单"),
-                new EmbedAccessMapper.CatalogOption("invoices", "other", "其他发票表单")));
-
-        assertEquals(List.of(
-                new Entity("invoices", "发票", List.of(new Resource("form:invoice", "发票表单", Surface.FORM))),
-                new Entity("orders", "订单", List.of(
-                        new Resource("list:orders:main", "订单列表", Surface.LIST),
-                        new Resource("form:order", "订单表单", Surface.FORM),
-                        new Resource("form:new-order", "新发布的订单表单", Surface.FORM))),
-                new Entity("empty", "空实体", List.of())), service.listResources(APP, 7L, null));
-    }
-
-    @Test
-    void expandsOnlyTheMatchingAuthorizedEntity() {
-        var grant = new EmbedAccessMapper.CatalogGrant(ENTITY, "订单", "form:order", "FORM");
-        when(mapper.activeCatalogGrants(eq(APP), eq(7L), any(), eq(ENTITY))).thenReturn(List.of(grant));
-        when(mapper.catalogForms(List.of(ENTITY))).thenReturn(List.of(
-                new EmbedAccessMapper.CatalogOption(ENTITY, "order", "订单表单"),
-                new EmbedAccessMapper.CatalogOption(ENTITY, "another-order", "其他订单表单")));
-
-        assertEquals(List.of(new Entity(ENTITY, "订单", List.of(new Resource("form:order", "订单表单", Surface.FORM)))),
-                service.listResources(APP, 7L, ENTITY));
+    void catalogReturnsOnlyTheMatchingAuthorizedEntity() {
+        var defaultList = new EmbedAccessMapper.CatalogGrant(ENTITY, "订单", "orders", "订单列表");
+        var picker = new EmbedAccessMapper.CatalogGrant(ENTITY, "订单", "picker", "选择订单");
+        var formOnly = new EmbedAccessMapper.CatalogGrant("form_only", "仅有表单", null, null);
+        when(mapper.activeCatalogGrants(eq(APP), eq(7L), any(), eq(ENTITY))).thenReturn(List.of(defaultList, picker));
+        when(mapper.activeCatalogGrants(eq(APP), eq(7L), any(), isNull())).thenReturn(List.of(defaultList, picker, formOnly));
+        var order = new Entity(ENTITY, "订单", List.of(
+                new ListOption("orders", "订单列表"), new ListOption("picker", "选择订单")));
+        assertEquals(List.of(order), service.listResources(APP, 7L, ENTITY));
+        assertEquals(List.of(order, new Entity("form_only", "仅有表单", List.of())), service.listResources(APP, 7L, null));
         assertEquals(List.of(), service.listResources(APP, 7L, "invoices"));
-        verify(mapper).catalogLists(List.of(ENTITY));
-        verify(mapper).catalogForms(List.of(ENTITY));
     }
 
-    private EmbedAccessService.Change change(List<EmbedAccessService.Rule> rules) {
-        return new EmbedAccessService.Change(2, "partners", ORIGIN, null, rules);
+    private EmbedAccessService.Change change(List<String> entities) {
+        return new EmbedAccessService.Change(2, "partners", ORIGIN, null, entities);
     }
 }

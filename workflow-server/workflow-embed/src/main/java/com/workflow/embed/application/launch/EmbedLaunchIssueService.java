@@ -19,7 +19,6 @@ import com.workflow.embed.domain.EmbedFlowUser;
 import com.workflow.embed.domain.EmbedLaunchConfiguration;
 import com.workflow.embed.domain.PersistedEmbedLaunch;
 import com.workflow.embed.infrastructure.config.EmbedProperties;
-import com.workflow.embed.management.application.EmbedAccessService;
 import com.workflow.embed.management.application.EmbedDirectTargetService;
 import com.workflow.embed.management.infrastructure.persistence.EmbedAccessMapper;
 import com.workflow.port.embed.EmbedDirectLaunchPort;
@@ -39,7 +38,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 对已认证应用校验具体资源及加密用户身份，并将签发结果固定为一次性 Launch。 */
+/** 对已认证应用校验实体授权及加密用户身份，并将签发结果固定为一次性 Launch。 */
 @Service
 @ConditionalOnProperty(prefix = "workflow.embed", name = "enabled", havingValue = "true")
 public class EmbedLaunchIssueService implements EmbedDirectLaunchPort {
@@ -109,22 +108,21 @@ public class EmbedLaunchIssueService implements EmbedDirectLaunchPort {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public List<String> recordEntryOptions(EmbedApplicationActor actor, long version, RecordRequest request) {
-        var target = EmbedDirectTarget.parse(request.target(), request.recordId(), "VIEW", null);
-        var authorized = authorize(actor, version, target, request.target(), request.parentOrigin(),
+        var target = EmbedDirectTarget.parse(request.entityCode(), request.recordId(), "VIEW", null, null);
+        var authorized = authorize(actor, version, target, target.requestBinding(true), request.parentOrigin(),
                 request.identityEnvelope());
-        return targets.recordEntryOptions(target, authorized.entity(), authorized.user(),
-                Objects.requireNonNullElse(actor.requestId(), "embed-form-options"));
+        return targets.recordEntryOptions(target, authorized.user(),
+                Objects.requireNonNullElse(actor.requestId(), "embed-record-options"));
     }
 
     private Issued issue(EmbedApplicationActor actor, long version, Request request, EmbedAuditCorrelation correlation) {
-        var target = EmbedDirectTarget.parse(request.target(), request.recordId(), request.mode(), request.taskId());
-        var authorized = authorize(actor, version, target, request.target(), request.parentOrigin(),
+        var target = EmbedDirectTarget.parse(request.entityCode(), request.recordId(), request.mode(), request.listKey(), request.taskId());
+        var authorized = authorize(actor, version, target, target.requestBinding(false), request.parentOrigin(),
                 request.identityEnvelope());
         var current = authorized.configuration();
         var user = authorized.user();
         Instant now = authorized.verifiedAt();
         String launchId = ids.nextLaunchId();
-        // 物化前用发布源重新核对表单归属，防止签发时使用了另一实体的授权。
         var prepared = targets.materialize(target, current.view().id(), user, launchId, now,
                 request.parameters() == null ? Map.of() : request.parameters());
         if (!authorized.entity().equals(prepared.entityCode())) throw denied();
@@ -145,31 +143,21 @@ public class EmbedLaunchIssueService implements EmbedDirectLaunchPort {
     }
 
     private AuthorizedTarget authorize(EmbedApplicationActor actor, long version, EmbedDirectTarget target,
-            String coordinate, String parentOrigin, String envelope) {
+            String requestBinding, String parentOrigin, String envelope) {
         Instant now = clock.instant();
         String origin = EmbedOriginNormalizer.normalize(parentOrigin);
-        String entity = targets.publishedEntity(target);
-        if (entity == null) throw denied();
-        boolean isList = target.mode() == EmbedEntryMode.LIST;
-        String explicitKey = EmbedDirectTarget.viewKey(actor.applicationId(), entity, coordinate, isList);
-        String entityKey = EmbedDirectTarget.viewKey(actor.applicationId(), entity, EmbedAccessService.ALL, isList);
-        Instant preflightTime = now;
-        var preflight = configurations.find(actor.applicationId(), explicitKey, preflightTime)
-                .filter(config -> config.grant().isActiveAt(preflightTime))
-                .or(() -> configurations.find(actor.applicationId(), entityKey, preflightTime))
-                .orElseThrow(EmbedLaunchIssueService::denied);
-        requireActive(preflight, now);
-
+        String entity = target.entityCode();
+        String viewKey = EmbedDirectTarget.viewKey(actor.applicationId(), entity, target.mode() == EmbedEntryMode.LIST);
         if (access.lockApplication(actor.applicationId()) == null) throw denied();
         var setting = access.lockSetting(actor.applicationId());
-        var current = configurations.lockForUpdate(actor.applicationId(), preflight.view().viewKey(), now)
+        var current = configurations.lockForUpdate(actor.applicationId(), entity, viewKey, now)
                 .orElseThrow(EmbedLaunchIssueService::denied);
         requireActive(current, now);
         if (setting == null || !origin.equals(setting.parentOrigin()) || current.application().version() != version) {
             throw denied();
         }
         now = clock.instant();
-        var proof = identity.open(setting, envelope, coordinate, origin, now);
+        var proof = identity.open(setting, envelope, requestBinding, origin, now);
         if (!replay.claim(actor.applicationId(), digest.sha256(proof.jti()), proof.expiresAt(), now)) {
             throw new EmbedException(403, EmbedErrorCode.EMBED_IDENTITY_ASSERTION_INVALID, "Identity envelope was already used");
         }

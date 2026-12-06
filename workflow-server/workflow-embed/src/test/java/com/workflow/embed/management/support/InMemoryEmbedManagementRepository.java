@@ -40,11 +40,4 @@ public class InMemoryEmbedManagementRepository implements EmbedManagementReposit
             SurfaceType surfaceType, JsonNode target, JsonNode releasePolicy) {
         return resolvedResource;
     }
-
-    @Override
-    public String findPublishedFormEntityCode(String formId) {
-        return resolvedResource != null && java.util.Objects.equals(formId, resolvedResource.defaultFormId())
-                ? resolvedResource.entityCode() : null;
-    }
-
 }

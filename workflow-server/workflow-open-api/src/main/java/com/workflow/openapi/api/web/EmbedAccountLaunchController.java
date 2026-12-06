@@ -30,7 +30,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 宿主后端以机器凭据认证，提交加密用户身份和已发布的 Embed 目标。 */
+/** 宿主后端以机器凭据认证，提交实体、操作和加密的用户身份，由 Flow 解析发布入口。 */
 @RestController
 @OpenIntegrationEndpoint
 @AuthenticatedApi(objectAuthorization = true)
@@ -38,15 +38,15 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class EmbedAccountLaunchController {
     public static final String PATH = "/api/open/v1/embed-account-launches";
-    public static final String RECORD_OPTIONS_PATH = "/api/open/v1/embed-account-form-entry-options";
+    public static final String RECORD_OPTIONS_PATH = "/api/open/v1/embed-account-record-entry-options";
     public static final String RESOURCES_PATH = "/api/open/v1/embed-account-resources";
     private final EmbedDirectLaunchPort launches;
     private final EmbedResourceCatalogPort resources;
 
     /**
-     * 返回机器凭据所属系统的资源目录，调用方据此展示可选实体和页面。
+     * 返回机器凭据所属系统的实体目录，以及供 LIST 指定的已发布列表。
      * @param entityCode 完整实体编码，省略时查询全部授权实体
-     * @return 授权且已发布的实体及其资源，无匹配时返回空目录
+     * @return 已授权实体及其列表，无匹配时返回空目录
      */
     @GetMapping(path = RESOURCES_PATH)
     public ResponseEntity<OpenApiResponse<ResourceCatalog>> listResources(
@@ -65,7 +65,7 @@ public class EmbedAccountLaunchController {
     /**
      * 为已认证应用创建 Launch，保持现有 SDK 的输入和不可缓存响应。
      *
-     * @param body 目标坐标、父 Origin 和外部人员加密凭证
+     * @param body 实体、操作、按需提供的目标参数、父 Origin 和外部人员加密凭证
      * @param client 专用 Basic 安全链建立的应用主身份
      * @param request 当前请求，用于关联签发审计
      * @return 一次性 Launch 和服务端生成的 channelId
@@ -79,8 +79,8 @@ public class EmbedAccountLaunchController {
                         CorrelationContext.requestId(request)),
                 client.applicationVersion(),
                 new EmbedDirectLaunchPort.Request(
-                        body.target(), body.parentOrigin(), body.identityEnvelope(), body.recordId(),
-                        body.mode(), body.taskId(), body.parameters()));
+                        body.entityCode(), body.parentOrigin(), body.identityEnvelope(), body.recordId(),
+                        body.mode(), body.listKey(), body.taskId(), body.parameters()));
         var launch = result.launch();
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
                 .body(OpenApiResponse.success(201, "created",
@@ -96,41 +96,42 @@ public class EmbedAccountLaunchController {
         var actor = new EmbedApplicationActor(client.applicationId(), client.clientId(), traceId,
                 CorrelationContext.requestId(request));
         var modes = launches.recordEntryOptions(actor, client.applicationVersion(), new EmbedDirectLaunchPort.RecordRequest(
-                body.target(), body.parentOrigin(), body.identityEnvelope(), body.recordId()));
+                body.entityCode(), body.parentOrigin(), body.identityEnvelope(), body.recordId()));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(OpenApiResponse.success(200, "ok", new RecordEntryOptions(modes), traceId));
     }
 
     public record RecordOptionsRequest(
-            @NotBlank @Size(max = 69) String target,
+            @NotBlank @Size(max = 100) String entityCode,
             @NotBlank @Size(max = 255) String parentOrigin,
             @NotBlank @Size(max = 4096) String identityEnvelope,
             @NotBlank @Size(max = 64) String recordId) {
         @Override
         public String toString() {
-            return "RecordOptionsRequest[target=" + target + "]";
+            return "RecordOptionsRequest[entityCode=" + entityCode + "]";
         }
 
         @JsonAnySetter
         public void rejectUnknownField(String name, Object value) {
-            throw new IllegalArgumentException("Form entry options request contains unsupported fields");
+            throw new IllegalArgumentException("Record entry options request contains unsupported fields");
         }
     }
 
     public record RecordEntryOptions(List<String> modes) {}
 
     public record LaunchRequest(
-            @NotBlank @Size(max = 206) String target,
+            @NotBlank @Size(max = 100) String entityCode,
             @NotBlank @Size(max = 255) String parentOrigin,
             @NotBlank @Size(max = 4096) String identityEnvelope,
             @Size(max = 64) String recordId,
-            @Size(max = 16) String mode,
+            @NotBlank @Size(max = 16) String mode,
+            @Size(max = 100) String listKey,
             @Size(max = 128) String taskId,
             @Size(max = 32) java.util.Map<String, Object> parameters) {
 
         @Override
         public String toString() {
-            return "LaunchRequest[target=" + target + ", mode=" + mode + "]";
+            return "LaunchRequest[entityCode=" + entityCode + ", mode=" + mode + "]";
         }
 
         /** 拒绝客户端提供 Flow 用户 ID、权限、发布版本及其他未声明字段。 */

@@ -20,22 +20,18 @@ public interface EmbedDirectLaunchPort {
     /** 返回当前映射用户可用的记录打开方式。查询凭证只使用一次，正式签发须重新生成。 */
     List<String> recordEntryOptions(EmbedApplicationActor application, long applicationVersion, RecordRequest request);
 
-    record RecordRequest(String target, String parentOrigin, String identityEnvelope, String recordId) {
+    record RecordRequest(String entityCode, String parentOrigin, String identityEnvelope, String recordId) {
         @Override
         public String toString() {
-            return "RecordRequest[target=" + target + "]";
+            return "RecordRequest[entityCode=" + entityCode + "]";
         }
     }
 
-    record Request(String target, String parentOrigin, String identityEnvelope, String recordId,
-            String mode, String taskId, java.util.Map<String, Object> parameters) {
+    record Request(String entityCode, String parentOrigin, String identityEnvelope, String recordId,
+            String mode, String listKey, String taskId, java.util.Map<String, Object> parameters) {
         @Override
         public String toString() {
-            return "Request[target=" + target + ", mode=" + mode + "]";
-        }
-
-        public Request(String target, String parentOrigin, String identityEnvelope, String recordId) {
-            this(target, parentOrigin, identityEnvelope, recordId, null, null, null);
+            return "Request[entityCode=" + entityCode + ", mode=" + mode + "]";
         }
     }
 

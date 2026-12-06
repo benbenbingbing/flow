@@ -49,26 +49,6 @@ public class MyBatisEmbedLaunchPersistenceAdapter implements
     }
 
     /**
-     * 查询嵌入式启动记录配置；结果供调用方展示或继续处理。
-     *
-     * @param applicationId 应用ID，后续用于查询MyBatis嵌入式启动记录持久化时定位或关联目标
-     * @param viewKey 视图键，后续用于授权校验、关联或幂等去重
-     * @param now 当前时间，供本方法查询MyBatis嵌入式启动记录持久化时使用
-     * @return 匹配的MyBatis嵌入式启动记录持久化；未找到时为空
-     */
-    @Override
-    public Optional<EmbedLaunchConfiguration> find(
-            String applicationId,
-            String viewKey,
-            Instant now) {
-        try {
-            return configuration(mapper.findConfiguration(applicationId, viewKey));
-        } catch (DataAccessException error) {
-            throw unavailable(error);
-        }
-    }
-
-    /**
      * 锁定更新；避免后续并发处理覆盖状态。
      *
      * @param applicationId 应用ID，后续用于锁定更新时定位或关联目标
@@ -79,10 +59,11 @@ public class MyBatisEmbedLaunchPersistenceAdapter implements
     @Override
     public Optional<EmbedLaunchConfiguration> lockForUpdate(
             String applicationId,
+            String entityCode,
             String viewKey,
             Instant now) {
         try {
-            return configuration(mapper.lockConfiguration(applicationId, viewKey));
+            return configuration(mapper.lockConfiguration(applicationId, entityCode, viewKey));
         } catch (DataAccessException error) {
             throw unavailable(error);
         }
@@ -188,8 +169,7 @@ public class MyBatisEmbedLaunchPersistenceAdapter implements
                         row.viewId(), row.viewKey(), row.viewSurfaceType(), row.viewStatus(),
                         row.viewSecurityVersion()),
                 new EmbedGrantSnapshot(
-                        row.grantId(), row.applicationId(), row.viewId(), row.grantStatus(),
-                        row.capabilityCeilingJson(),
+                        row.grantId(), row.grantStatus(),
                         row.maxSessionSeconds(),
                         instant(row.grantExpiresAt()), row.grantSecurityVersion())));
     }

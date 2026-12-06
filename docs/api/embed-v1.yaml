@@ -173,7 +173,7 @@ paths:
         第三方后端以应用 Client ID/Secret 认证，从自己的登录会话取得 `externalUserId`。
         宿主使用应用的身份加密密钥生成 `identityEnvelope`。Flow 解密后按应用配置的用户来源
         和外部用户 ID 查找已同步且启用的 Flow 用户，并校验目标发布状态、应用授权和用户权限。
-        只选择实体时允许该实体下所有已发布表单和列表。具体资源授权仅覆盖保存的坐标。
+        授权按实体配置。列表省略 listKey 时使用已发布的默认列表。表单由 Flow 按操作、记录和待办确定。
         表单支持新建、查看、编辑和审批。多条可办理待办由 iframe 展示选择；明确传入 taskId 时固定该待办。
         宿主可先查询指定记录的可用方式，正式打开时仍会重新检查记录权限和待办状态。
       security:
@@ -187,7 +187,9 @@ paths:
             schema:
               $ref: '#/components/schemas/EmbedAccountLaunchRequest'
             example:
-              target: list:work_order:supplier_open
+              entityCode: work_order
+              mode: LIST
+              listKey: supplier_open
               parentOrigin: https://portal.partner.example
               identityEnvelope: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       responses:
@@ -224,12 +226,11 @@ paths:
       tags:
         - Machine launch
       operationId: listEmbedAccountResources
-      summary: 查询当前接入系统获准嵌入的实体、表单和列表
+      summary: 查询当前接入系统获准嵌入的实体
       description: |
-        宿主后端使用接入系统的 Client ID 和 Client Secret 查询。只返回该系统的有效授权及当前已发布资源。
-        省略 entityCode 时返回全部授权实体，传入完整编码时只返回匹配的一个实体及其授权资源。
-        整体授权会包含该实体当前已发布的表单和列表。实体不存在、未发布或未授权时，entities 为空数组。
-        宿主可以使用返回的 target 启动嵌入，正式打开时 Flow 会校验加密用户身份和用户权限。
+        宿主后端使用接入系统的 Client ID 和 Client Secret 查询。省略 entityCode 时返回全部授权实体，
+        传入完整编码时只返回匹配的实体。实体不存在或未授权时，entities 为空数组。
+        每个实体包含已发布列表，可用 listKey 指定打开。正式打开时 Flow 会校验加密用户身份和用户权限。
       security:
         - embedAccountBasic: []
       parameters:
@@ -270,16 +271,16 @@ paths:
         '503':
           $ref: '#/components/responses/TemporarilyUnavailable'
 
-  /api/open/v1/embed-account-form-entry-options:
+  /api/open/v1/embed-account-record-entry-options:
     post:
       tags:
         - Machine launch
-      operationId: queryEmbedAccountFormEntryOptions
-      summary: 查询当前用户对指定表单记录可用的打开方式
+      operationId: queryEmbedAccountRecordEntryOptions
+      summary: 查询当前用户对指定实体记录可用的打开方式
       description: |
-        由宿主后端发起。Flow 检查应用授权、独立生成的加密身份凭证、当前表单发布版本、记录读取权限和可用待办。
+        由宿主后端发起。Flow 检查应用授权、独立生成的加密身份凭证、记录权限、匹配的表单发布版本和可用待办。
         可读记录返回 VIEW；原生编辑权限生效时返回 EDIT；当前用户有可办理待办时返回 APPROVE。
-        查询不会创建 Launch 或会话。查询和正式签发各使用一份新的身份密文。无法查看记录时返回 403。
+        查询不会创建 Launch 或会话。查询和正式签发各使用一份新的身份密文。没有可用方式时返回空数组。
       security:
         - embedAccountBasic: []
       parameters:
@@ -289,7 +290,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/EmbedAccountFormEntryOptionsRequest'
+              $ref: '#/components/schemas/EmbedAccountRecordEntryOptionsRequest'
       responses:
         '200':
           description: 当前可用的记录打开方式
@@ -299,7 +300,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/EmbedAccountFormEntryOptionsEnvelope'
+                $ref: '#/components/schemas/EmbedAccountRecordEntryOptionsEnvelope'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -309,7 +310,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
         '403':
-          description: 应用、身份或记录权限校验失败
+          description: 应用、身份或实体授权校验失败
           content:
             application/json:
               schema:
@@ -923,38 +924,34 @@ components:
               type: array
               items:
                 type: object
-                required: [entityCode, entityName, resources]
+                required: [entityCode, entityName, lists]
                 properties:
                   entityCode: { type: string }
                   entityName: { type: string }
-                  resources:
+                  lists:
                     type: array
+                    description: 可供宿主展示的已发布列表。无列表时为空数组。
                     items:
                       type: object
-                      required: [target, name, surfaceType]
+                      required: [listKey, listName]
                       properties:
-                        target:
-                          $ref: '#/components/schemas/EmbedAccountLaunchRequest/properties/target'
-                        name: { type: string }
-                        surfaceType:
-                          type: string
-                          enum: [LIST, FORM]
+                        listKey: { type: string, description: 指定 LIST 入口时传入的列表编码。 }
+                        listName: { type: string, description: 列表显示名称。 }
         traceId: { type: string }
-    EmbedAccountFormEntryOptionsRequest:
+    EmbedAccountRecordEntryOptionsRequest:
       type: object
-      required: [target, parentOrigin, identityEnvelope, recordId]
+      required: [entityCode, parentOrigin, identityEnvelope, recordId]
       additionalProperties: false
       properties:
-        target:
-          type: string
-          pattern: '^form:[A-Za-z0-9_.-]{1,64}$'
+        entityCode:
+          $ref: '#/components/schemas/EmbedAccountLaunchRequest/properties/entityCode'
         parentOrigin:
           $ref: '#/components/schemas/EmbedAccountLaunchRequest/properties/parentOrigin'
         identityEnvelope:
           $ref: '#/components/schemas/EmbedAccountLaunchRequest/properties/identityEnvelope'
         recordId:
           $ref: '#/components/schemas/EmbedAccountLaunchRequest/properties/recordId'
-    EmbedAccountFormEntryOptionsEnvelope:
+    EmbedAccountRecordEntryOptionsEnvelope:
       type: object
       required: [code, message, errorCode, data, traceId]
       properties:
@@ -967,7 +964,6 @@ components:
           properties:
             modes:
               type: array
-              minItems: 1
               uniqueItems: true
               items:
                 type: string
@@ -975,12 +971,16 @@ components:
         traceId: { type: string }
     EmbedAccountLaunchRequest:
       type: object
-      required: [target, parentOrigin, identityEnvelope]
+      required: [entityCode, mode, parentOrigin, identityEnvelope]
       properties:
-        target:
+        entityCode:
           type: string
-          pattern: '^(list:[A-Za-z0-9_.-]{1,100}:[A-Za-z0-9_.-]{1,100}|form:[A-Za-z0-9_.-]{1,64})$'
-          description: 列表为 list:<entityCode>:<listKey>，表单为 form:<formId>
+          pattern: '^[A-Za-z0-9_.-]{1,100}$'
+          description: 当前应用已获准嵌入的实体编码。
+        listKey:
+          type: string
+          pattern: '^[A-Za-z0-9_.-]{1,100}$'
+          description: 仅 LIST 接受。指定实体下的已发布列表编码，省略时打开默认列表。
         parentOrigin:
           type: string
           format: uri
@@ -993,18 +993,20 @@ components:
           pattern: '^[A-Za-z0-9_-]+$'
           description: |
             AES-256-GCM 信封，Base64URL 无填充。二进制依次包含 12 字节随机 IV、密文、16 字节认证标签。
-            AAD 为 UTF-8 的 flow-embed-identity/1 加一个换行，再连接接入系统 ID。
-            明文为 UTF-8 JSON，字段为 externalUserId、target、parentOrigin、jti、expiresAt。
-            externalUserId 取自宿主后端的当前登录用户；target 和 parentOrigin 须与请求一致。
+            AAD 为 UTF-8 的 flow-embed-identity/2 加一个换行，再连接接入系统 ID。
+            明文为 UTF-8 JSON，字段为 externalUserId、requestBinding、parentOrigin、jti、expiresAt。
+            externalUserId 取自宿主后端的当前登录用户，parentOrigin 须与请求一致。
+            正式签发的 requestBinding 依次用 LF 连接 OPEN、entityCode、mode、recordId、listKey、taskId。
+            查询记录打开方式时依次连接 OPTIONS、entityCode、recordId。省略值保留为空字符串。
             jti 每次生成新 UUID；expiresAt 为当前时间之后最多 60 秒的整数 Unix 秒。
         recordId:
           type: string
           pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$'
-          description: Flow 记录 ID。查看、编辑、审批必填，新建必须省略。
+          description: Flow 记录 ID。查看、编辑、审批必填，列表和新建须省略。
         mode:
           type: string
           enum: [LIST, CREATE, VIEW, EDIT, APPROVE]
-          description: 省略时，列表沿用 LIST，表单根据是否提供 recordId 选择 VIEW 或 CREATE。
+          description: 打开方式，由 Flow 根据当前记录、待办及权限选择表单。
         taskId:
           type: string
           pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$'
@@ -1016,41 +1018,26 @@ components:
           additionalProperties: true
       allOf:
         - if:
-            required: [recordId]
-          then:
-            properties:
-              target:
-                pattern: '^form:'
-        - if:
-            required: [mode]
             properties:
               mode: { enum: [VIEW, EDIT, APPROVE] }
           then:
             required: [recordId]
-        - if:
-            required: [mode]
-            properties:
-              mode: { const: CREATE }
-          then:
+          else:
             not: { required: [recordId] }
         - if:
-            required: [mode]
-            properties:
-              mode: { const: LIST }
+            required: [listKey]
           then:
             properties:
-              target: { pattern: '^list:' }
+              mode: { const: LIST }
         - if:
             properties:
-              target: { pattern: '^list:' }
+              mode: { const: LIST }
           then:
             properties:
-              mode: { const: LIST }
               parameters: { maxProperties: 0 }
         - if:
             required: [taskId]
           then:
-            required: [mode]
             properties:
               mode: { const: APPROVE }
       additionalProperties: false

@@ -104,9 +104,10 @@ public class EntityEmbedNativeFormAccessAdapter
     @Override
     public void requireEditAction(Target target, String recordId) {
         RuntimeForm runtime = resolve(target);
-        EntityDataDTO row = dataActionService.getDetailReadOnly(
-                target.entityCode(), recordId, target.listKey(), pinnedListReleaseContext(target));
-        if (row == null || !Objects.equals(row.getId(), recordId)) {
+        EntityDataDTO row = dataActionService.findDetailReadOnly(
+                        target.entityCode(), recordId, target.listKey(), pinnedListReleaseContext(target))
+                .orElseThrow(() -> denied("当前记录不可编辑")).record();
+        if (!Objects.equals(row.getId(), recordId)) {
             throw denied("当前记录不可编辑");
         }
         var actions = formActionService.resolveTrustedPublishedSnapshot(runtime.form(), runtime.definition(), "edit", row);
@@ -154,11 +155,10 @@ public class EntityEmbedNativeFormAccessAdapter
             if (!matchesPinnedList(target, recordId, trustedContextFilters)) {
                 return Optional.empty();
             }
-            var detail = dataActionService.getDetailReadOnlyWithList(
-                    target.entityCode(), recordId,
-                    emptyToNull(target.listKey()),
-                    pinnedListReleaseContext(target));
-            EntityDataDTO row = detail.record();
+            var detail = dataActionService.findDetailReadOnly(target.entityCode(), recordId,
+                    emptyToNull(target.listKey()), pinnedListReleaseContext(target));
+            if (detail.isEmpty()) return Optional.empty();
+            EntityDataDTO row = detail.get().record();
             if (row == null || !Objects.equals(recordId, row.getId())) {
                 throw new IllegalStateException("实体详情读取返回了越界记录");
             }
@@ -166,7 +166,7 @@ public class EntityEmbedNativeFormAccessAdapter
                 return Optional.empty();
             }
             return Optional.of(new ViewAccess(
-                    emptyToNull(row.getProcessInstanceId()), detail.listKey()));
+                    emptyToNull(row.getProcessInstanceId()), detail.get().listKey()));
         } catch (ForbiddenException denied) {
             return Optional.empty();
         }

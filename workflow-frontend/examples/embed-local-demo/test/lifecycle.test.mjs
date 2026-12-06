@@ -5,15 +5,10 @@ import vm from 'node:vm'
 
 const browserSource = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8')
   .replace(/^import FlowEmbed from [^\n]+\n/, '')
-const listTarget = 'list:work_order:default'
-const formTarget = 'form:example'
 const workOrders = {
   entityCode: 'work_order',
   entityName: '工单',
-  resources: [
-    { target: listTarget, name: '工单列表', surfaceType: 'LIST' },
-    { target: formTarget, name: '工单表单', surfaceType: 'FORM' }
-  ]
+  lists: [{ listKey: 'main', listName: '工单列表' }, { listKey: 'picker', listName: '选择工单' }]
 }
 
 /** 最小 DOM 仅驱动真实宿主脚本的事件，不复制宿主的生命周期判断。 */
@@ -82,7 +77,7 @@ async function createBrowserHarness(destroy = async () => {}, query = async () =
       if (url === '/partner-api/embed-launch') {
         launchRequests.push(JSON.parse(options.body))
       }
-      if (url === '/partner-api/embed-form-entry-options') {
+      if (url === '/partner-api/embed-record-entry-options') {
         const data = await query(JSON.parse(options.body))
         return { ok: true, async text() { return JSON.stringify(data) } }
       }
@@ -101,8 +96,6 @@ async function createBrowserHarness(destroy = async () => {}, query = async () =
   if (selectInitial) {
     elements.get('#embed-entity').value = workOrders.entityCode
     elements.get('#embed-entity').dispatch('change')
-    elements.get('#embed-target').value = listTarget
-    elements.get('#embed-target').dispatch('change')
   }
   return {
     commands,
@@ -115,71 +108,69 @@ async function createBrowserHarness(destroy = async () => {}, query = async () =
   }
 }
 
-test('先选实体，再显示本实体的资源，刷新后能使用新授权', async () => {
+test('先选实体，列表可使用默认或指定编码，刷新后能打开新授权实体', async () => {
   let entities = [workOrders]
   const browser = await createBrowserHarness(undefined, undefined, { catalog: () => entities, selectInitial: false })
   const entity = browser.element('#embed-entity')
-  const target = browser.element('#embed-target')
+  const listKey = browser.element('#list-key')
   assert.equal(entity.value, '')
-  assert.equal(target.disabled, true)
+  assert.equal(listKey.disabled, true)
   assert.equal(browser.element('#launch-button').disabled, true)
 
   entity.value = workOrders.entityCode
   entity.dispatch('change')
-  assert.deepEqual(target.children.map(option => option.value), ['', listTarget, formTarget])
-  target.value = formTarget
-  target.dispatch('change')
-  const record = browser.element('#record-id')
-  record.value = 'old-record'
-  record.dispatch('input')
+  assert.deepEqual(listKey.children.map(option => [option.value, option.textContent]),
+    [['', '默认列表'], ['main', '工单列表'], ['picker', '选择工单']])
+  await browser.launch()
+  listKey.value = 'picker'
+  await browser.launch()
 
-  entities = [workOrders, {
-    entityCode: 'invoice', entityName: '发票',
-    resources: [{ target: 'form:invoice', name: '发票表单', surfaceType: 'FORM' }]
-  }]
+  entities = [workOrders, { entityCode: 'invoice', entityName: '发票', lists: [] }]
   await browser.element('#refresh-catalog-button').dispatch('click')
   assert.deepEqual(entity.children.map(option => option.value), ['', 'work_order', 'invoice'])
   entity.value = 'invoice'
   entity.dispatch('change')
-  assert.deepEqual(target.children.map(option => option.value), ['', 'form:invoice'])
-  assert.equal(record.value, '')
-  assert.equal(browser.element('#launch-button').disabled, true)
-  target.value = 'form:invoice'
-  target.dispatch('change')
+  assert.equal(listKey.value, '')
+  assert.equal(listKey.disabled, true)
+  assert.equal(browser.element('#record-id').value, '')
+  const mode = browser.element('#entry-mode')
+  assert.equal(mode.value, 'CREATE')
+  assert.equal(browser.element('#list-field').hidden, true)
   await browser.launch()
-  assert.deepEqual(browser.launchRequests, [{ targetKey: 'form:invoice', mode: 'CREATE' }])
+  assert.deepEqual(browser.launchRequests, [
+    { entityCode: 'work_order', mode: 'LIST' },
+    { entityCode: 'work_order', mode: 'LIST', listKey: 'picker' },
+    { entityCode: 'invoice', mode: 'CREATE' }
+  ])
 })
 
 test('已有记录只显示 Flow 返回的方式，换记录后忽略迟到的权限响应', async () => {
   let finishFirstQuery
-  const browser = await createBrowserHarness(undefined, ({ targetKey, recordId }) => {
-    assert.equal(targetKey, formTarget)
+  const browser = await createBrowserHarness(undefined, ({ entityCode, recordId }) => {
+    assert.equal(entityCode, workOrders.entityCode)
     return recordId === 'record-1'
       ? new Promise(resolve => { finishFirstQuery = resolve })
       : Promise.resolve({ modes: ['VIEW', 'APPROVE'] })
   })
-  const target = browser.element('#embed-target')
   const record = browser.element('#record-id')
   const mode = browser.element('#entry-mode')
   const query = browser.element('#record-options-button')
-  target.value = formTarget
-  target.dispatch('change')
-  assert.equal(mode.value, 'CREATE')
+  assert.equal(mode.value, 'LIST')
 
   record.value = 'record-1'
   record.dispatch('input')
-  assert.equal(browser.element('#launch-button').disabled, true)
+  assert.deepEqual(mode.children.map(option => option.value), ['LIST', 'CREATE'])
   const firstQuery = query.dispatch('click')
   record.value = 'record-2'
   record.dispatch('input')
   await query.dispatch('click')
   finishFirstQuery({ modes: ['VIEW', 'EDIT'] })
   await firstQuery
-  assert.deepEqual(mode.children.map(option => option.value), ['VIEW', 'APPROVE'])
+  assert.deepEqual(mode.children.map(option => option.value), ['VIEW', 'APPROVE', 'LIST', 'CREATE'])
 
   mode.value = 'APPROVE'
   await browser.launch()
-  assert.deepEqual(browser.launchRequests, [{ targetKey: formTarget, mode: 'APPROVE', recordId: 'record-2' }])
+  assert.deepEqual(browser.launchRequests, [{ entityCode: workOrders.entityCode, mode: 'APPROVE', recordId: 'record-2' }])
 })
 
 test('安全通道 connected 时继续禁用命令，initialized 后才允许宿主刷新', async () => {

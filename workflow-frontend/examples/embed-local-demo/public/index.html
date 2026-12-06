@@ -48,7 +48,7 @@
         <div>
           <p class="section-kicker">FLOW EMBED</p>
           <h2 id="workspace-title">嵌入资源</h2>
-          <p>先选实体，再选表单或列表。输入已有记录 ID 后，可查询 Flow 允许的打开方式。</p>
+          <p>先选实体，再选打开方式。打开列表时可选指定列表，打开已有记录时可查询当前可用操作。</p>
         </div>
         <span id="connection-badge" class="status-badge idle">尚未挂载</span>
       </div>
@@ -66,14 +66,14 @@
           <span>实体</span>
           <select id="embed-entity" disabled><option value="">请选择实体</option></select>
         </label>
-        <label>
-          <span>表单或列表</span>
-          <select id="embed-target" disabled><option value="">请先选择实体</option></select>
+        <label id="list-field" hidden>
+          <span>列表</span>
+          <select id="list-key"><option value="">默认列表</option></select>
         </label>
         <button id="refresh-catalog-button" class="secondary-button" type="button">刷新资源</button>
         <label id="record-field" hidden>
           <span>已有记录 ID（选填）</span>
-          <input id="record-id" type="text" maxlength="64" placeholder="留空新建表单">
+          <input id="record-id" type="text" maxlength="64" placeholder="填写后查询可用方式">
         </label>
         <button id="record-options-button" class="secondary-button" type="button" hidden disabled>查询可用方式</button>
         <label>
@@ -96,7 +96,7 @@
       <div id="embed-empty" class="embed-empty">
         <div class="empty-icon">↗</div>
         <h3>准备查看真实嵌入效果</h3>
-        <p>选择目标页面和入口模式后，点击「打开嵌入」。</p>
+        <p>选择实体和打开方式后，点击「打开嵌入」。</p>
       </div>
       <div id="flow-embed-container" class="embed-container" aria-live="polite"></div>
     </section>

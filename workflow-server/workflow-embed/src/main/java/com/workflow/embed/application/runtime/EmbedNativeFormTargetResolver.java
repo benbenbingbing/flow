@@ -127,10 +127,8 @@ public class EmbedNativeFormTargetResolver {
     /**
      * 授权 FORM 入口或 LIST→FORM 本地导航；浏览器只能选择已发布模式和记录 ID。
      *
-     * <p>FORM Session 的初始入口仍受 View/Grant capability 和
-     * entryModes 限制；LIST 页面内的原生新建/查看按钮已经由
-     * Flow 按 mapped user 权限求值，不能再被 Embed 入口能力二次
-     * 裁剪。</p>
+     * <p>FORM Session 的初始入口按签发时固定的 entryModes 恢复。
+     * LIST 页面中的原生表单操作由 Flow 按映射用户的权限求值。</p>
      *
      * @param session 会话，作为 {@code resolveRoot} 的输入影响后续处理
      * @param requestedMode 请求模式标识，决定后续授权采用的处理分支
@@ -154,12 +152,9 @@ public class EmbedNativeFormTargetResolver {
     /**
      * 授权已由服务端发布路径校验得到的表单目标。
      *
-     * <p>该入口专供原生页面内部导航：上游已验证目标
-     * 表单属于当前 Embed Session 的根页面或发布组件路径，因此这里只
-     * 执行 mapped user 的平台权限和 DataScope，不重复套用 Embed
-     * entryModes/capability ceiling。EDIT 是原生表单的 VIEW 记录模式别名；
-     * APPROVE 只复用 VIEW 的记录读取与 DataScope，真正的任务审批权限仍由
-     * Flow 原生流程服务在读取任务和提交审批时校验。</p>
+     * <p>上游已验证目标表单属于当前会话的根页面或发布组件路径。
+     * 此处按映射用户执行原生记录授权，直连审批根入口按签发时固定的记录、
+     * 流程轮次和待办重新检查任务权限。</p>
      *
      * @param session 会话，作为 {@code release} 的输入影响后续处理
      * @param pinned 固定，供本方法处理授权固定表单时使用
@@ -203,7 +198,12 @@ public class EmbedNativeFormTargetResolver {
                 rootNavigation && !"LIST".equals(session.entryMode()));
         String processInstanceId = null;
         String recordListKey = null;
-        if ("VIEW".equals(mode) || "APPROVE".equals(mode)) {
+        if (rootNavigation && isDirectApproval(session)) {
+            // 仅允许恢复已签发的根记录和流程轮次。真实任务权限在每次恢复时重新检查。
+            processInstanceId = session.context().get("processInstanceId") instanceof String value ? value : null;
+            String taskId = session.context().get("taskId") instanceof String value ? value : null;
+            directAccess.approvalTasks(session.flowUserId(), pinned.entityCode(), recordId, processInstanceId, taskId);
+        } else if ("VIEW".equals(mode) || "APPROVE".equals(mode)) {
             Map<String, Object> trustedFilters = Objects.equals(
                     release.entityCode(), pinned.entityCode())
                     ? fixedContextFilters(release, session.context())
@@ -266,6 +266,9 @@ public class EmbedNativeFormTargetResolver {
                 throw unavailable(null);
             }
             BoundContext bound = boundContext(release, session.context());
+            Map<String, Object> parameters = "LIST".equals(session.entryMode())
+                    && EmbedDirectTarget.isDirectView(release.viewKey())
+                    ? directListParameters(session) : bound.exposed();
             // 会话继续约束表单身份、能力和记录；表单内容始终按当前发布读取。
             var currentForm = StringUtils.hasText(resolvedFormId)
                     ? formRuntimePort.currentFormTarget(release.entityCode(), resolvedFormId) : null;
@@ -276,12 +279,18 @@ public class EmbedNativeFormTargetResolver {
                     release.listKey(), release.listReleaseId(),
                     release.listReleaseVersion(), session.entryMode(),
                     normalizeOptionalId(session.recordId()), null,
-                    bound.initialData(), bound.exposed(), bound.exposed());
+                    bound.initialData(), parameters, bound.exposed());
         } catch (EmbedException error) {
             throw error;
         } catch (RuntimeException error) {
             throw unavailable(error);
         }
+    }
+
+    /** 恢复签发时校验并存储的根列表业务参数，始终与该会话的发布版本一起使用。 */
+    Map<String, Object> directListParameters(AuthenticatedEmbedSession session) {
+        Object supplied = session.context() == null ? null : session.context().get("parameters");
+        return supplied == null ? Map.of() : objectMapper.convertValue(supplied, new TypeReference<>() {});
     }
 
     /**

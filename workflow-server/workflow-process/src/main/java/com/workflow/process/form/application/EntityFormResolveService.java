@@ -167,6 +167,20 @@ public class EntityFormResolveService {
     public Map<String, Object> resolveFormForViewData(
             String entityCode,
             String entityDataId) {
+        return resolveFormForViewData(entityCode, entityDataId, null);
+    }
+
+    /**
+     * 嵌入入口从实体及记录的流程关联取得当前轮次。空关联表示没有流程，使用实体默认表单。
+     * 直接按实例 ID 读取节点，避免同一个业务主键在不同实体或重新发起后选错流程。
+     */
+    public Map<String, Object> resolveFormForLinkedViewData(
+            String entityCode, String entityDataId, java.util.Optional<String> linkedInstanceId) {
+        return resolveFormForViewData(entityCode, entityDataId, linkedInstanceId);
+    }
+
+    private Map<String, Object> resolveFormForViewData(
+            String entityCode, String entityDataId, java.util.Optional<String> linkedInstanceId) {
         log.info(
                 "开始解析查看数据表单: entityCode={}, recordId={}",
                 LogValue.safe(entityCode),
@@ -192,14 +206,19 @@ public class EntityFormResolveService {
             return context.defaultForm();
         }
 
-        ProcessInstance processInstance = runtimeService
-                .createProcessInstanceQuery()
-                .processInstanceBusinessKey(entityDataId)
+        if (linkedInstanceId != null && linkedInstanceId.isEmpty()) {
+            return context.defaultForm();
+        }
+        var processQuery = runtimeService.createProcessInstanceQuery();
+        ProcessInstance processInstance = (linkedInstanceId == null
+                ? processQuery.processInstanceBusinessKey(entityDataId)
+                : processQuery.processInstanceId(linkedInstanceId.orElseThrow()))
                 .singleResult();
         if (processInstance == null) {
-            HistoricProcessInstance historicInstance = historyService
-                    .createHistoricProcessInstanceQuery()
-                    .processInstanceBusinessKey(entityDataId)
+            var historyQuery = historyService.createHistoricProcessInstanceQuery();
+            HistoricProcessInstance historicInstance = (linkedInstanceId == null
+                    ? historyQuery.processInstanceBusinessKey(entityDataId)
+                    : historyQuery.processInstanceId(linkedInstanceId.orElseThrow()))
                     .list()
                     .stream()
                     .max(java.util.Comparator.comparing(
@@ -265,10 +284,13 @@ public class EntityFormResolveService {
             return nodeForm != null ? nodeForm : context.defaultForm();
         }
 
+        // 查看没有指定待办。并行节点选择最早创建的任务作为查看入口，审批则使用所选待办。
         Task currentTask = taskService.createTaskQuery()
                 .processInstanceId(processInstance.getId())
                 .active()
-                .singleResult();
+                .orderByTaskCreateTime().asc()
+                .orderByTaskId().asc()
+                .listPage(0, 1).stream().findFirst().orElse(null);
         if (currentTask == null) {
             log.info(
                     "查看数据表单回退默认表单: entityCode={}, recordId={}, processInstanceId={}, formId={}, reason=ACTIVE_TASK_NOT_FOUND",

@@ -169,7 +169,7 @@ public class EmbedSessionExchangeService {
         String accessToken = secretGenerator.generate(properties.getSecretBytes());
         ProtectedContext sessionContext = contextProtectionPort.protectSession(
                 candidate.launch().applicationId(), sessionId, context);
-        String capabilitiesJson = intersectCapabilities(candidate);
+        String capabilitiesJson = entryCapabilities(candidate);
         int absoluteSeconds = Math.min(
                 properties.getSessionAbsoluteSeconds(),
                 candidate.maxSessionSeconds());
@@ -253,23 +253,21 @@ public class EmbedSessionExchangeService {
     }
 
     /**
-     * 生成{@code intersect}能力集合文本，供后续匹配或展示。
+     * 读取本次已签发页面的入口能力，供后续匹配或展示。
      *
      * @param candidate 候选人，后续用于判断有效期或展示该事件的发生时间
      * @return 处理后的{@code intersect}能力集合文本，供调用方比较或展示
      */
-    private String intersectCapabilities(EmbedLaunchExchangeCandidate candidate) {
+    private String entryCapabilities(EmbedLaunchExchangeCandidate candidate) {
         Set<String> release = parseSet(candidate.releaseCapabilitiesJson());
-        Set<String> ceiling = parseSet(candidate.grantCapabilitiesJson());
-        Set<String> intersection = new TreeSet<>(release);
-        intersection.retainAll(ceiling);
+        Set<String> capabilities = new TreeSet<>(release);
         // 即使发布配置异常，也在兑换边界强制剔除 V1 明令禁止的高风险能力。
-        intersection.removeAll(Set.of(
+        capabilities.removeAll(Set.of(
                 "RECORD_UPDATE", "PROCESS_START",
                 "RECORD_DELETE", "BATCH_DELETE", "EXPORT",
                 "FILE_UPLOAD", "FILE_DOWNLOAD"));
         try {
-            return objectMapper.writeValueAsString(intersection);
+            return objectMapper.writeValueAsString(capabilities);
         } catch (JsonProcessingException error) {
             throw unavailable(error);
         }

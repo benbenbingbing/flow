@@ -26,7 +26,6 @@ public interface EmbedLaunchPersistenceMapper {
                    v.security_version AS view_security_version,
                    g.id AS grant_id,
                    g.status AS grant_status,
-                   g.capability_ceiling_json,
                    g.max_session_seconds,
                    g.expires_at AS grant_expires_at,
                    g.security_version AS grant_security_version
@@ -35,21 +34,9 @@ public interface EmbedLaunchPersistenceMapper {
                 ON v.view_key = #{viewKey}
               JOIN embed_application_grant g
                 ON g.application_id = a.id
-               AND g.view_id = v.id
+               AND g.entity_code = #{entityCode}
              WHERE a.id = #{applicationId}
             """;
-
-    /**
-     * 读取候选配置以选择授权范围，选中后再加锁复核。
-     *
-     * @param applicationId 应用ID，后续用于查询配置时定位或关联目标
-     * @param viewKey 视图键，后续用于授权校验、关联或幂等去重
-     * @return 符合条件的嵌入式启动记录配置行结果，供调用方继续处理
-     */
-    @Select(CONFIGURATION_SQL)
-    EmbedLaunchConfigurationRow findConfiguration(
-            @Param("applicationId") String applicationId,
-            @Param("viewKey") String viewKey);
 
     /**
      * Reloads and locks the exact configuration used for snapshot materialization and issuance.
@@ -61,6 +48,7 @@ public interface EmbedLaunchPersistenceMapper {
     @Select(CONFIGURATION_SQL + "\n FOR UPDATE")
     EmbedLaunchConfigurationRow lockConfiguration(
             @Param("applicationId") String applicationId,
+            @Param("entityCode") String entityCode,
             @Param("viewKey") String viewKey);
 
     /**

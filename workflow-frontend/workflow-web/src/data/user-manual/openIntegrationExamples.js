@@ -50,9 +50,10 @@ class FlowEmbedClient {
         return send(endpoint, null, 200);
     }
 
-    JsonNode entryModes(String userId, String target, String recordId)
+    JsonNode entryModes(String userId, String entityCode, String recordId)
             throws GeneralSecurityException, IOException, InterruptedException {
-        return send("form-entry-options", identityRequest(userId, target).put("recordId", recordId), 200);
+        return send("record-entry-options", identityRequest(userId, entityCode,
+                String.join("\n", "OPTIONS", entityCode, recordId)).put("recordId", recordId), 200);
     }
 
     public record Launch(String embedUrl, String launchId, String launchCode, String channelId) {
@@ -61,9 +62,13 @@ class FlowEmbedClient {
         }
     }
 
-    Launch launch(String userId, String target, String mode, String recordId)
+    Launch launch(String userId, String entityCode, String mode, String recordId, String listKey)
             throws GeneralSecurityException, IOException, InterruptedException {
-        ObjectNode body = identityRequest(userId, target).put("mode", mode);
+        // 固定字段顺序，空字段以空字符串占位。此示例由 Flow 自动选择待办，最后一项 taskId 留空。
+        String binding = String.join("\n", "OPEN", entityCode, mode,
+                recordId == null ? "" : recordId, listKey == null ? "" : listKey, "");
+        ObjectNode body = identityRequest(userId, entityCode, binding).put("mode", mode);
+        if (listKey != null) body.put("listKey", listKey);
         if (recordId != null) body.put("recordId", recordId);
         JsonNode data = send("launches", body, 201);
         String id = data.path("launchId").asText();
@@ -81,21 +86,21 @@ class FlowEmbedClient {
     }
 
     // 每次签发或查询都生成新 IV 和 jti，密文绑定当前应用、资源和宿主来源。
-    private ObjectNode identityRequest(String externalUserId, String target)
+    private ObjectNode identityRequest(String externalUserId, String entityCode, String binding)
             throws GeneralSecurityException {
         ObjectNode claims = json.createObjectNode().put("externalUserId", externalUserId)
-                .put("target", target).put("parentOrigin", parentOrigin)
+                .put("requestBinding", binding).put("parentOrigin", parentOrigin)
                 .put("jti", UUID.randomUUID().toString())
                 .put("expiresAt", Instant.now().plusSeconds(45).getEpochSecond());
         byte[] iv = new byte[12];
         random.nextBytes(iv);
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, iv));
-        cipher.updateAAD(("flow-embed-identity/1\n" + applicationId).getBytes(StandardCharsets.UTF_8));
+        cipher.updateAAD(("flow-embed-identity/2\n" + applicationId).getBytes(StandardCharsets.UTF_8));
         byte[] ciphertextAndTag = cipher.doFinal(claims.toString().getBytes(StandardCharsets.UTF_8));
         String envelope = Base64.getUrlEncoder().withoutPadding().encodeToString(
                 ByteBuffer.allocate(iv.length + ciphertextAndTag.length).put(iv).put(ciphertextAndTag).array());
-        return json.createObjectNode().put("target", target).put("parentOrigin", parentOrigin)
+        return json.createObjectNode().put("entityCode", entityCode).put("parentOrigin", parentOrigin)
                 .put("identityEnvelope", envelope);
     }
 
@@ -148,11 +153,11 @@ class PartnerEmbedController {
     // 由接入方实现成 Spring Bean，连接现有账号和业务权限服务。
     interface PartnerAccess {
         String externalUserId(Principal user);
-        void authorize(Principal user, String target, String mode, String recordId);
+        void authorize(Principal user, String entityCode, String mode, String recordId);
     }
 
-    record EntryOptions(String target, String recordId) {}
-    record Intent(String target, Mode mode, String recordId) {}
+    record EntryOptions(String entityCode, String recordId) {}
+    record Intent(String entityCode, Mode mode, String recordId, String listKey) {}
     enum Mode { LIST, CREATE, VIEW, EDIT, APPROVE }
 
     @GetMapping("/csrf")
@@ -170,35 +175,35 @@ class PartnerEmbedController {
         return noStore(flow.resources(entityCode));
     }
 
-    @PostMapping("/embed-form-entry-options")
+    @PostMapping("/embed-record-entry-options")
     ResponseEntity<JsonNode> entryOptions(Principal user, @RequestBody EntryOptions request)
             throws GeneralSecurityException, IOException, InterruptedException {
         requireLogin(user);
-        if (request.target() == null || !request.target().startsWith("form:") || missing(request.recordId())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择表单和记录");
+        if (missing(request.entityCode()) || missing(request.recordId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择实体和记录");
         }
         // 先验证用户能访问这条记录，再由 Flow 返回该用户当前能用的打开方式。
-        access.authorize(user, request.target(), "VIEW", request.recordId());
-        return noStore(flow.entryModes(access.externalUserId(user), request.target(), request.recordId()));
+        access.authorize(user, request.entityCode(), "OPTIONS", request.recordId());
+        return noStore(flow.entryModes(access.externalUserId(user), request.entityCode(), request.recordId()));
     }
 
     @PostMapping("/embed-launch")
     ResponseEntity<FlowEmbedClient.Launch> launch(Principal user, @RequestBody Intent intent)
             throws GeneralSecurityException, IOException, InterruptedException {
         requireLogin(user);
-        if (missing(intent.target()) || intent.mode() == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择资源和打开方式");
+        if (missing(intent.entityCode()) || intent.mode() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择实体和打开方式");
         }
         boolean recordRequired = intent.mode() != Mode.LIST && intent.mode() != Mode.CREATE;
-        String targetPrefix = intent.mode() == Mode.LIST ? "list:" : "form:";
-        if (!intent.target().startsWith(targetPrefix)
+        String entityCodePrefix = intent.mode() == Mode.LIST ? "list:" : "form:";
+        if (!intent.entityCode().startsWith(targetPrefix)
                 || (recordRequired ? missing(intent.recordId()) : intent.recordId() != null)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "资源或记录与打开方式不匹配");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "列表或记录与打开方式不匹配");
         }
         String mode = intent.mode().name();
-        access.authorize(user, intent.target(), mode, intent.recordId());
+        access.authorize(user, intent.entityCode(), mode, intent.recordId());
         // 使用已登录用户的外部 ID 签发，入口仅返回给发起请求的页面。
-        var launch = flow.launch(access.externalUserId(user), intent.target(), mode, intent.recordId());
+        var launch = flow.launch(access.externalUserId(user), intent.entityCode(), mode, intent.recordId(), intent.listKey());
         return ResponseEntity.status(201).cacheControl(CacheControl.noStore()).body(launch);
     }
 
@@ -215,6 +220,88 @@ class PartnerEmbedController {
     }
 }`
 
+export const flowResourcesHttp = `GET /api/open/v1/embed-account-resources?entityCode=ZDWREQ HTTP/1.1
+Host: api.flow.example.com
+Authorization: Basic <Base64(Client ID:Client Secret)>
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+Cache-Control: no-store
+
+{
+  "code": 200,
+  "message": "ok",
+  "errorCode": null,
+  "data": {
+    "entities": [
+      {
+        "entityCode": "ZDWREQ",
+        "entityName": "需求管理",
+        "lists": [
+          { "listKey": "req-list", "listName": "需求列表" }
+        ]
+      }
+    ]
+  },
+  "traceId": "example-catalog-trace"
+}`
+
+export const flowEntryOptionsHttp = `POST /api/open/v1/embed-account-record-entry-options HTTP/1.1
+Host: api.flow.example.com
+Authorization: Basic <Base64(Client ID:Client Secret)>
+Content-Type: application/json
+
+{
+  "entityCode": "ZDWREQ",
+  "recordId": "record-123",
+  "parentOrigin": "https://portal.example.com",
+  "identityEnvelope": "BASE64URL_IDENTITY_ENVELOPE_FOR_QUERY"
+}
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+Cache-Control: no-store
+
+{
+  "code": 200,
+  "message": "ok",
+  "errorCode": null,
+  "data": { "modes": ["VIEW", "EDIT"] },
+  "traceId": "example-options-trace"
+}`
+
+export const flowLaunchHttp = `POST /api/open/v1/embed-account-launches HTTP/1.1
+Host: api.flow.example.com
+Authorization: Basic <Base64(Client ID:Client Secret)>
+Content-Type: application/json
+
+{
+  "entityCode": "ZDWREQ",
+  "recordId": "record-123",
+  "mode": "EDIT",
+  "parentOrigin": "https://portal.example.com",
+  "identityEnvelope": "BASE64URL_IDENTITY_ENVELOPE_FOR_LAUNCH"
+}
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+Cache-Control: no-store
+
+{
+  "code": 201,
+  "message": "created",
+  "errorCode": null,
+  "data": {
+    "embedUrl": "https://embed.flow.example.com/embed/v1/launches/lch_example_0123456789",
+    "launchId": "lch_example_0123456789",
+    "launchCode": "example-launch-code",
+    "channelId": "17e8aeee-3dc9-4148-bc2d-ded8c10934e2",
+    "expiresAt": "2026-12-06T02:00:30Z",
+    "protocolVersion": "flow-embed/1"
+  },
+  "traceId": "example-launch-trace"
+}`
+
 export const partnerResourcesHttp = `GET /partner-api/embed-resources?entityCode=ZDWREQ
 Cookie: JSESSIONID=example-session-id
 
@@ -226,9 +313,8 @@ Content-Type: application/json
     {
       "entityCode": "ZDWREQ",
       "entityName": "需求管理",
-      "resources": [
-        { "target": "list:ZDWREQ:requests", "name": "需求列表", "surfaceType": "LIST" },
-        { "target": "form:request-form-01", "name": "需求表单", "surfaceType": "FORM" }
+      "lists": [
+        { "listKey": "req-list", "listName": "需求列表" }
       ]
     }
   ]
@@ -241,11 +327,11 @@ Content-Type: application/json
 
 { "headerName": "X-CSRF-TOKEN", "token": "example-csrf-token" }`
 
-export const partnerEntryOptionsHttp = `POST /partner-api/embed-form-entry-options
+export const partnerEntryOptionsHttp = `POST /partner-api/embed-record-entry-options
 Content-Type: application/json
 X-CSRF-TOKEN: example-csrf-token
 
-{ "target": "form:request-form-01", "recordId": "record-123" }
+{ "entityCode": "ZDWREQ", "recordId": "record-123" }
 
 HTTP/1.1 200 OK
 Content-Type: application/json
@@ -256,7 +342,7 @@ export const partnerLaunchHttp = `POST /partner-api/embed-launch
 Content-Type: application/json
 X-CSRF-TOKEN: example-csrf-token
 
-{ "target": "list:ZDWREQ:requests", "mode": "LIST" }
+{ "entityCode": "ZDWREQ", "mode": "LIST", "listKey": "requests" }
 
 HTTP/1.1 201 Created
 Content-Type: application/json
@@ -296,8 +382,8 @@ export function loadResources(entityCode, signal) {
 }
 
 // 查询已有表单记录允许的打开方式，由页面按返回的 modes 展示操作。
-export const loadEntryModes = (target, recordId) =>
-  partnerApi('/embed-form-entry-options', { target, recordId })
+export const loadEntryModes = (entityCode, recordId) =>
+  partnerApi('/embed-record-entry-options', { entityCode, recordId })
 
 export function openFlow(container, intent, onError) {
   const pending = new AbortController()
@@ -326,7 +412,7 @@ export function openFlow(container, intent, onError) {
   return close
 }
 
-// 最短接入示例。业务页面也可以把 entities 和 resources 渲染为选项，让用户选择 target。
+// 最短接入示例。业务页面也可以把 entities 渲染为选项。
 export function openFirstList(container, entityCode, onError) {
   const pending = new AbortController()
   let close
@@ -334,10 +420,10 @@ export function openFirstList(container, entityCode, onError) {
   loadResources(entityCode, pending.signal)
     .then(({ entities }) => {
       if (pending.signal.aborted) return
-      const list = entities.flatMap(entity => entity.resources)
-        .find(resource => resource.surfaceType === 'LIST')
-      if (!list) throw new Error('当前系统没有可嵌入的列表')
-      close = openFlow(container, { target: list.target, mode: 'LIST' }, onError)
+      const entity = entities.find(item => item.lists.length > 0)
+      if (!entity) throw new Error('当前查询范围内没有可嵌入的列表')
+      // 省略 listKey 打开默认列表，需要指定列表时可传 listKey。
+      close = openFlow(container, { entityCode: entity.entityCode, mode: 'LIST' }, onError)
     })
     .catch(error => { if (!pending.signal.aborted) onError(error) })
 

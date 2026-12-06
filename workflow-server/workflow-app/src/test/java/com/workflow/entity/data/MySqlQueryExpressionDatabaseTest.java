@@ -9,6 +9,7 @@ import com.workflow.admin.identity.group.infrastructure.persistence.mapper.SysGr
 import com.workflow.admin.dictionary.infrastructure.persistence.mapper.SysDictMapper;
 import com.workflow.admin.organization.infrastructure.persistence.mapper.SysOrganizationMapper;
 import com.workflow.embed.management.infrastructure.persistence.EmbedAccessMapper;
+import org.apache.ibatis.reflection.SystemMetaObject;
 import com.workflow.entity.form.infrastructure.persistence.mapper.EntityFormMapper;
 import com.workflow.entity.version.infrastructure.persistence.mapper.EntityRecordVersionMapper;
 import com.workflow.entity.ui.infrastructure.persistence.mapper.UiConfigReleaseMapper;
@@ -194,30 +195,72 @@ class MySqlQueryExpressionDatabaseTest {
     }
 
     @Test
-    void embedOptionsOnlyIncludePublishedResourcesFromTheSelectedEntity() {
+    void embedListLookupUsesPublishedDefaultOrExactKeyWithinTheEntity() throws ClassNotFoundException {
         try (var f = new Fixture()) {
             f.table("entity_definition", "id BIGINT PRIMARY KEY, entity_code VARCHAR(100), entity_name VARCHAR(100), "
                     + "status VARCHAR(20), deleted INT");
             f.table("entity_list_config", "id VARCHAR(64) PRIMARY KEY, entity_id VARCHAR(64), entity_code VARCHAR(100), "
-                    + "list_key VARCHAR(100), list_name VARCHAR(100), active_release_id VARCHAR(64), deleted INT");
-            f.table("entity_form", "id VARCHAR(64) PRIMARY KEY, entity_id VARCHAR(64), form_name VARCHAR(100), deleted INT");
-            f.table("entity_form_published", "form_id VARCHAR(64) PRIMARY KEY");
-            f.table("ui_config_release", "id VARCHAR(64) PRIMARY KEY, config_type VARCHAR(20), config_id VARCHAR(64)");
-            var h = new Harness(f, EmbedAccessMapper.class);
+                    + "list_key VARCHAR(100), list_name VARCHAR(100), active_release_id VARCHAR(64), deleted INT,"
+                    + " is_default INT, create_time DATETIME");
+            f.table("ui_config_release", "id VARCHAR(64) PRIMARY KEY, config_type VARCHAR(20), config_id VARCHAR(64), "
+                    + "version INT, snapshot_document TEXT, content_hash VARCHAR(64)");
+            f.table("integration_application", "id VARCHAR(64) PRIMARY KEY, version INT, status VARCHAR(20), expires_at DATETIME");
+            f.table("embed_application_setting", "application_id VARCHAR(64) PRIMARY KEY");
+            f.table("embed_application_grant", "application_id VARCHAR(64), entity_code VARCHAR(100),"
+                    + " status VARCHAR(20), expires_at DATETIME");
+            var management = Class.forName("com.workflow.embed.management.infrastructure.persistence.EmbedManagementMapper");
+            var h = new Harness(f, EmbedAccessMapper.class, management);
             h.jdbc.update("INSERT INTO entity_definition VALUES (1,'orders','订单','PUBLISHED',0),"
-                    + "(2,'invoices','发票','PUBLISHED',0),(3,'draft','草稿','DRAFT',0)");
-            h.jdbc.update("INSERT INTO entity_list_config VALUES ('list-live','1','orders','main','主列表','release',0),"
-                    + "('list-draft','1','orders','draft','草稿',NULL,0),('list-mismatched','2','orders','mismatch','错配','wrong-release',0)");
-            h.jdbc.update("INSERT INTO ui_config_release VALUES ('release','LIST','list-live'),('wrong-release','LIST','list-mismatched')");
-            h.jdbc.update("INSERT INTO entity_form VALUES ('form-live','1','订单表单',0),('form-draft','1','草稿',0),"
-                    + "('form-invoice','2','发票表单',0),('form-deleted','1','已删除',1)");
-            h.jdbc.update("INSERT INTO entity_form_published VALUES ('form-live'),('form-invoice'),('form-deleted')");
-            var mapper = h.mapper(EmbedAccessMapper.class);
-            assertNull(mapper.publishedEntity("draft"));
-            assertEquals(List.of(new EmbedAccessMapper.Option("main", "主列表")), mapper.publishedLists("orders"));
-            assertEquals(List.of(new EmbedAccessMapper.Option("form-live", "订单表单")), mapper.publishedForms("orders"));
-            assertEquals(List.of(new EmbedAccessMapper.Option("form-invoice", "发票表单")), mapper.publishedForms("invoices"));
+                    + "(2,'invoices','发票','PUBLISHED',0),(3,'draft','草稿','DRAFT',0),"
+                    + "(4,'form_only','仅表单','PUBLISHED',0)");
+            h.jdbc.update("""
+                    INSERT INTO entity_list_config VALUES
+                    ('list-live','1','orders','main','普通列表','release',0,0,'2026-01-01'),
+                    ('list-default','1','orders','preferred','默认列表','default-release',0,1,'2026-01-02'),
+                    ('list-draft','1','orders','draft','草稿列表',NULL,0,1,'2026-01-01'),
+                    ('list-mismatched','2','orders','mismatch','错配列表','wrong-release',0,1,'2026-01-01'),
+                    ('list-other','2','invoices','other','外部列表','other-release',0,1,'2026-01-01')
+                    """);
+            h.jdbc.update("""
+                    INSERT INTO ui_config_release VALUES
+                    ('release','LIST','list-live',1,'{}','main-hash'),
+                    ('default-release','LIST','list-default',1,'{}','default-hash'),
+                    ('wrong-release','LIST','list-mismatched',1,'{}','wrong-hash'),
+                    ('other-release','LIST','list-other',1,'{}','other-hash')
+                    """);
+            h.jdbc.update("INSERT INTO integration_application VALUES ('app',7,'ACTIVE',NULL)");
+            h.jdbc.update("INSERT INTO embed_application_setting VALUES ('app')");
+            h.jdbc.update("INSERT INTO embed_application_grant VALUES ('app','orders','ACTIVE',NULL),"
+                    + "('app','form_only','ACTIVE',NULL),('app','draft','ACTIVE',NULL)");
+            var access = h.mapper(EmbedAccessMapper.class);
+            var now = java.time.LocalDateTime.of(2026, 12, 6, 0, 0);
+            assertNull(access.publishedEntity("draft"));
+            assertEquals(List.of(new EmbedAccessMapper.CatalogGrant("orders", "订单", "preferred", "默认列表"),
+                    new EmbedAccessMapper.CatalogGrant("orders", "订单", "main", "普通列表")),
+                    access.activeCatalogGrants("app", 7, now, "orders"));
+            assertEquals(List.of(new EmbedAccessMapper.CatalogGrant("form_only", "仅表单", null, null)),
+                    access.activeCatalogGrants("app", 7, now, "form_only"));
+            assertEquals(List.of(), access.activeCatalogGrants("app", 7, now, "invoices"));
+            assertEquals(List.of(), access.activeCatalogGrants("app", 6, now, null));
+            assertEquals("preferred", embedListKey(h, management, null));
+            assertEquals("main", embedListKey(h, management, "main"));
+            assertNull(embedListKey(h, management, "draft"));
+            assertNull(embedListKey(h, management, "mismatch"));
+            assertNull(embedListKey(h, management, "other"));
+
+            h.jdbc.update("UPDATE entity_list_config SET is_default=0 WHERE id='list-default'");
+            assertEquals("main", embedListKey(h, management, null));
         }
+    }
+
+    private static String embedListKey(Harness h, Class<?> management, String listKey) {
+        // 通过 MyBatis 代理调用包级 Mapper，保留生产分页和解析列名的行为。
+        var parameters = new HashMap<String, Object>();
+        parameters.put("entityCode", "orders");
+        parameters.put("listKey", listKey);
+        parameters.put("releaseId", null);
+        Object row = MapperMethodCalls.call(h.session, management.getName() + ".findListTarget", parameters);
+        return row == null ? null : (String) SystemMetaObject.forObject(row).getValue("listKey");
     }
 
     private static boolean bool(Harness h,Class<?> mapper,String method,Map<String,Object> parameters) {

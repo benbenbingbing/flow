@@ -534,6 +534,18 @@ public class EntityDataDynamicService implements com.workflow.port.entity.Entity
         return assembleAggregate(findAccessibleRecord(entityCode, id, listKey), entityCode);
     }
 
+    /** 查询记录入口时将缺失和数据范围拒绝折叠为空，避免只读探测标记外层签发事务回滚。 */
+    @Transactional(readOnly = true)
+    public EntityDataDTO findDetailCandidate(String entityCode, String id, String listKey) {
+        Map<String, Object> row;
+        try {
+            row = findAccessibleRecord(entityCode, id, listKey);
+        } catch (ForbiddenException denied) {
+            return null;
+        }
+        return assembleAggregate(row, entityCode);
+    }
+
     /** Java 目录查询区分访问被拒绝与可见范围内未命中，避免透露范围外记录是否存在。 */
     @Transactional(readOnly = true)
     public EntityDataDTO findVisibleById(String entityCode, String id) {

@@ -1,12 +1,12 @@
 import {
-  browserSdk, javaClient, javaController, partnerCsrfHttp, partnerEntryOptionsHttp,
-  partnerLaunchHttp, partnerResourcesHttp, react, vanilla, vue
+  browserSdk, flowEntryOptionsHttp, flowLaunchHttp, flowResourcesHttp, javaClient, javaController,
+  partnerCsrfHttp, partnerEntryOptionsHttp, partnerLaunchHttp, partnerResourcesHttp, react, vanilla, vue
 } from './openIntegrationExamples.js'
 
 export default {
   title: '开放集成手册',
   subtitle: '在 Flow 授权接入系统，由接入方后端签发一次性入口，再在自己的页面嵌入表单或列表。',
-  updatedAt: '2026-12-05',
+  updatedAt: '2026-12-06',
   sections: [
     {
       id: 'integration-application',
@@ -33,16 +33,28 @@ export default {
         },
         {
           id: 'integration-embed',
-          title: '授权资源并配置用户来源',
+          title: '授权资源和接入设置',
           blocks: [
             {
               type: 'steps',
               items: [
-                { title: '发布资源并选择实体', text: '确认实体及目标表单或列表已经发布。在系统行点击「嵌入资源」→「添加实体」，先选实体，再选表单和列表。' },
-                { title: '确定资源范围', text: '勾选具体资源可限定范围。只选实体且将资源留空时，授权其当前及今后发布的所有表单和列表。' },
-                { title: '填写接入设置', text: '宿主来源填写接入方前端的精确 HTTPS Origin（协议、域名、端口，无路径或尾斜杠）。用户来源填写已有用户同步使用的来源编码。身份加密密钥使用 32 个随机字节的标准 Base64 值，Flow 和接入方后端使用同一份。填写后保存。' },
-                { title: '确认账号同步与权限', text: '确认登录用户的外部 ID 已在该来源下同步并对应一个已启用的 Flow 用户。Flow 自动按来源编码和外部 ID 找到账号，并按该用户的功能权限和数据范围打开资源。首次对接用户同步时，在 Flow 的 workflow.identity.sources 登记来源，再由同步任务写入账号。' }
+                { title: '发布资源并选择实体', text: '在系统行点击「嵌入资源」，在「实体」选择框中勾选已发布的实体，支持跨页多选。确认选择后点击「保存」。' },
+                { title: '确定资源范围', text: '接入授权只到实体。Flow 根据当前用户的原生权限决定可见数据和可用操作，再按记录状态和流程节点选择表单。' },
+                { title: '填写接入设置', text: '按下表填写三项设置，然后保存嵌入资源。' }
               ]
+            },
+            {
+              type: 'table',
+              columns: [{ key: 'name', label: '设置项' }, { key: 'purpose', label: '用途与填法' }],
+              rows: [
+                { name: '宿主来源', purpose: '限定哪个接入方网页可以嵌入 Flow。填写该网页的 HTTPS Origin，例如 https://portal.example.com，本地联调可填 https://localhost:3443。只填协议、域名和非默认端口。接入方后端的 FLOW_PARENT_ORIGIN 使用同一个地址，并将它作为 parentOrigin 传给 Flow。' },
+                { name: '用户来源', purpose: '填写用户同步时使用的来源编码。例如联调账号同步在 embed-local-demo 下，就填 embed-local-demo。Flow 用这个编码和接入方后端传入的外部用户 ID 查找对应的 Flow 账户，再按该账户的权限打开资源。' },
+                { name: '身份加密密钥', purpose: '接入方后端用它加密当前用户身份，Flow 用同一密钥解密。生成 32 个随机字节并转成标准 Base64，在此处和接入方后端的 FLOW_EMBED_IDENTITY_KEY 填同一个值。已配置时留空沿用，更新时同步修改接入方后端。' }
+              ]
+            },
+            {
+              type: 'paragraph',
+              text: '首次对接用户同步时，在 Flow 的 workflow.identity.sources 登记来源，再由同步任务写入账号。联调前确认登录用户的外部 ID 已在该来源下同步，并对应一个已启用的 Flow 账户。'
             }
           ]
         }
@@ -65,37 +77,111 @@ export default {
               type: 'table',
               columns: [
                 { key: 'path', label: 'Flow 机器接口' },
-                { key: 'contract', label: '请求与结果' }
+                { key: 'purpose', label: '用途' }
               ],
               rows: [
-                { path: 'GET /api/open/v1/embed-account-resources', contract: 'Flow 根据 Basic 凭据确定接入系统，返回应用获准嵌入的已发布资源。可选参数 entityCode，传入完整编码时只返回对应实体。data.entities 中的实体包含 entityCode、entityName 和 resources，每项资源包含 target、name 和 surfaceType。查询记录打开方式和签发入口时，再由后端提交加密用户身份，Flow 会校验用户权限。' },
-                { path: 'POST /api/open/v1/embed-account-form-entry-options', contract: '发送表单 target、recordId、parentOrigin 和新生成的 identityEnvelope。根据 data.modes 展示 VIEW、EDIT、APPROVE。Flow 会检查记录权限和待办。' },
-                { path: 'POST /api/open/v1/embed-account-launches', contract: '发送 target、mode、parentOrigin 和新生成的 identityEnvelope；按模式传 recordId。HTTP 201 的 data 中含 embedUrl、launchId、launchCode、channelId。将这四个字段返回给当前浏览器。' }
+                { path: 'GET /api/open/v1/embed-account-resources', purpose: '获取应用获准嵌入的已发布实体。' },
+                { path: 'POST /api/open/v1/embed-account-record-entry-options', purpose: '获取当前用户对指定实体记录可用的操作。' },
+                { path: 'POST /api/open/v1/embed-account-launches', purpose: '为当前用户签发一次性嵌入入口。' }
               ]
             },
             {
-              type: 'code',
-              title: '接入方 Java → Flow · 带 Basic 凭据查询指定实体',
-              language: 'http',
-              code: 'GET /api/open/v1/embed-account-resources?entityCode=ZDWREQ HTTP/1.1\nHost: api.flow.example.com\nAuthorization: Basic <Base64(Client ID:Client Secret)>'
-            },
-            {
               type: 'paragraph',
-              text: '目录查询可以作为第一笔 Flow 请求。Java 将 Client ID 和 Client Secret 用英文冒号拼接并做 Base64 编码，通过 HTTPS 发送上面的 Authorization 请求头。Flow 在本次请求内校验应用凭据，凭据缺失或无效时返回 HTTP 401（INVALID_CLIENT）。'
-            },
-            {
-              type: 'paragraph',
-              text: '实体不存在、未发布或未授权时，返回 HTTP 200，data.entities 为空数组。entityCode 为空、全是空白字符或超过 100 个字符时，返回 HTTP 400。'
+              text: '目录查询可以作为第一笔 Flow 请求。Java 将 Client ID 和 Client Secret 用英文冒号拼接并做 Base64 编码，通过 HTTPS 发送 Authorization 请求头。Flow 在本次请求内校验应用凭据，缺失或无效时返回 HTTP 401（INVALID_CLIENT）。'
             },
             {
               type: 'table',
-              columns: [{ key: 'mode', label: 'mode' }, { key: 'target', label: 'target' }, { key: 'record', label: '记录参数' }],
+              columns: [{ key: 'field', label: '通用返回字段' }, { key: 'meaning', label: '说明' }],
               rows: [
-                { mode: 'LIST（列表）', target: 'list:<entityCode>:<listKey>', record: '省略 recordId' },
-                { mode: 'CREATE（新建）', target: 'form:<formId>', record: '省略 recordId' },
-                { mode: 'VIEW / EDIT（查看 / 编辑）', target: 'form:<formId>', record: '必填 recordId' },
-                { mode: 'APPROVE（审批）', target: 'form:<formId>', record: '必填 recordId。可由接入方后端提供 taskId 指定待办。省略时，若有多个可办理待办，Flow 会显示选择。' }
+                { field: 'code', meaning: '与 HTTP 状态对应的数字。查询成功为 200，签发成功为 201。' },
+                { field: 'message', meaning: '便于阅读的处理结果，例如 ok 或 created。' },
+                { field: 'errorCode', meaning: '用于程序判断的错误码。成功时为 null。' },
+                { field: 'data', meaning: '本次调用的业务结果。下面三个接口分别说明其内容。' },
+                { field: 'traceId', meaning: 'Flow 请求追踪标识。联调或排查时可用它定位服务端日志。' }
               ]
+            }
+          ]
+        },
+        {
+          id: 'embed-flow-catalog',
+          title: 'Flow 接口 · 查询资源目录',
+          blocks: [
+            {
+              type: 'paragraph',
+              text: 'entityCode 可选。传入完整编码时查询指定实体，省略时查询全部授权实体。实体不存在、未发布或未授权时，返回 HTTP 200 和空的 data.entities。参数为空、全是空白字符或超过 100 个字符时返回 HTTP 400。'
+            },
+            { type: 'code', title: '按实体编码查询 · HTTP 200', language: 'http', code: flowResourcesHttp },
+            {
+              type: 'table',
+              columns: [{ key: 'field', label: '返回字段' }, { key: 'meaning', label: '说明' }],
+              rows: [
+                { field: 'data.entities', meaning: '应用获准嵌入的实体清单。页面可以用它展示实体选项。' },
+                { field: 'entityCode、entityName', meaning: '实体编码和显示名称。按实体查询时传 entityCode。' },
+                { field: 'lists', meaning: '实体的已发布列表。每一项包含列表编码 listKey 和显示名称 listName。没有发布列表时返回空数组。' }
+              ]
+            }
+          ]
+        },
+        {
+          id: 'embed-flow-entry-options',
+          title: 'Flow 接口 · 查询表单打开方式',
+          blocks: [
+            {
+              type: 'paragraph',
+              text: '查询已有记录时，传实体编码 entityCode、Flow 记录 ID、配置好的 parentOrigin 和本次请求的加密用户身份。示例中的 identityEnvelope 是占位值，由接入方后端根据当前登录用户生成。'
+            },
+            { type: 'code', title: '查询指定实体记录 · HTTP 200', language: 'http', code: flowEntryOptionsHttp },
+            {
+              type: 'table',
+              columns: [{ key: 'field', label: '返回字段' }, { key: 'meaning', label: '说明' }],
+              rows: [
+                { field: 'data.modes', meaning: '当前用户对该记录可用的操作。VIEW 可查看，EDIT 可编辑，APPROVE 表示有可办理的待办。接入方按返回值展示操作，将用户选中的值作为签发请求的 mode。' }
+              ]
+            },
+            {
+              type: 'paragraph',
+              text: '当前用户无可用操作时，data.modes 为空数组。仅有办理权限时也可以返回 APPROVE。应用未获实体授权或加密身份校验失败时返回 HTTP 403。正式签发时 Flow 会再次校验权限和待办状态。'
+            }
+          ]
+        },
+        {
+          id: 'embed-flow-launch',
+          title: 'Flow 接口 · 签发嵌入入口',
+          blocks: [
+            {
+              type: 'paragraph',
+              text: '以下示例为刚查询的记录签发编辑入口。后端沿用同一 entityCode、recordId 和 parentOrigin，为本次签发生成一份新的 identityEnvelope，并传入选中的 mode。'
+            },
+            { type: 'code', title: '签发编辑入口 · HTTP 201', language: 'http', code: flowLaunchHttp },
+            {
+              type: 'table',
+              columns: [{ key: 'field', label: 'data 返回字段' }, { key: 'meaning', label: '说明' }],
+              rows: [
+                { field: 'embedUrl', meaning: 'Flow 返回的 iframe 入口地址。浏览器交给 SDK 加载。' },
+                { field: 'launchId', meaning: '这次签发的入口 ID，用于关联本次启动。' },
+                { field: 'launchCode', meaning: '一次性启动凭证。SDK 用它兑换嵌入会话。' },
+                { field: 'channelId', meaning: '本次入口的通信通道 ID。SDK 用它匹配宿主页面与 iframe 的消息。' },
+                { field: 'expiresAt', meaning: '入口的过期时间，采用 ISO 8601 UTC 格式。过期后请重新签发。' },
+                { field: 'protocolVersion', meaning: '嵌入通信协议版本，例如 flow-embed/1。' }
+              ]
+            },
+            {
+              type: 'paragraph',
+              text: '手册中的接入方 Java 示例将 embedUrl、launchId、launchCode 和 channelId 返回给发起请求的浏览器，再由页面交给 SDK。'
+            },
+            {
+              type: 'table',
+              columns: [{ key: 'mode', label: 'mode' }, { key: 'entry', label: '页面规则' }, { key: 'record', label: '记录参数' }],
+              rows: [
+                { mode: 'LIST（列表）', entry: '可选 listKey，省略时打开默认列表', record: '省略 recordId' },
+                { mode: 'CREATE（新建）', entry: 'Flow 解析新建表单', record: '省略 recordId' },
+                { mode: 'VIEW / EDIT（查看 / 编辑）', entry: 'Flow 按记录状态和原生规则解析表单', record: '必填 recordId' },
+                { mode: 'APPROVE（审批）', entry: 'Flow 解析当前待办的节点表单', record: '必填 recordId。可选 taskId 用于指定当前用户可办理的待办。' }
+              ]
+            },
+            {
+              type: 'paragraph',
+              text: '审批签发只需实体编码、Flow 记录 ID 和 mode=APPROVE，Flow 根据当前用户的待办打开对应节点表单。省略 taskId 时，只有一条可办理待办则直接打开，有多条则由用户在嵌入页选择。'
             }
           ]
         },
@@ -152,9 +238,9 @@ export default {
             {
               type: 'steps',
               items: [
-                { title: '加载资源目录', text: '登录后需要展示资源选项时，页面调用 GET /partner-api/embed-resources，浏览器自动带上接入方站点的登录 Cookie。后端验证会话后，用应用的 Basic 凭据向 Flow 查询。已知实体编码可加 entityCode，已知 target 可跳过目录查询。' },
-                { title: '发请求前取 CSRF 值', text: '本示例在每个 POST 前调用 GET /partner-api/csrf，再按响应里的 headerName 和 token 设置请求头。打开已有表单记录时，先 POST /partner-api/embed-form-entry-options，用响应里的 modes 决定可选操作。' },
-                { title: '签发并挂载', text: '前端把 target、mode 以及该模式需要的 recordId 交给 POST /partner-api/embed-launch。接入方 Java 服务从登录会话取得用户身份并调用 Flow 签发。前端取得四个入口字段后，用 SDK 打开 Flow iframe。' }
+                { title: '加载资源目录', text: '登录后需要展示实体和列表选项时，页面调用 GET /partner-api/embed-resources，浏览器自动带上接入方站点的登录 Cookie。后端验证会话后，用应用的 Basic 凭据向 Flow 查询。可传 entityCode 只查询该实体。已知所需入口坐标时可直接请求签发。' },
+                { title: '发请求前取 CSRF 值', text: '本示例在每个 POST 前调用 GET /partner-api/csrf，再按响应里的 headerName 和 token 设置请求头。需要动态展示可用操作时，先 POST /partner-api/embed-record-entry-options，用响应里的 modes 决定可选操作。' },
+                { title: '签发并挂载', text: '前端把 entityCode、mode 以及该模式需要的 recordId 交给 POST /partner-api/embed-launch。接入方 Java 服务从登录会话取得用户身份并调用 Flow 签发。前端取得四个入口字段后，用 SDK 打开 Flow iframe。' }
               ]
             },
             {
@@ -167,7 +253,7 @@ export default {
             { type: 'code', title: '签发列表入口', language: 'http', code: partnerLaunchHttp },
             {
               type: 'paragraph',
-              text: '签发已有表单记录的入口时，同一个签发接口接收 target、从 modes 选出的 mode 和 Flow 记录 ID。例如提交 { "target": "form:request-form-01", "mode": "EDIT", "recordId": "record-123" }，成功时也返回 HTTP 201 和四个入口字段。'
+              text: '签发已有表单记录的入口时，同一个签发接口接收 entityCode、从 modes 选出的 mode 和 Flow 记录 ID。例如提交 { "entityCode": "ZDWREQ", "mode": "EDIT", "recordId": "record-123" }，成功时也返回 HTTP 201 和四个入口字段。'
             }
           ]
         },
@@ -177,7 +263,7 @@ export default {
           blocks: [
             {
               type: 'paragraph',
-              text: '使用交付的 @flow/embed-sdk 包。以下三种示例通过 openFirstList 读取目录并打开第一个列表。业务页面可用 loadResources() 或 loadResources("ZDWREQ") 展示实体和资源选项，再把所选资源的 target 原样传给 openFlow。'
+              text: '使用交付的 @flow/embed-sdk 包。以下三种示例通过 openFirstList 打开目录中第一个有列表的实体的默认列表。业务页面可用 loadResources() 或 loadResources("ZDWREQ") 展示实体及其 lists，再把所选实体的 entityCode 传给 openFlow。要打开指定列表时，附带所选列表的 listKey。'
             },
             {
               type: 'paragraph',
@@ -189,7 +275,7 @@ export default {
         {
           id: 'embed-react',
           title: 'React 示例',
-          lead: '页面中使用 <FlowList entityCode="ZDWREQ" /> 即可查询指定实体并打开其中第一个列表。',
+          lead: '页面中使用 <FlowList entityCode="ZDWREQ" /> 即可查询指定实体并打开默认列表。',
           blocks: [{ type: 'code', title: 'FlowList.jsx', language: 'jsx', code: react }]
         },
         {
@@ -218,8 +304,8 @@ export default {
             {
               type: 'bullets',
               items: [
-                '目录为空时，确认应用已保存资源授权，且实体和资源已发布。先从目录拿到 target，再发起打开请求。',
-                'Flow 返回 400 时，检查 target、mode、recordId 和身份密文格式。查询记录打开方式和正式签发时分别生成新密文。',
+                '目录为空时，确认应用已保存资源授权，且实体已发布。先从目录拿到 entityCode，再发起打开请求。',
+                'Flow 返回 400 时，检查 entityCode、mode、recordId、listKey 和身份密文格式。查询记录打开方式和正式签发时分别生成新密文。',
                 'Flow 返回 401 时，检查应用是否启用、凭据是否有效、后端出口是否匹配来源 CIDR。',
                 'Flow 返回 403 或缺少打开方式时，检查宿主 Origin、同步来源和外部 ID、嵌入资源授权、用户的数据权限与待办状态。',
                 '已签发但 iframe 未加载时，确认 targetOrigin 与 embedUrl 的 Origin 一致，宿主的 frame-src 允许该 Origin，并为本次挂载请求新的 Launch。联调时使用 Flow 响应的 traceId 定位服务端请求。'

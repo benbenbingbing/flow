@@ -17,8 +17,7 @@ partner:
       identity-key: ${FLOW_EMBED_IDENTITY_KEY}
       embed-origin: ${FLOW_EMBED_ORIGIN:https://localhost:8443}
       parent-origin: ${FLOW_PARENT_ORIGIN:https://localhost:3443}
-      target: ${FLOW_EMBED_TARGET}
-      allowed-entry-modes: ${FLOW_EMBED_ENTRY_MODES:CREATE,VIEW}
+      entity-code: ${FLOW_EMBED_ENTITY_CODE}
     host:
       username: ${DEMO_USERNAME:demo}
       password: ${DEMO_PASSWORD}

@@ -98,41 +98,25 @@ class EmbedLaunchIssueServiceTest {
     }
 
     @Test
-    void entityGrantCoversLaterPublishedListsAndFormsButOnlyWithinTheEntity() throws Exception {
-        grant("orders", "*", true);
-        grant("orders", "*", false);
-        publish("list:orders:main", "orders", "LIST");
-        assertEquals("launch-code", launch("list:orders:main").launch().launchCode());
-
-        publish("list:orders:later", "orders", "LIST");
-        publish("form:order-form", "orders", "FORM");
-        assertEquals("launch-code", launch("list:orders:later", "identity-request-0002").launch().launchCode());
-        assertEquals("launch-code", launch("form:order-form", "identity-request-0003").launch().launchCode());
-
-        publish("form:invoice-form", "invoices", "FORM");
-        assertDenied("form:invoice-form");
-        assertDenied("list:orders:unpublished");
-        verify(launches, times(3)).insert(argThat(saved ->
+    void acceptsSpecifiedAndDefaultListWithinTheEntityGrant() throws Exception {
+        grant("orders", true);
+        var specified = prepare("orders", "LIST", "later");
+        var defaultList = prepare("orders", "LIST", null);
+        assertEquals("launch-code", service.issueDirect(ACTOR, 7, request(specified, JTI)).launch().launchCode());
+        assertEquals("launch-code", service.issueDirect(ACTOR, 7, request(defaultList, "identity-request-0002")).launch().launchCode());
+        var outside = EmbedDirectTarget.parse("invoices", null, "LIST", null, null);
+        var disallowed = request(outside, JTI);
+        assertEquals(EmbedErrorCode.EMBED_VIEW_NOT_GRANTED, assertThrows(EmbedException.class,
+                () -> service.issueDirect(ACTOR, 7, disallowed)).getErrorCode());
+        verify(launches, times(2)).insert(argThat(saved ->
                 USER.id().equals(saved.flowUserId()) && SOURCE_KEY.equals(saved.identitySourceKey())));
     }
 
     @Test
-    void explicitGrantRejectsOtherResourcesWithinTheEntity() throws Exception {
-        grant("orders", "list:orders:main", true);
-        publish("list:orders:main", "orders", "LIST");
-        publish("list:orders:other", "orders", "LIST");
-        assertEquals("launch-code", launch("list:orders:main").launch().launchCode());
-        assertDenied("list:orders:other");
-        verify(launches).insert(any());
-    }
-
-    @Test
     void acceptsEnvelopeOnceAndResolvesTheSynchronizedUser() throws Exception {
-        String target = "list:orders:main";
-        grant("orders", "*", true);
-        publish(target, "orders", "LIST");
+        grant("orders", true);
+        var request = request(prepare("orders", "LIST", "main"), JTI);
         when(replay.claim(APP, "digest", NOW.plusSeconds(30), NOW)).thenReturn(true, false);
-        var request = new Request(target, ORIGIN, seal(target, APP, ORIGIN, JTI, 30), null);
         service.issueDirect(ACTOR, 7, request);
 
         assertEquals(EmbedErrorCode.EMBED_IDENTITY_ASSERTION_INVALID,
@@ -142,31 +126,28 @@ class EmbedLaunchIssueServiceTest {
     }
 
     @Test
-    void rejectsExpiredOrMisaddressedEncryptedIdentityBeforeResolvingAnyUser() throws Exception {
-        String target = "list:orders:main";
-        grant("orders", "*", true);
-        publish(target, "orders", "LIST");
-        for (String envelope : new String[]{
-                seal(target, APP, ORIGIN, JTI, 0),
-                seal(target, APP, ORIGIN, JTI, 61),
-                seal(target, "different-app", ORIGIN, JTI, 30),
-                seal(target, APP, "https://other.example.com", JTI, 30),
-                seal("list:orders:other", APP, ORIGIN, JTI, 30)}) {
+    void rejectsExpiredOrChangedCoordinatesBeforeResolvingAnyUser() throws Exception {
+        grant("orders", true);
+        var target = prepare("orders", "LIST", "main");
+        String binding = target.requestBinding(false);
+        String changed = EmbedDirectTarget.parse("orders", null, "LIST", "other", null).requestBinding(false);
+        for (String envelope : List.of(
+                seal(binding, APP, ORIGIN, JTI, 0), seal(binding, APP, ORIGIN, JTI, 61),
+                seal(binding, "different-app", ORIGIN, JTI, 30), seal(binding, APP, "https://other.example.com", JTI, 30),
+                seal(changed, APP, ORIGIN, JTI, 30))) {
             assertEquals(EmbedErrorCode.EMBED_IDENTITY_ASSERTION_INVALID, assertThrows(EmbedException.class,
-                    () -> service.issueDirect(ACTOR, 7, new Request(target, ORIGIN, envelope, null))).getErrorCode());
+                    () -> service.issueDirect(ACTOR, 7, new Request("orders", ORIGIN, envelope,
+                            null, "LIST", "main", null, null))).getErrorCode());
         }
         verifyNoInteractions(replay, users, launches);
     }
 
     @Test
     void rejectsWhenApplicationVersionChangesOrSynchronizedUserIsUnavailable() throws Exception {
-        String target = "list:orders:main";
-        grant("orders", "*", true);
-        publish(target, "orders", "LIST");
-        var request = new Request(target, ORIGIN, seal(target, APP, ORIGIN, JTI, 30), null);
+        grant("orders", true);
+        var request = request(prepare("orders", "LIST", null), JTI);
         assertEquals(EmbedErrorCode.EMBED_VIEW_NOT_GRANTED, assertThrows(EmbedException.class,
                 () -> service.issueDirect(ACTOR, 6, request)).getErrorCode());
-
         when(access.findPerson(SOURCE_KEY)).thenReturn(null);
         assertEquals(EmbedErrorCode.EXTERNAL_IDENTITY_NOT_MAPPED, assertThrows(EmbedException.class,
                 () -> service.issueDirect(ACTOR, 7, request)).getErrorCode());
@@ -174,50 +155,35 @@ class EmbedLaunchIssueServiceTest {
     }
 
     @Test
-    void queryUsesTheMappedUserAndAuthorizedFormWithoutCreatingALaunch() throws Exception {
-        String form = "form:order-form";
-        var target = EmbedDirectTarget.parse(form, "order-27", "VIEW", null);
-        grant("orders", "*", false);
-        when(targets.publishedEntity(target)).thenReturn("orders");
-        when(targets.recordEntryOptions(target, "orders", USER, "embed-form-options"))
-                .thenReturn(List.of("VIEW", "EDIT"));
-        when(replay.claim(APP, "digest", NOW.plusSeconds(30), NOW)).thenReturn(true, false);
-        var request = new RecordRequest(form, ORIGIN, seal(form, APP, ORIGIN, JTI, 30), "order-27");
-
-        assertEquals(List.of("VIEW", "EDIT"), service.recordEntryOptions(ACTOR, 7, request));
-        assertEquals(EmbedErrorCode.EMBED_IDENTITY_ASSERTION_INVALID,
-                assertThrows(EmbedException.class, () -> service.recordEntryOptions(ACTOR, 7, request)).getErrorCode());
+    void queryUsesMappedUsersTaskPermissionsWithoutCreatingALaunch() throws Exception {
+        var target = EmbedDirectTarget.parse("orders", "order-27", "VIEW", null, null);
+        grant("orders", false);
+        when(targets.recordEntryOptions(target, USER, "embed-record-options")).thenReturn(List.of("APPROVE"));
+        var request = new RecordRequest("orders", ORIGIN, seal(target.requestBinding(true), APP, ORIGIN, JTI, 30), "order-27");
+        assertEquals(List.of("APPROVE"), service.recordEntryOptions(ACTOR, 7, request));
         verifyNoInteractions(ids, launches, secrets);
     }
 
-    private void assertDenied(String target) {
-        assertEquals(EmbedErrorCode.EMBED_VIEW_NOT_GRANTED,
-                assertThrows(EmbedException.class, () -> launch(target)).getErrorCode());
-    }
-
-    private void grant(String entity, String target, boolean list) {
-        String key = EmbedDirectTarget.viewKey(APP, entity, target, list);
+    private void grant(String entity, boolean list) {
+        String key = EmbedDirectTarget.viewKey(APP, entity, list);
         var config = new EmbedLaunchConfiguration(new EmbedApplicationSnapshot(APP, "ACTIVE", null, 7),
                 new EmbedViewSnapshot(key, key, list ? "LIST" : "FORM", "ACTIVE", 1),
-                new EmbedGrantSnapshot(key, APP, key, "ACTIVE", "[]", 600, null, 1));
-        when(configurations.find(APP, key, NOW)).thenReturn(Optional.of(config));
-        when(configurations.lockForUpdate(APP, key, NOW)).thenReturn(Optional.of(config));
+                new EmbedGrantSnapshot(key, "ACTIVE", 600, null, 1));
+        when(configurations.lockForUpdate(APP, entity, key, NOW)).thenReturn(Optional.of(config));
     }
 
-    private void publish(String target, String entity, String surface) {
-        var parsed = EmbedDirectTarget.parse(target, null);
-        when(targets.publishedEntity(parsed)).thenReturn(entity);
-        when(targets.materialize(org.mockito.ArgumentMatchers.eq(parsed), any(), org.mockito.ArgumentMatchers.eq(USER),
-                any(), any(), any())).thenReturn(new EmbedDirectTargetService.PreparedTarget(entity,
-                new EmbedReleaseSnapshot("release", 1, surface, "[]", "[]", "{}", "{}"), Map.of()));
+    private EmbedDirectTarget prepare(String entity, String mode, String listKey) {
+        var target = EmbedDirectTarget.parse(entity, null, mode, listKey, null);
+        when(targets.materialize(org.mockito.ArgumentMatchers.eq(target), any(),
+                org.mockito.ArgumentMatchers.eq(USER), any(), any(), any()))
+                .thenReturn(new EmbedDirectTargetService.PreparedTarget(entity,
+                        new EmbedReleaseSnapshot("release", 1, "LIST", "[]", "[]", "{}", "{}"), Map.of()));
+        return target;
     }
 
-    private com.workflow.port.embed.EmbedDirectLaunchPort.Issued launch(String target) throws Exception {
-        return launch(target, JTI);
-    }
-
-    private com.workflow.port.embed.EmbedDirectLaunchPort.Issued launch(String target, String jti) throws Exception {
-        return service.issueDirect(ACTOR, 7, new Request(target, ORIGIN, seal(target, APP, ORIGIN, jti, 30), null));
+    private Request request(EmbedDirectTarget target, String jti) throws Exception {
+        return new Request(target.entityCode(), ORIGIN, seal(target.requestBinding(false), APP, ORIGIN, jti, 30),
+                target.recordId(), target.formMode(), target.listKey(), target.taskId(), null);
     }
 
     private String seal(String target, String application, String origin, String jti, long lifetime) throws Exception {
@@ -225,8 +191,8 @@ class EmbedLaunchIssueServiceTest {
         RANDOM.nextBytes(iv);
         var cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(KEY, "AES"), new GCMParameterSpec(128, iv));
-        cipher.updateAAD(("flow-embed-identity/1\n" + application).getBytes(StandardCharsets.UTF_8));
-        byte[] encrypted = cipher.doFinal(json.writeValueAsBytes(Map.of("externalUserId", EXTERNAL_ID, "target", target,
+        cipher.updateAAD(("flow-embed-identity/2\n" + application).getBytes(StandardCharsets.UTF_8));
+        byte[] encrypted = cipher.doFinal(json.writeValueAsBytes(Map.of("externalUserId", EXTERNAL_ID, "requestBinding", target,
                 "parentOrigin", origin, "jti", jti, "expiresAt", NOW.plusSeconds(lifetime).getEpochSecond())));
         return Base64.getUrlEncoder().withoutPadding().encodeToString(
                 ByteBuffer.allocate(iv.length + encrypted.length).put(iv).put(encrypted).array());

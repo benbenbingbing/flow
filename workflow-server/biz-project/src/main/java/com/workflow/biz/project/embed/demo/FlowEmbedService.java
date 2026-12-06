@@ -47,9 +47,9 @@ class FlowEmbedService {
         }
         ObjectNode body = authorizeEntry(request.entry(), traceId);
         var flow = properties.flow();
-        body.put("target", flow.target());
+        body.put("entityCode", flow.entityCode());
         body.put("parentOrigin", flow.parentOrigin().toString());
-        body.put("identityEnvelope", encryptIdentity(host.externalUserId(), traceId));
+        body.put("identityEnvelope", encryptIdentity(host.externalUserId(), body, traceId));
         String credentials = flow.clientId() + ":" + flow.clientSecret();
         String basic = Base64.getEncoder().encodeToString(credentials.getBytes(StandardCharsets.UTF_8));
         var reply = http.post("/api/open/v1/embed-account-launches", "Basic " + basic,
@@ -61,11 +61,13 @@ class FlowEmbedService {
     }
 
     /** 将宿主认证用户的稳定 ID 加密，密文同时绑定目标、父 Origin 和接入系统。 */
-    private String encryptIdentity(String externalUserId, String traceId) {
+    private String encryptIdentity(String externalUserId, ObjectNode body, String traceId) {
         var flow = properties.flow();
+        String requestBinding = String.join("\n", "OPEN", flow.entityCode(), body.path("mode").asText(),
+                body.path("recordId").asText(""), body.path("listKey").asText(""), "");
         ObjectNode identity = mapper.createObjectNode()
                 .put("externalUserId", externalUserId)
-                .put("target", flow.target())
+                .put("requestBinding", requestBinding)
                 .put("parentOrigin", flow.parentOrigin().toString())
                 .put("jti", UUID.randomUUID().toString())
                 .put("expiresAt", clock.instant().getEpochSecond() + 45);
@@ -75,7 +77,7 @@ class FlowEmbedService {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(Base64.getDecoder().decode(flow.identityKey()), "AES"),
                     new GCMParameterSpec(128, iv));
-            cipher.updateAAD(("flow-embed-identity/1\n" + flow.applicationId()).getBytes(StandardCharsets.UTF_8));
+            cipher.updateAAD(("flow-embed-identity/2\n" + flow.applicationId()).getBytes(StandardCharsets.UTF_8));
             byte[] ciphertext = cipher.doFinal(identity.toString().getBytes(StandardCharsets.UTF_8));
             return Base64.getUrlEncoder().withoutPadding()
                     .encodeToString(ByteBuffer.allocate(iv.length + ciphertext.length).put(iv).put(ciphertext).array());
@@ -84,21 +86,23 @@ class FlowEmbedService {
         }
     }
 
-    /** LIST/CREATE 不接受 recordId（含显式 null）；VIEW 同时要求宿主业务授权和 Flow 后续权限校验。 */
+    /** LIST/CREATE 不接受 recordId（含显式 null）；已有记录同时要求宿主业务授权和 Flow 后续权限校验。 */
     private ObjectNode authorizeEntry(JsonNode entry, String traceId) {
         if (entry == null || !entry.isObject() || !entry.path("mode").isTextual()) {
             throw EmbedDemoException.badRequest();
         }
         String mode = entry.path("mode").asText();
-        if (!properties.flow().allowedEntryModes().contains(mode)) {
+        if (!Set.of("LIST", "CREATE", "VIEW", "EDIT", "APPROVE").contains(mode)) {
             throw EmbedDemoException.badRequest();
         }
-        Set<String> allowedFields = "VIEW".equals(mode) ? Set.of("mode", "recordId") : Set.of("mode");
+        boolean recordMode = Set.of("VIEW", "EDIT", "APPROVE").contains(mode);
+        Set<String> allowedFields = recordMode ? Set.of("mode", "recordId")
+                : "LIST".equals(mode) ? Set.of("mode", "listKey") : Set.of("mode");
         if (entry.properties().stream().anyMatch(field -> !allowedFields.contains(field.getKey()))) {
             throw EmbedDemoException.badRequest();
         }
         ObjectNode authorized = mapper.createObjectNode().put("mode", mode);
-        if ("VIEW".equals(mode)) {
+        if (recordMode) {
             JsonNode recordId = entry.path("recordId");
             if (!recordId.isTextual() || recordId.asText().isBlank() || recordId.asText().length() > 64) {
                 throw EmbedDemoException.badRequest();
@@ -108,6 +112,13 @@ class FlowEmbedService {
                 throw new EmbedDemoException(403, "HOST_RECORD_NOT_ALLOWED", traceId, null);
             }
             authorized.put("recordId", recordId.asText());
+        }
+        if (entry.has("listKey")) {
+            JsonNode listKey = entry.path("listKey");
+            if (!listKey.isTextual() || !listKey.asText().matches("[A-Za-z0-9_.-]{1,100}")) {
+                throw EmbedDemoException.badRequest();
+            }
+            authorized.put("listKey", listKey.asText());
         }
         return authorized;
     }

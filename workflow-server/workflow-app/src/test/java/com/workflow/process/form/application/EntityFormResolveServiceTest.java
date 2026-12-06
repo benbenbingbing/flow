@@ -17,7 +17,10 @@ import org.flowable.engine.history.HistoricProcessInstance;
 import org.flowable.engine.history.HistoricProcessInstanceQuery;
 import org.flowable.task.api.history.HistoricTaskInstance;
 import org.flowable.task.api.history.HistoricTaskInstanceQuery;
+import org.flowable.engine.runtime.ProcessInstance;
 import org.flowable.engine.runtime.ProcessInstanceQuery;
+import org.flowable.task.api.Task;
+import org.flowable.task.api.TaskQuery;
 import org.junit.jupiter.api.Test;
 
 import java.util.Date;
@@ -223,6 +226,48 @@ class EntityFormResolveServiceTest {
                 service.resolveFormForViewData(
                         "member-change",
                         "data-1"));
+    }
+
+    @Test
+    void linkedRecordViewOnlyReadsItsProcessAndUsesStableTaskOrder() {
+        var forms = mock(EntityFormPort.class);
+        var snapshots = mock(ProcessPublishedSnapshotService.class);
+        var runtime = mock(RuntimeService.class);
+        var tasks = mock(TaskService.class);
+        var history = mock(HistoryService.class);
+        var service = new EntityFormResolveService(forms, mock(ProcessDefinitionConfigMapper.class),
+                snapshots, runtime, tasks, history);
+
+        var defaultForm = Map.<String, Object>of("id", "form-default");
+        when(forms.findContext("expense")).thenReturn(Optional.of(
+                new EntityFormRuntimeContext("entity-1", "expense", "process-1", true, defaultForm)));
+        assertEquals(defaultForm, service.resolveFormForLinkedViewData("expense", "data-1", Optional.empty()));
+        verify(runtime, never()).createProcessInstanceQuery();
+
+        var instanceQuery = mock(ProcessInstanceQuery.class);
+        var instance = mock(ProcessInstance.class);
+        when(runtime.createProcessInstanceQuery()).thenReturn(instanceQuery);
+        when(instanceQuery.processInstanceId("pi-1")).thenReturn(instanceQuery);
+        when(instanceQuery.singleResult()).thenReturn(instance);
+        when(instance.getId()).thenReturn("pi-1");
+        when(instance.getProcessDefinitionId()).thenReturn("pd-1");
+
+        var taskQuery = mock(TaskQuery.class, org.mockito.Answers.RETURNS_SELF);
+        var firstTask = mock(Task.class);
+        when(tasks.createTaskQuery()).thenReturn(taskQuery);
+        when(taskQuery.listPage(0, 1)).thenReturn(List.of(firstTask));
+        when(firstTask.getId()).thenReturn("task-1");
+        when(firstTask.getTaskDefinitionKey()).thenReturn("FirstReview");
+
+        var published = new ProcessVersionHistory();
+        published.setId("history-1");
+        when(snapshots.getNodeFormsContextByProcessDefinitionId("pd-1", "FirstReview"))
+                .thenReturn(new ProcessPublishedSnapshotService.PublishedNodeForms(published, List.of()));
+        assertEquals(defaultForm, service.resolveFormForLinkedViewData("expense", "data-1", Optional.of("pi-1")));
+        verify(instanceQuery, never()).processInstanceBusinessKey("data-1");
+        verify(taskQuery).orderByTaskCreateTime();
+        verify(taskQuery).orderByTaskId();
+        verify(taskQuery, never()).singleResult();
     }
 
     private String bpmn() {

@@ -12,7 +12,9 @@ public interface EmbedResourceCatalogPort {
      */
     List<Entity> listResources(String applicationId, long applicationVersion, String entityCode);
 
-    record Entity(String entityCode, String entityName, List<Resource> resources) {}
-    record Resource(String target, String name, Surface surfaceType) {}
-    enum Surface { LIST, FORM }
+    record Entity(String entityCode, String entityName, List<ListOption> lists) {}
+
+    /** listKey 可传给 LIST 签发请求，listName 用于宿主展示。 */
+    record ListOption(String listKey, String listName) {}
+
 }

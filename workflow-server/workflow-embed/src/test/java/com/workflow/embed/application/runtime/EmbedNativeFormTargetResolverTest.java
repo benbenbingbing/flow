@@ -185,7 +185,7 @@ class EmbedNativeFormTargetResolverTest {
                 Instant.parse("2026-09-01T00:30:00Z"), Instant.parse("2026-09-01T01:00:00Z"));
         when(releasePort.find("session-1", "view-1", "view-release-1")).thenReturn(
                 new EmbedRuntimeReleaseSnapshot(
-                        "view-release-1", "view-1", EmbedDirectTarget.viewKey("app-1", "work_order", "form:form-1", false), "View", 1,
+                        "view-release-1", "view-1", EmbedDirectTarget.viewKey("app-1", "work_order", false), "View", 1,
                         "FORM", "work_order", null, null, null, "form-release-4", 4,
                         "[\"RECORD_VIEW\"]", "{}", "{}", "[]", "{}", "{}", "Alice", "zh-CN", "light", "seamless"));
         var target = new EmbedNativeFormTarget("work_order", "form-1", "current-form-hash", 1,

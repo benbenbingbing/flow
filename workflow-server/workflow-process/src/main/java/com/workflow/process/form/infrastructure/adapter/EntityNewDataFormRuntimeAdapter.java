@@ -3,6 +3,8 @@ package com.workflow.process.form.infrastructure.adapter;
 import com.workflow.entity.form.infrastructure.adapter.NewEntityRecordFormResolver;
 import com.workflow.port.entity.EntityFormPort.ResolvedForm;
 import com.workflow.process.form.application.EntityFormResolveService;
+import com.workflow.process.query.application.ProcessQueryAdapter;
+import com.workflow.port.process.model.query.ProcessRoundView;
 import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -18,6 +20,7 @@ public class EntityNewDataFormRuntimeAdapter
         implements NewEntityRecordFormResolver {
 
     private final EntityFormResolveService resolveService;
+    private final ProcessQueryAdapter processQueries;
     private final com.workflow.entity.ui.application.UiConfigReleaseService releaseService;
 
     /**
@@ -42,6 +45,15 @@ public class EntityNewDataFormRuntimeAdapter
         // 内部 Embed 绑定可以记录实际配置身份，公共表单响应不再承担传递发布坐标的职责。
         var resolved = releaseService.resolveRuntimeFormRelease(formId);
         return Optional.of(new ResolvedForm(formId, resolved.releaseId(), resolved.releaseVersion()));
+    }
+
+    /** 只传回 Flow 选出的表单身份；记录授权由打开入口按当前用户校验。 */
+    @Override
+    public Optional<String> resolveRecordViewForm(String entityCode, String recordId) {
+        var instanceId = processQueries.listRoundsByRecord(entityCode, recordId).stream()
+                .findFirst().map(ProcessRoundView::instanceId);
+        return Optional.ofNullable(resolveService.resolveFormForLinkedViewData(entityCode, recordId, instanceId))
+                .map(form -> text(form.get("id")));
     }
 
     /**
