@@ -21,6 +21,7 @@ class SysGroupTagIntegrationTest {
     JdbcTemplate jdbc;
     SysGroupTagService service;
     SysGroupService groups;
+    SysGroupTagMapper tags;
 
     @BeforeEach void setup() throws Exception {
         var source = new DriverManagerDataSource("jdbc:h2:mem:group_tags_" + UUID.randomUUID() + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1", "sa", "");
@@ -38,12 +39,29 @@ class SysGroupTagIntegrationTest {
         var factory = new MybatisSqlSessionFactoryBean(); factory.setDataSource(source); factory.setConfiguration(config);
         var session = new SqlSessionTemplate(factory.getObject());
         groups = new SysGroupService(session.getMapper(SysGroupMapper.class), session.getMapper(SysUserGroupMapper.class), session.getMapper(SysUserMapper.class));
-        var raw = new SysGroupTagService(session.getMapper(SysGroupMapper.class), session.getMapper(SysUserGroupMapper.class), session.getMapper(SysGroupTagMapper.class), groups);
+        tags = session.getMapper(SysGroupTagMapper.class);
+        var raw = new SysGroupTagService(session.getMapper(SysGroupMapper.class), session.getMapper(SysUserGroupMapper.class), tags, groups);
         var proxy = new ProxyFactory(raw); proxy.setProxyTargetClass(true);
         proxy.addAdvice(new TransactionInterceptor(new DataSourceTransactionManager(source), new AnnotationTransactionAttributeSource()));
         service = (SysGroupTagService) proxy.getProxy();
     }
     @AfterEach void shutdown() { jdbc.execute("SHUTDOWN"); }
+
+    @Test void permissionLookupKeepsUntaggedMembershipAndDropsDisabledGroupsAndDeletedLabels() {
+        String tag = service.save("g1", null, "后端").getId();
+        service.saveMembers("g1", request(List.of("u1", "u2"), row("u1", tag)));
+        var memberships = tags.selectMembershipTagsByUserId("u1");
+        assertEquals(2, memberships.size());
+        assertTrue(memberships.stream().anyMatch(row -> "g1".equals(row.getGroupId()) && tag.equals(row.getTagId())));
+        assertTrue(memberships.stream().anyMatch(row -> "g2".equals(row.getGroupId()) && row.getTagId() == null));
+
+        service.delete("g1", tag);
+        jdbc.update("UPDATE sys_group SET status='1' WHERE id='g2'");
+        var remaining = tags.selectMembershipTagsByUserId("u1");
+        assertEquals(1, remaining.size());
+        assertEquals("g1", remaining.get(0).getGroupId());
+        assertNull(remaining.get(0).getTagId());
+    }
 
     @Test void emptyTagsMeanWholeGroupAndMultipleTagsUseUnionWithEffectiveUsersOnly() {
         String backend = service.save("g1", null, "后端").getId(), security = service.save("g1", null, "安全").getId();

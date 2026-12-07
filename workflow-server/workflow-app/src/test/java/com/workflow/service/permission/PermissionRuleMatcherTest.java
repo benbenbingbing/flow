@@ -9,12 +9,14 @@ import com.workflow.admin.organization.infrastructure.persistence.record.SysOrga
 import com.workflow.admin.identity.user.infrastructure.persistence.record.SysUser;
 import com.workflow.admin.organization.infrastructure.persistence.mapper.SysOrganizationMapper;
 import com.workflow.admin.identity.group.infrastructure.persistence.mapper.SysUserGroupMapper;
+import com.workflow.admin.identity.group.infrastructure.persistence.mapper.SysGroupTagMapper;
 import org.junit.jupiter.api.Test;
 import com.workflow.entity.data.infrastructure.persistence.mapper.PermissionSqlEvaluationMapper;
 import com.workflow.core.database.mybatis.ParameterizedSql;
 import static org.mockito.ArgumentMatchers.*;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -74,6 +76,38 @@ class PermissionRuleMatcherTest {
         PermissionMatchConfig match = match("OR", condition("GROUP", List.of("group-b"), "ANY", false));
 
         assertTrue(matcher.matches(match, user));
+    }
+
+    @Test
+    void filtersMembersWithinEachGroupBeforeApplyingAnyOrAll() {
+        var tagMapper = mock(SysGroupTagMapper.class);
+        var matcher = new PermissionRuleMatcher(orgMapper, userGroupMapper, List.of(), null, tagMapper);
+        var user = new SysUser();
+        user.setId("u1");
+        var tagged = new SysGroupTagMapper.GroupMembershipTagRow();
+        tagged.setGroupId("group-a");
+        tagged.setTagId("review");
+        var untagged = new SysGroupTagMapper.GroupMembershipTagRow();
+        untagged.setGroupId("group-b");
+        when(tagMapper.selectMembershipTagsByUserId("u1")).thenReturn(List.of(tagged, untagged));
+
+        var condition = condition("GROUP", List.of("group-a", "group-b"), "ALL", false);
+        condition.setGroupTags(Map.of("group-a", List.of("audit", "review")));
+        var config = match("OR", condition);
+        when(tagMapper.selectCount(any())).thenReturn(2L);
+        matcher.validate(config);
+        assertTrue(matcher.matches(config, user));
+
+        condition.setGroupTags(Map.of("group-a", List.of("deleted"), "group-b", List.of()));
+        assertFalse(matcher.matches(config, user));
+        condition.setOperator("ANY");
+        assertTrue(matcher.matches(config, user));
+
+        condition.setGroupTags(Map.of("group-a", List.of("deleted"), "group-b", List.of("review")));
+        assertFalse(matcher.matches(config, user));
+        assertThrows(IllegalArgumentException.class, () -> matcher.validate(config));
+        condition.setGroupTags(Map.of("unselected", List.of("review")));
+        assertThrows(IllegalArgumentException.class, () -> matcher.validate(config));
     }
 
     /** 测试按路径匹配子部门：验证用户部门路径包含目标父部门时匹配为真 */

@@ -7,18 +7,22 @@ import { chromium } from 'playwright'
 // 使用实际 Vue 页面和筛选组件，夹具仅替代传输层；验证即时创建、稳定 ID 保存及加载失败保护。
 const fixture = mkdtempSync(path.resolve('.group-tags-fixture-'))
 const harness = `
-import { createApp, h, reactive } from 'vue'
+import { createApp, h, reactive, ref } from 'vue'
 import { createPinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import 'element-plus/dist/index.css'
 import Filter from '/src/components/GroupTagFilterEditor.vue'
 import Group from '/src/views/system/Group.vue'
+import PermissionGroupPicker from '/src/views/entity-design/PermissionGroupPicker.vue'
+import { useEntityPermissions } from '/src/views/entity-design/useEntityPermissions.js'
 import { useUserStore } from '/src/stores/user'
 import request from '/src/utils/request'
 const state=reactive({mode:'filter',tags:{TECH:[]},writes:[],fail:false,deferTag:false,rejectTag:false,createdCount:0,bindings:[{userId:'u1',tagIds:['backend']}],directory:[{id:'backend',groupId:'g1',tagName:'后端'},{id:'security',groupId:'g1',tagName:'安全'}]})
 const group={id:'g1',groupCode:'TECH',groupName:'技术评审组',userIds:['u1','u2'],status:'0',sort:0}
 request.get=async url=>{
   if(url==='/system/group/list') return [group]
+  if(url==='/system/group/enabled') return [group]
+  if(url==='/entity-list-scopes/sample') return {policies:state.policy ? [state.policy] : []}
   if(url==='/system/group/g1/tags') {if(state.fail)throw Error('模拟加载失败');return state.directory.map(row=>({...row}))}
   if(url==='/system/group/g1/member-tags')return JSON.parse(JSON.stringify(state.bindings))
   if(url==='/system/group/g1')return {...group,users:[{id:'u1',username:'alice',nickname:'张三'},{id:'u2',username:'bob',nickname:'李四'}]}
@@ -26,6 +30,7 @@ request.get=async url=>{
 }
 request.post=async(url,data)=>{
   state.writes.push({url,data:JSON.parse(JSON.stringify(data))})
+  if(url.startsWith('/entity-list-scopes/policies')) state.policy={...data,id:'scope-1'}
   if(url==='/system/group/g1/tags'){
     if(state.rejectTag){state.rejectTag=false;throw Error('模拟创建失败')}
     if(state.deferTag)await new Promise(resolve=>window.groupTagsTest.resolveTag=resolve)
@@ -41,11 +46,26 @@ request.post=async(url,data)=>{
   }
   return null
 }
-const app=createApp({setup(){return()=>state.mode==='filter'?h(Filter,{groupCodes:['TECH'],groupOptions:[{id:'g1',code:'TECH',label:'技术评审组'}],modelValue:state.tags,'onUpdate:modelValue':value=>state.tags=value}):h(Group)}})
+const app=createApp({setup(){
+  const rules=useEntityPermissions({
+    entityId:'e1',entityData:ref({entityCode:'sample'}),isSystemEntity:ref(false),
+    isWorkflowEntityMode:ref(false),fields:ref([])
+  })
+  window.groupTagsTest.rules=rules
+  return()=>{
+    if(state.mode==='filter') return h(Filter,{groupCodes:['TECH'],groupOptions:[{id:'g1',code:'TECH',label:'技术评审组'}],modelValue:state.tags,'onUpdate:modelValue':value=>state.tags=value})
+    if(state.mode==='group') return h(Group)
+    const condition=rules.permissionForm.value.matchConditions[0]
+    return h(PermissionGroupPicker,{
+      groupOptions:rules.groupOptions.value,groupIds:condition.targetIds,groupTags:condition.groupTags,
+      'onUpdate:groupIds':value=>condition.targetIds=value,'onUpdate:groupTags':value=>condition.groupTags=value
+    })
+  }
+}})
 app.use(createPinia());app.use(ElementPlus)
 useUserStore().permissions=['system:user:view','system:user:manage']
-app.mount('#app')
 window.groupTagsTest={state}
+app.mount('#app')
 `
 writeFileSync(path.join(fixture,'index.html'),'<html><body><div id="app"></div><script type="module" src="./main.js"></script></body></html>')
 writeFileSync(path.join(fixture,'main.js'),harness)
@@ -127,6 +147,48 @@ try {
   await page.getByRole('button',{name:'分配成员',exact:true}).click()
   await dialog.getByText('成员标签加载失败，请重新加载后再保存').waitFor()
   assert.equal(await dialog.getByRole('button',{name:'保存成员（2）',exact:true}).isDisabled(),true)
+
+  // 实体规则按组 ID 回填标签，取消保留原配置，清空后保存恢复整组。
+  await page.evaluate(()=>{
+    const {state,rules}=groupTagsTest
+    state.fail=false
+    state.mode='permission'
+    rules.handleAddPermission()
+    rules.permissionForm.value.ruleName='技术评审规则'
+    rules.permissionForm.value.matchConditions[0].scopeType='GROUP'
+  })
+  const tagLink=page.getByRole('button',{name:/选择标签/})
+  assert.equal(await tagLink.isDisabled(),true)
+  await page.locator('.permission-group-picker .el-select').click()
+  await page.getByRole('option',{name:'技术评审组',exact:true}).click()
+  await page.keyboard.press('Escape')
+  await tagLink.click()
+  const permissionTags=page.getByRole('dialog',{name:'选择用户组成员标签'})
+  const tagSelect=permissionTags.locator('.el-select')
+  await tagSelect.click()
+  await page.getByRole('option',{name:'安全',exact:true}).click()
+  await page.keyboard.press('Escape')
+  await permissionTags.getByRole('button',{name:'取消',exact:true}).click()
+  assert.match(await tagLink.innerText(),/^选择标签$/)
+
+  await tagLink.click()
+  await tagSelect.click()
+  await page.getByRole('option',{name:'安全',exact:true}).click()
+  await page.keyboard.press('Escape')
+  await permissionTags.getByRole('button',{name:'确定',exact:true}).click()
+  await page.evaluate(()=>groupTagsTest.rules.savePermission())
+  assert.deepEqual(await page.evaluate(()=>groupTagsTest.state.policy.filterConfig.audience.conditions[0].groupTags),{g1:['security']})
+  await page.evaluate(async()=>{
+    const {rules}=groupTagsTest
+    await rules.loadPermissions()
+    rules.handleEditPermission(rules.permissionList.value[0])
+  })
+  await tagLink.click()
+  await tagSelect.getByText('安全',{exact:true}).waitFor()
+  await tagSelect.locator('.el-tag__close').click()
+  await permissionTags.getByRole('button',{name:'确定',exact:true}).click()
+  await page.evaluate(()=>groupTagsTest.rules.savePermission())
+  assert.equal(await page.evaluate(()=>groupTagsTest.state.policy.filterConfig.audience.conditions[0].groupTags),undefined)
   assert.deepEqual(errors,[])
   console.log('group member tags browser tests passed')
 } finally {

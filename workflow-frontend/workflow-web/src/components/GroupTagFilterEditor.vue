@@ -1,17 +1,19 @@
 <template>
-  <div v-if="groupCodes.length" class="group-tag-filter">
-    <div v-for="code in groupCodes" :key="code" class="group-tag-row">
-      <div class="group-heading">{{ groupOptions.find(group => group.code === code)?.label || code }}</div>
-      <el-alert v-if="errors[code]" :title="errors[code]" type="error" :closable="false">
-        <el-button link @click="loadTags(code)">重新加载标签</el-button>
+  <div v-if="groupKeys.length" class="group-tag-filter">
+    <div v-for="key in groupKeys" :key="key" class="group-tag-row">
+      <div class="group-heading">{{ findGroup(key)?.label || key }}</div>
+      <el-alert v-if="errors[key]" :title="errors[key]" type="error" :closable="false">
+        <el-button link @click="loadTags(key)">重新加载标签</el-button>
       </el-alert>
-      <el-select :model-value="modelValue[code] || []" multiple filterable clearable
-        placeholder="全部成员（不选择标签）" style="width:100%" :loading="loading[code]"
-        @update:model-value="value => emit('update:modelValue', { ...modelValue, [code]: value })">
-        <el-option v-for="tag in options(code)" :key="tag.id" :value="tag.id" :label="tag.tagName" :disabled="tag.invalid" />
+      <el-select :model-value="modelValue[key] || []" multiple filterable clearable
+        placeholder="全部成员（不选择标签）" style="width:100%" :loading="loading[key]"
+        :aria-label="`${findGroup(key)?.label || key}的成员标签`"
+        @update:model-value="value => emit('update:modelValue', { ...modelValue, [key]: value })">
+        <el-option v-for="tag in options(key)" :key="tag.id" :value="tag.id" :label="tag.tagName"
+          :disabled="tag.invalid && groupIds === undefined" />
       </el-select>
     </div>
-    <div class="scope-preview" aria-live="polite">
+    <div v-if="groupIds === undefined" class="scope-preview" aria-live="polite">
       <strong>候选范围预览</strong>
       <span v-if="previewLoading"> 加载中…</span>
       <span v-else-if="previewError" class="preview-error"> {{ previewError }}</span>
@@ -23,10 +25,18 @@
   </div>
 </template>
 <script setup>
-import { ref, watch, onBeforeUnmount } from 'vue'
+import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { getGroupTags, previewGroupTags } from '@/api/system/groupTags'
-const props = defineProps({ modelValue: { type: Object, default: () => ({}) }, groupCodes: { type: Array, default: () => [] }, groupOptions: { type: Array, default: () => [] } })
+const props = defineProps({
+  modelValue: { type: Object, default: () => ({}) },
+  groupCodes: { type: Array, default: () => [] },
+  // 数据范围用组 ID，流程配置用组编码；候选人并集预览只用于流程。
+  groupIds: Array,
+  groupOptions: { type: Array, default: () => [] }
+})
 const emit = defineEmits(['update:modelValue'])
+const groupKeys = computed(() => props.groupIds ?? props.groupCodes)
+const findGroup = key => props.groupOptions.find(group => (props.groupIds === undefined ? group.code : group.id) === key)
 const tags = ref({}), errors = ref({}), loading = ref({})
 const preview = ref([]), previewError = ref(''), previewLoading = ref(false)
 let timer, previewVersion = 0
@@ -35,22 +45,24 @@ function previewName(user) {
   const nickname = user.nickname?.trim()
   return nickname ? `${nickname}（${user.username}）` : user.username
 }
-/** 目录加载失败或标签失效时保留已配置 ID，阻止无意扩大审批范围。 */
-async function loadTags(code) {
-  const group = props.groupOptions.find(group => group.code === code)
-  if (!group) { errors.value[code] = '用户组不存在或已停用'; return }
-  loading.value[code] = true
-  try { tags.value[code] = await getGroupTags(group.id); errors.value[code] = '' }
-  catch { errors.value[code] = '标签加载失败，当前筛选条件已保留' }
-  finally { loading.value[code] = false }
+/** 目录加载失败或标签失效时保留已配置 ID，阻止无意扩大人员范围。 */
+async function loadTags(key) {
+  const group = findGroup(key)
+  if (!group) { errors.value[key] = '用户组不存在或已停用'; return }
+  loading.value[key] = true
+  try { tags.value[key] = await getGroupTags(group.id); errors.value[key] = '' }
+  catch { errors.value[key] = '标签加载失败，当前筛选条件已保留' }
+  finally { loading.value[key] = false }
 }
-function options(code) {
-  const rows = tags.value[code] || []
-  return [...rows, ...(props.modelValue[code] || []).filter(id => !rows.some(tag => tag.id === id)).map(id => ({ id, tagName: `已失效或未加载的标签（${id}）`, invalid: true }))]
+function options(key) {
+  const rows = tags.value[key] || []
+  // 失效项只随已选值显示，数据范围可以显式移除，避免保存时被无效配置卡住。
+  return [...rows, ...(props.modelValue[key] || []).filter(id => !rows.some(tag => tag.id === id)).map(id => ({ id, tagName: `已失效或未加载的标签（${id}）`, invalid: true }))]
 }
-watch(() => [props.groupCodes, props.groupOptions], () => { props.groupCodes.forEach(loadTags) }, { immediate: true, deep: true })
+watch(() => [groupKeys.value, props.groupOptions], () => { groupKeys.value.forEach(loadTags) }, { immediate: true, deep: true })
 // 快速切换标签时只展示最后一次请求；预览失败不能回退成全组名单。
 watch(() => [props.groupCodes, props.modelValue], () => {
+  if (props.groupIds !== undefined) return
   clearTimeout(timer)
   const version = ++previewVersion
   previewLoading.value = true

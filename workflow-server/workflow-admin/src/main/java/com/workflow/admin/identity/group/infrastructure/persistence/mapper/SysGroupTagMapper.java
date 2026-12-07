@@ -37,6 +37,29 @@ public interface SysGroupTagMapper extends BaseMapper<SysGroupTag> {
         """)
     List<MemberPreviewRow> resolveMembers(@Param("groupId") String groupId, @Param("tagIds") List<String> tagIds);
 
+    /**
+     * 一次查询当前用户的有效组及组内标签，供数据权限判断。
+     * 左连接保留没有标签的组，组内关联校验避免失效或跨组的标签命中规则。
+     *
+     * @param userId 当前用户 ID
+     * @return 每个有效组的成员标签记录，无有效标签时 tagId 为空
+     */
+    @Select("""
+        SELECT ug.group_id, t.id AS tag_id
+        FROM sys_user_group ug
+        JOIN sys_group g ON g.id = ug.group_id AND g.deleted = 0 AND g.status = '0'
+        LEFT JOIN sys_user_group_tag ut ON ut.user_group_id = ug.id
+        LEFT JOIN sys_group_tag t ON t.id = ut.tag_id AND t.group_id = ug.group_id
+        WHERE ug.user_id = #{userId}
+        """)
+    List<GroupMembershipTagRow> selectMembershipTagsByUserId(@Param("userId") String userId);
+
+    @lombok.Data
+    class GroupMembershipTagRow {
+        private String groupId;
+        private String tagId;
+    }
+
     /** 同次范围查询带出昵称，预览无需逐人补查；流程运行仍只使用登录名。 */
     @lombok.Data
     class MemberPreviewRow {

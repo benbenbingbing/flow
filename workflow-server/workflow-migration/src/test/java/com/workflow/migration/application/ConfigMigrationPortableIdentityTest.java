@@ -6,7 +6,9 @@ import com.workflow.admin.authorization.role.infrastructure.persistence.record.S
 import com.workflow.admin.extension.action.infrastructure.persistence.mapper.FlowActionDefinitionMapper;
 import com.workflow.admin.extension.action.infrastructure.persistence.record.FlowActionDefinition;
 import com.workflow.admin.identity.group.infrastructure.persistence.mapper.SysGroupMapper;
+import com.workflow.admin.identity.group.infrastructure.persistence.mapper.SysGroupTagMapper;
 import com.workflow.admin.identity.group.infrastructure.persistence.record.SysGroup;
+import com.workflow.admin.identity.group.infrastructure.persistence.record.SysGroupTag;
 import com.workflow.admin.identity.user.infrastructure.persistence.mapper.SysUserMapper;
 import com.workflow.admin.identity.user.infrastructure.persistence.record.SysUser;
 import com.workflow.admin.organization.infrastructure.persistence.mapper.SysOrganizationMapper;
@@ -17,6 +19,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiFunction;
 
 import static com.workflow.migration.application.ConfigMigrationReferenceSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -81,6 +84,39 @@ class ConfigMigrationPortableIdentityTest {
         assertThrows(IllegalArgumentException.class, () -> service.importReferences(
                 Map.of("matchConfig", scope("USER", "source-u")), (type, key) -> key));
         verify(users, never()).selectById(any());
+    }
+
+    @Test
+    void permissionGroupTagsResolveWithinMappedGroupAndRejectMissingTargetTags() {
+        var tags = mock(SysGroupTagMapper.class);
+        service.configureGroupTags(tags);
+        var sourceGroup = new SysGroup();
+        sourceGroup.setId("source-g");
+        sourceGroup.setGroupCode("finance");
+        when(groups.selectById("source-g")).thenReturn(sourceGroup);
+        var sourceTag = new SysGroupTag();
+        sourceTag.setGroupId("source-g");
+        sourceTag.setTagName("审批/复核");
+        when(tags.selectById("source-tag")).thenReturn(sourceTag);
+
+        var input = Map.<String, Object>of("matchConfig", Map.of("scopeType", "GROUP",
+                "targetIds", List.of("source-g"), "groupTags", Map.of("source-g", List.of("source-tag"))));
+        var portable = service.exportReferences(service.captureReferences(input));
+        assertEquals(Map.of(reference("GROUP", "finance"), List.of(reference("GROUP_TAG", "审批/复核"))),
+                object(portable.get("matchConfig")).get("groupTags"));
+
+        var targetGroup = new SysGroup();
+        targetGroup.setId("target-g");
+        when(groups.selectByGroupCode("local-finance")).thenReturn(targetGroup);
+        BiFunction<String, String, String> mapping = (type, key) -> "local-" + key;
+        assertThrows(IllegalArgumentException.class, () -> service.importReferences(portable, mapping));
+
+        var targetTag = new SysGroupTag();
+        targetTag.setId("target-tag");
+        when(tags.selectOne(any())).thenReturn(targetTag);
+        var imported = object(service.importReferences(portable, mapping).get("matchConfig"));
+        assertEquals(List.of("target-g"), imported.get("targetIds"));
+        assertEquals(Map.of("target-g", List.of("target-tag")), imported.get("groupTags"));
     }
 
     @Test

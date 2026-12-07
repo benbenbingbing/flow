@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.workflow.admin.authorization.role.infrastructure.persistence.mapper.SysRoleMapper;
 import com.workflow.admin.authorization.role.infrastructure.persistence.record.SysRole;
 import com.workflow.admin.identity.group.infrastructure.persistence.mapper.SysGroupMapper;
+import com.workflow.admin.identity.group.infrastructure.persistence.mapper.SysGroupTagMapper;
+import com.workflow.admin.identity.group.infrastructure.persistence.record.SysGroupTag;
 import com.workflow.admin.identity.user.infrastructure.persistence.mapper.SysUserMapper;
 import com.workflow.admin.organization.infrastructure.persistence.mapper.SysOrganizationMapper;
 import com.workflow.admin.extension.action.infrastructure.persistence.mapper.FlowActionDefinitionMapper;
@@ -34,6 +36,12 @@ public class ConfigMigrationReferenceService {
     private final FlowActionDefinitionMapper actionMapper;
     private final ProcessActionDefinitionPort actionCatalog;
     private List<ConfigMigrationParameterReferenceProvider> parameterReferenceProviders = List.of();
+    private SysGroupTagMapper groupTagMapper;
+
+    @Autowired
+    void configureGroupTags(SysGroupTagMapper mapper) {
+        groupTagMapper = mapper;
+    }
 
     /** 扩展可选择注册参数引用契约；无适配器时仍检查固定目录 ID，并给出具体参数路径与建议。 */
     @Autowired(required = false)
@@ -70,7 +78,8 @@ public class ConfigMigrationReferenceService {
             return reference(type, key);
         };
         Map<String, Object> result = rewrite(
-                ConfigMigrationValueReferences.rewrite(snapshot, identity, true), identity, UnaryOperator.identity());
+                ConfigMigrationValueReferences.rewrite(snapshot, identity, true), identity, UnaryOperator.identity(),
+                (sourceGroup, convertedGroup, tag) -> exportGroupTag(sourceGroup, tag));
         List<Map<String, Object>> actions = new ArrayList<>();
         for (Map<String, Object> action : maps(result.get("flowActions"))) {
             String actionCode = text(action.get("actionCode"));
@@ -116,7 +125,8 @@ public class ConfigMigrationReferenceService {
         Map<String, Object> parameters = ConfigMigrationOpaqueReferences.rewrite(snapshot, identity,
                 parameterReferenceProviders, unused -> "", ConfigMigrationOpaqueReferences.Mode.IMPORT);
         Map<String, Object> result = rewrite(
-                ConfigMigrationValueReferences.rewrite(parameters, identity, false), identity, UnaryOperator.identity());
+                ConfigMigrationValueReferences.rewrite(parameters, identity, false), identity, UnaryOperator.identity(),
+                (sourceGroup, convertedGroup, tag) -> importGroupTag(convertedGroup, tag));
         List<Map<String, Object>> actions = new ArrayList<>();
         for (Map<String, Object> action : maps(result.get("flowActions"))) {
             String actionCode = text(action.remove("actionCode"));
@@ -134,6 +144,29 @@ public class ConfigMigrationReferenceService {
         }
         if (result.containsKey("flowActions")) result.put("flowActions", actions);
         return result;
+    }
+
+    /** 标签引用随组保存，包内用组内唯一名称，支持两端标签 ID 不同。 */
+    private String exportGroupTag(String groupId, String tagId) {
+        if (tagId.startsWith("wf-ref://")) {
+            return reference("GROUP_TAG", code("GROUP_TAG", tagId));
+        }
+        var tag = groupTagMapper.selectById(tagId);
+        if (tag == null || !groupId.equals(tag.getGroupId())) {
+            throw new IllegalArgumentException("源用户组内标签不存在：" + groupId + " / " + tagId);
+        }
+        return reference("GROUP_TAG", tag.getTagName());
+    }
+
+    /** 仅在映射后的组内查询标签，目标缺失时由迁移预检阻止写入。 */
+    private String importGroupTag(String groupId, String tagReference) {
+        String tagName = code("GROUP_TAG", tagReference);
+        var tag = groupTagMapper.selectOne(new LambdaQueryWrapper<SysGroupTag>()
+                .eq(SysGroupTag::getGroupId, groupId).eq(SysGroupTag::getTagName, tagName));
+        if (tag == null) {
+            throw new IllegalArgumentException("目标用户组内标签不存在：" + groupId + " / " + tagName);
+        }
+        return tag.getId();
     }
 
     /** 从实际正文重查人员声明，防止缺失或过期的依赖清单绕过导入校验。 */

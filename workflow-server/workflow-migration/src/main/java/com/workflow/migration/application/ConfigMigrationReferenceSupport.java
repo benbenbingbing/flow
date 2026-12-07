@@ -30,6 +30,11 @@ final class ConfigMigrationReferenceSupport {
 
     private ConfigMigrationReferenceSupport() { }
 
+    @FunctionalInterface
+    interface GroupTagReferenceMapper {
+        String map(String sourceGroup, String convertedGroup, String tag);
+    }
+
     /** URI 编码保证带逗号、斜杠的编码不会被历史人员列表拆分。 */
     static String reference(String type, String code) {
         if (code == null || code.isBlank()) throw new IllegalArgumentException("迁移引用缺少编码: " + type);
@@ -47,18 +52,26 @@ final class ConfigMigrationReferenceSupport {
 
     /**
      * 同一遍历用于导出、分析和导入，包含嵌套 JSON 字符串及规则树。
-     * subForm 回调负责固定版本引用；返回新对象，避免改写历史快照和签名输入。
+     * 组标签必须在映射后的用户组内解析；返回新对象，避免改写历史快照和签名输入。
      */
     static Map<String, Object> rewrite(Map<String, Object> source,
             BiFunction<String, String, String> identity,
             UnaryOperator<Map<String, Object>> subForm) {
-        return object(walk(source, identity, subForm));
+        return rewrite(source, identity, subForm, (sourceGroup, convertedGroup, tag) -> tag);
+    }
+
+    static Map<String, Object> rewrite(Map<String, Object> source,
+            BiFunction<String, String, String> identity,
+            UnaryOperator<Map<String, Object>> subForm,
+            GroupTagReferenceMapper groupTag) {
+        return object(walk(source, identity, subForm, groupTag));
     }
 
     private static Object walk(Object value, BiFunction<String, String, String> identity,
-            UnaryOperator<Map<String, Object>> subForm) {
+            UnaryOperator<Map<String, Object>> subForm,
+            GroupTagReferenceMapper groupTag) {
         if (value instanceof Collection<?> values) {
-            return values.stream().map(item -> walk(item, identity, subForm)).toList();
+            return values.stream().map(item -> walk(item, identity, subForm, groupTag)).toList();
         }
         if (!(value instanceof Map<?, ?> raw)) return value;
         Map<String, Object> result = object(raw);
@@ -67,15 +80,18 @@ final class ConfigMigrationReferenceSupport {
             if (child instanceof String text && DOCUMENTS.contains(entry.getKey()) && !text.isBlank()) {
                 try {
                     Object parsed = JSON.readValue(text, Object.class);
-                    result.put(entry.getKey(), JSON.writeValueAsString(walk(parsed, identity, subForm)));
+                    result.put(entry.getKey(), JSON.writeValueAsString(walk(parsed, identity, subForm, groupTag)));
                 } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
                     throw new IllegalArgumentException("迁移配置 JSON 无效: " + entry.getKey(), exception);
                 }
             } else if (!Set.of("paramsJson", "extraParams", "implementationConfigDocument", "childFormReleaseRef").contains(entry.getKey())) {
-                result.put(entry.getKey(), walk(child, identity, subForm));
+                result.put(entry.getKey(), walk(child, identity, subForm, groupTag));
             }
         }
         String scopeType = text(result.get("scopeType")).toUpperCase(java.util.Locale.ROOT);
+        if ("GROUP".equals(scopeType) && result.get("groupTags") instanceof Map<?, ?> tags && !tags.isEmpty()) {
+            rewriteGroupTags(result, tags, identity, groupTag);
+        }
         if (Set.of("USER", "ROLE", "GROUP", "DEPT", "ORG").contains(scopeType)) {
             rewriteValue(result, "targetIds", "ORG".equals(scopeType) ? "DEPT" : scopeType, identity);
         }
@@ -96,6 +112,26 @@ final class ConfigMigrationReferenceSupport {
             result.put("inactive", retained);
         }
         return subForm.apply(result);
+    }
+
+    /** 组键随 targetIds 一起转换，避免目标组 ID 变化后丢失标签筛选。 */
+    private static void rewriteGroupTags(Map<String, Object> condition, Map<?, ?> tags,
+            BiFunction<String, String, String> identity, GroupTagReferenceMapper groupTag) {
+        Map<String, List<String>> converted = new LinkedHashMap<>();
+        tags.forEach((key, value) -> {
+            String group = text(key);
+            if (!(condition.get("targetIds") instanceof List<?> targets) || !targets.contains(group)
+                    || !(value instanceof List<?> tagList)) {
+                throw new IllegalArgumentException("成员标签必须配置在已选择的用户组下");
+            }
+            String convertedGroup = identity.apply("GROUP", group);
+            List<String> convertedTags = tagList.stream()
+                    .map(tag -> groupTag.map(group, convertedGroup, text(tag))).toList();
+            if (converted.putIfAbsent(convertedGroup, convertedTags) != null) {
+                throw new IllegalArgumentException("多个标签筛选映射到了同一个用户组：" + convertedGroup);
+            }
+        });
+        condition.put("groupTags", converted);
     }
 
     private static void rewriteValue(Map<String, Object> result, String key, String type,

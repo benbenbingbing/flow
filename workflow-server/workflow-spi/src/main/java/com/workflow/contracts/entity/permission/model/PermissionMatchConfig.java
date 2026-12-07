@@ -4,6 +4,7 @@ import lombok.Data;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 权限规则 - 匹配条件配置
@@ -36,6 +37,9 @@ public class PermissionMatchConfig {
 
         /** 目标ID列表 */
         private List<String> targetIds;
+
+        /** GROUP 条件按用户组 ID 保存成员标签 ID；组未配置标签时，其成员直接参与匹配。 */
+        private Map<String, List<String>> groupTags;
 
         /** 匹配运算符：ANY(任一) / ALL(全部) */
         private String operator = "ANY";

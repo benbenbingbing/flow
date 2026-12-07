@@ -731,7 +731,8 @@
                 help-key="entity.permissionScopeType"
               />
             </template>
-            <el-select v-model="cond.scopeType" placeholder="选择范围类型" style="width: 100%">
+            <el-select :model-value="cond.scopeType" placeholder="选择范围类型" style="width: 100%"
+              @update:model-value="changePermissionScopeType(cond, $event)">
               <el-option label="全部用户" value="ALL_USERS" />
               <el-option label="指定用户" value="USER" />
               <el-option label="指定角色" value="ROLE" />
@@ -774,21 +775,11 @@
             </el-radio-group>
           </el-form-item>
           <el-form-item v-if="cond.scopeType === 'GROUP'" label="选择用户组">
-            <el-select
-              v-model="cond.targetIds"
-              multiple
-              filterable
-              clearable
-              placeholder="请选择用户组"
-              style="width: 100%"
-            >
-              <el-option
-                v-for="opt in groupOptions"
-                :key="opt.value"
-                :label="opt.label"
-                :value="opt.value"
-              />
-            </el-select>
+            <PermissionGroupPicker
+              v-model:group-ids="cond.targetIds"
+              v-model:group-tags="cond.groupTags"
+              :group-options="groupOptions"
+            />
           </el-form-item>
           <el-form-item v-if="['DEPT', 'ORG'].includes(cond.scopeType)" :label="cond.scopeType === 'DEPT' ? '选择部门' : '选择组织'">
             <OrganizationSelector :key="cond.scopeType" v-model="cond.targetIds" multiple
@@ -1020,6 +1011,7 @@ import { useUserStore } from '@/stores/user'
 import EntityFieldTypePanel from '@/views/entity/components/EntityFieldTypePanel.vue'
 import ActionRuleGroupEditor from '@/components/ActionRuleGroupEditor.vue'
 import UserSelector from '@/components/UserSelector.vue'
+import PermissionGroupPicker from './entity-design/PermissionGroupPicker.vue'
 import OrganizationSelector from '@/components/OrganizationSelector.vue'
 import EntityDefinitionPicker from '@/components/EntityDefinitionPicker.vue'
 import DictDefinitionPicker from '@/components/DictDefinitionPicker.vue'
@@ -1195,6 +1187,15 @@ const {
   createPermissionFilterRoot,
   savePermission
 } = useEntityPermissions({ entityId, entityData, isSystemEntity, isWorkflowEntityMode, fields })
+
+/** 跨用户组范围时清除原目标，避免把其他身份类型的 ID 用作组 ID。 */
+function changePermissionScopeType(condition, scopeType) {
+  if (condition.scopeType !== scopeType && [condition.scopeType, scopeType].includes('GROUP')) {
+    condition.targetIds = []
+    condition.groupTags = {}
+  }
+  condition.scopeType = scopeType
+}
 
 // 是否显示选项配置
 const showOptions = computed(() => {

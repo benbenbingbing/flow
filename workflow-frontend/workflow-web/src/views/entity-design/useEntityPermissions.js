@@ -9,6 +9,13 @@ import { getEnabledRoles } from '@/api/system/role'
 import { getEnabledGroups } from '@/api/system/group'
 import { WORKFLOW_SYSTEM_FIELD_CODES } from '@/shared/entity-design'
 
+/** 移除已取消选择的组及空标签列表，只保存实际限制人员范围的标签。 */
+export function selectedGroupTags(groupIds, groupTags) {
+  return Object.fromEntries(Object.entries(groupTags || {}).filter(
+    ([groupId, tagIds]) => groupIds.includes(groupId) && tagIds?.length
+  ))
+}
+
 /**
  * 独立管理权限规则草稿、目录和 SQL 预览；不参与实体字段保存。
  * 规则接口仍由用户显式操作触发；父级只提供实体身份和可用字段，切换页签不会重建草稿。
@@ -80,7 +87,7 @@ export function useEntityPermissions({ entityId, entityData, isSystemEntity, isW
         getEnabledGroups().catch(() => [])
       ])
       roleOptions.value = (roles || []).map(r => ({ label: r.roleName || r.roleCode, value: r.id }))
-      groupOptions.value = (groups || []).map(group => ({ label: group.groupName || group.groupCode, value: group.id }))
+      groupOptions.value = (groups || []).map(group => ({ label: group.groupName || group.groupCode, id: String(group.id) }))
     } catch (error) {
       console.error('加载选择数据失败:', error)
     }
@@ -415,14 +422,18 @@ export function useEntityPermissions({ entityId, entityData, isSystemEntity, isW
       return
     }
 
-    // 处理 matchConditions 中的 targetIds
-    const matchConditions = (form.matchConditions || []).map(c => ({
-      scopeType: c.scopeType,
-      targetIds: Array.isArray(c.targetIds) ? c.targetIds.map(id => String(id)).filter(Boolean) : [],
-      operator: c.operator,
-      includeSubDept: c.includeSubDept,
-      sql: c.scopeType === 'SQL' ? String(c.sql || '').trim() : undefined
-    }))
+    // 标签与目标组一起进入规则草稿和发布快照；清空标签后恢复该组全员。
+    const matchConditions = (form.matchConditions || []).map(c => {
+      const groupTags = c.scopeType === 'GROUP' ? selectedGroupTags(c.targetIds, c.groupTags) : {}
+      return {
+        scopeType: c.scopeType,
+        targetIds: Array.isArray(c.targetIds) ? c.targetIds.map(id => String(id)).filter(Boolean) : [],
+        operator: c.operator,
+        includeSubDept: c.includeSubDept,
+        groupTags: Object.keys(groupTags).length ? groupTags : undefined,
+        sql: c.scopeType === 'SQL' ? String(c.sql || '').trim() : undefined
+      }
+    })
 
     const matchConfig = JSON.stringify({
       version: 1,

@@ -1,8 +1,10 @@
 package com.workflow.entity.permission.application;
 
-import com.workflow.contracts.entity.permission.spi.EntityDataPermissionMatchProvider;
-
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.workflow.contracts.entity.permission.model.PermissionMatchConfig;
+import com.workflow.contracts.entity.permission.spi.EntityDataPermissionMatchProvider;
+import com.workflow.admin.identity.group.infrastructure.persistence.mapper.SysGroupTagMapper;
+import com.workflow.admin.identity.group.infrastructure.persistence.record.SysGroupTag;
 import com.workflow.admin.organization.infrastructure.persistence.record.SysOrganization;
 import com.workflow.admin.identity.user.infrastructure.persistence.record.SysUser;
 import com.workflow.admin.organization.infrastructure.persistence.mapper.SysOrganizationMapper;
@@ -12,6 +14,7 @@ import org.springframework.stereotype.Component;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -36,6 +39,7 @@ public class PermissionRuleMatcher {
     private final SysUserGroupMapper userGroupMapper;
     private final List<EntityDataPermissionMatchProvider> matchProviders;
     private final PermissionSqlFragmentCompiler sqlFragmentCompiler;
+    private final SysGroupTagMapper groupTagMapper;
 
     /**
      * 构造匹配器。
@@ -52,23 +56,34 @@ public class PermissionRuleMatcher {
     }
 
     /**
-     * 初始化权限规则匹配器，保存构造参数供后续方法使用。
+     * 构造支持 SQL 条件的匹配器，用于不配置成员标签的调用。
      *
      * @param orgMapper 组织映射器依赖，保存到当前对象供后续业务方法调用
      * @param userGroupMapper 用户分组映射器依赖，保存到当前对象供后续业务方法调用
      * @param matchProviders 匹配提供者集合依赖，保存到当前对象供后续业务方法调用
      * @param sqlFragmentCompiler SQL{@code fragment}{@code compiler}依赖，保存到当前对象供后续业务方法调用
      */
-    @org.springframework.beans.factory.annotation.Autowired
     public PermissionRuleMatcher(
             SysOrganizationMapper orgMapper,
             SysUserGroupMapper userGroupMapper,
             List<EntityDataPermissionMatchProvider> matchProviders,
             PermissionSqlFragmentCompiler sqlFragmentCompiler) {
+        this(orgMapper, userGroupMapper, matchProviders, sqlFragmentCompiler, null);
+    }
+
+    /** 使用身份目录查询成员标签，供规则保存校验和运行时匹配。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    public PermissionRuleMatcher(
+            SysOrganizationMapper orgMapper,
+            SysUserGroupMapper userGroupMapper,
+            List<EntityDataPermissionMatchProvider> matchProviders,
+            PermissionSqlFragmentCompiler sqlFragmentCompiler,
+            SysGroupTagMapper groupTagMapper) {
         this.orgMapper = orgMapper;
         this.userGroupMapper = userGroupMapper;
         this.matchProviders = matchProviders == null ? List.of() : matchProviders;
         this.sqlFragmentCompiler = sqlFragmentCompiler;
+        this.groupTagMapper = groupTagMapper;
     }
 
     /**
@@ -162,6 +177,9 @@ public class PermissionRuleMatcher {
             throw new IllegalArgumentException("适用用户条件缺少范围类型");
         }
         String type = normalized(condition.getScopeType(), "");
+        if (condition.getGroupTags() != null && !condition.getGroupTags().isEmpty()) {
+            validateGroupTags(condition, type);
+        }
         if (!BUILTIN_TYPES.contains(type)) {
             matchProviders.stream()
                     .filter(provider -> provider.getScopeType().equalsIgnoreCase(type))
@@ -185,6 +203,32 @@ public class PermissionRuleMatcher {
         if (!Set.of("ANY", "ALL").contains(normalized(condition.getOperator(), "ANY"))) {
             throw new IllegalArgumentException("适用用户匹配方式只能是 ANY 或 ALL");
         }
+    }
+
+    /**
+     * 保存规则时校验标签确实属于已选择的组，防止配置错组导致发布后无法命中。
+     *
+     * @param condition 适用对象条件，标签按其目标组 ID 保存
+     * @param type 规范化后的范围类型
+     * @throws IllegalArgumentException 标签用于非组条件、超出组内目录或已失效时抛出
+     */
+    private void validateGroupTags(PermissionMatchConfig.MatchConditionDTO condition, String type) {
+        if (!"GROUP".equals(type) || condition.getTargetIds() == null
+                || !condition.getTargetIds().containsAll(condition.getGroupTags().keySet())) {
+            throw new IllegalArgumentException("成员标签必须配置在已选择的用户组下");
+        }
+        condition.getGroupTags().forEach((groupId, tags) -> {
+            if (tags == null || tags.size() > 100 || tags.stream().anyMatch(tag ->
+                    tag == null || tag.isBlank() || tag.length() > 64)) {
+                throw new IllegalArgumentException("用户组成员标签列表非法");
+            }
+            if (!tags.isEmpty() && (groupTagMapper == null || groupTagMapper.selectCount(
+                    Wrappers.<SysGroupTag>lambdaQuery()
+                            .eq(SysGroupTag::getGroupId, groupId).in(SysGroupTag::getId, tags))
+                    != tags.stream().distinct().count())) {
+                throw new IllegalArgumentException("标签不存在或不属于当前用户组");
+            }
+        });
     }
 
     /**
@@ -248,9 +292,7 @@ public class PermissionRuleMatcher {
                     && sqlFragmentCompiler.matchesUser(condition.getSql(), user);
             case "USER" -> matchesCollection(condition, userIdentities(user));
             case "ROLE" -> matchesCollection(condition, user.getRoleIds());
-            case "GROUP" -> matchesCollection(
-                    condition,
-                    userGroupMapper.selectGroupIdsByUserId(user.getId()));
+            case "GROUP" -> matchesGroups(condition, user.getId());
             case "DEPT" -> matchesOrganization(
                     condition,
                     user.getDeptId());
@@ -259,6 +301,34 @@ public class PermissionRuleMatcher {
                     user.getOrgId());
             default -> matchesCustom(condition, user);
         };
+    }
+
+    /**
+     * 先在每组内按任一标签筛选当前成员，再按规则的 ANY/ALL 合并组匹配结果。
+     * 已删除的标签不会出现在成员查询中，因此不会让受限组退回整组。
+     *
+     * @param condition 以用户组 ID 为目标的匹配条件
+     * @param userId 当前用户 ID
+     * @return 当前用户是否满足该组条件
+     */
+    private boolean matchesGroups(PermissionMatchConfig.MatchConditionDTO condition, String userId) {
+        Map<String, List<String>> groupTags = condition.getGroupTags();
+        if (groupTags == null || groupTags.isEmpty()) {
+            return matchesCollection(condition, userGroupMapper.selectGroupIdsByUserId(userId));
+        }
+        if (groupTagMapper == null) {
+            return false;
+        }
+        List<String> matchedGroups = groupTagMapper.selectMembershipTagsByUserId(userId).stream()
+                .filter(row -> {
+                    List<String> tags = groupTags.getOrDefault(row.getGroupId(), List.of());
+                    return tags != null && (tags.isEmpty()
+                            || (row.getTagId() != null && tags.contains(row.getTagId())));
+                })
+                .map(SysGroupTagMapper.GroupMembershipTagRow::getGroupId)
+                .distinct()
+                .toList();
+        return matchesCollection(condition, matchedGroups);
     }
 
     /**
