@@ -19,9 +19,12 @@ import { useUserStore } from '/src/stores/user'
 import request from '/src/utils/request'
 const state=reactive({mode:'filter',tags:{TECH:[]},writes:[],fail:false,deferTag:false,rejectTag:false,createdCount:0,bindings:[{userId:'u1',tagIds:['backend']}],directory:[{id:'backend',groupId:'g1',tagName:'后端'},{id:'security',groupId:'g1',tagName:'安全'}]})
 const group={id:'g1',groupCode:'TECH',groupName:'技术评审组',userIds:['u1','u2'],status:'0',sort:0}
+const groupRecord={id:group.id,code:group.groupCode,name:group.groupName,status:group.status,entityType:'GROUP'}
 request.get=async url=>{
   if(url==='/system/group/list') return [group]
   if(url==='/system/group/enabled') return [group]
+  if(url.startsWith('/entity-selector/GROUP?')) return {records:[groupRecord],total:1}
+  if(url.startsWith('/entity-selector/GROUP/batch?')) return [groupRecord]
   if(url==='/entity-list-scopes/sample') return {policies:state.policy ? [state.policy] : []}
   if(url==='/system/group/g1/tags') {if(state.fail)throw Error('模拟加载失败');return state.directory.map(row=>({...row}))}
   if(url==='/system/group/g1/member-tags')return JSON.parse(JSON.stringify(state.bindings))
@@ -159,9 +162,11 @@ try {
   })
   const tagLink=page.getByRole('button',{name:/选择标签/})
   assert.equal(await tagLink.isDisabled(),true)
-  await page.locator('.permission-group-picker .el-select').click()
-  await page.getByRole('option',{name:'技术评审组',exact:true}).click()
-  await page.keyboard.press('Escape')
+  const groupTrigger=page.locator('.permission-group-picker .selector-input')
+  const groupDialog=page.getByRole('dialog',{name:'选择适用用户组'})
+  await groupTrigger.click()
+  await groupDialog.getByRole('cell',{name:'技术评审组',exact:true}).click()
+  await groupDialog.getByRole('button',{name:'确认选择 (1)',exact:true}).click()
   await tagLink.click()
   const permissionTags=page.getByRole('dialog',{name:'选择用户组成员标签'})
   const tagSelect=permissionTags.locator('.el-select')
@@ -183,6 +188,10 @@ try {
     await rules.loadPermissions()
     rules.handleEditPermission(rules.permissionList.value[0])
   })
+  await groupTrigger.getByText('技术评审组',{exact:true}).waitFor()
+  await groupTrigger.click()
+  await groupDialog.getByRole('button',{name:'清空',exact:true}).click()
+  await groupDialog.getByRole('button',{name:'取消',exact:true}).click()
   await tagLink.click()
   await tagSelect.getByText('安全',{exact:true}).waitFor()
   await tagSelect.locator('.el-tag__close').click()

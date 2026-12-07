@@ -752,21 +752,15 @@
             />
           </el-form-item>
           <el-form-item v-if="cond.scopeType === 'ROLE'" label="选择角色">
-            <el-select
+            <EntitySelector
               v-model="cond.targetIds"
+              entity-type="ROLE"
               multiple
-              filterable
-              clearable
+              enabled-only
+              value-key="id"
               placeholder="请选择角色"
-              style="width: 100%"
-            >
-              <el-option
-                v-for="opt in roleOptions"
-                :key="opt.value"
-                :label="opt.label"
-                :value="opt.value"
-              />
-            </el-select>
+              title="选择适用角色"
+            />
           </el-form-item>
           <el-form-item v-if="['ROLE', 'GROUP'].includes(cond.scopeType)" label="匹配方式">
             <el-radio-group v-model="cond.operator">
@@ -1010,6 +1004,7 @@ import { getDictList } from '@/api/system/dict'
 import { useUserStore } from '@/stores/user'
 import EntityFieldTypePanel from '@/views/entity/components/EntityFieldTypePanel.vue'
 import ActionRuleGroupEditor from '@/components/ActionRuleGroupEditor.vue'
+import EntitySelector from '@/components/EntitySelector.vue'
 import UserSelector from '@/components/UserSelector.vue'
 import PermissionGroupPicker from './entity-design/PermissionGroupPicker.vue'
 import OrganizationSelector from '@/components/OrganizationSelector.vue'
@@ -1166,7 +1161,6 @@ const {
   simulationUserId,
   permissionPreviewLoading,
   permissionPreviewError,
-  roleOptions,
   groupOptions,
   permissionRuleFieldOptions,
   loadPermissions,
@@ -1188,9 +1182,9 @@ const {
   savePermission
 } = useEntityPermissions({ entityId, entityData, isSystemEntity, isWorkflowEntityMode, fields })
 
-/** 跨用户组范围时清除原目标，避免把其他身份类型的 ID 用作组 ID。 */
+/** 切换到或离开角色、用户组时清除原目标，避免选择器把其他身份类型的 ID 当作历史选项。 */
 function changePermissionScopeType(condition, scopeType) {
-  if (condition.scopeType !== scopeType && [condition.scopeType, scopeType].includes('GROUP')) {
+  if (condition.scopeType !== scopeType && [condition.scopeType, scopeType].some(type => ['ROLE', 'GROUP'].includes(type))) {
     condition.targetIds = []
     condition.groupTags = {}
   }

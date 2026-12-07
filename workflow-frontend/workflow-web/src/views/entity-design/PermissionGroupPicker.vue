@@ -1,9 +1,15 @@
 <template>
   <div class="permission-group-picker">
-    <el-select v-model="groupIds" multiple filterable clearable placeholder="请选择用户组"
-      @change="ids => groupTags = selectedGroupTags(ids, groupTags)">
-      <el-option v-for="group in groupOptions" :key="group.id" :label="group.label" :value="group.id" />
-    </el-select>
+    <EntitySelector
+      :model-value="groupIds"
+      entity-type="GROUP"
+      multiple
+      enabled-only
+      value-key="id"
+      placeholder="请选择用户组"
+      title="选择适用用户组"
+      @update:model-value="updateGroupIds"
+    />
     <el-button link type="primary" :disabled="!groupIds.length" @click="openTags">
       选择标签<span v-if="Object.keys(groupTags || {}).length">（已配置）</span>
     </el-button>
@@ -21,6 +27,7 @@
 
 <script setup>
 import { ref } from 'vue'
+import EntitySelector from '@/components/EntitySelector.vue'
 import GroupTagFilterEditor from '@/components/GroupTagFilterEditor.vue'
 import { selectedGroupTags } from './useEntityPermissions.js'
 
@@ -29,6 +36,12 @@ const groupIds = defineModel('groupIds', { type: Array, required: true })
 const groupTags = defineModel('groupTags', { type: Object })
 const visible = ref(false)
 const draft = ref({})
+
+/** 确认选择或从输入框移除用户组后，仅保留当前目标组的标签筛选。 */
+function updateGroupIds(ids) {
+  groupIds.value = ids
+  groupTags.value = selectedGroupTags(ids, groupTags.value)
+}
 
 /** 弹窗内的标签变更在确定后才写回所属条件，取消时保留原有筛选。 */
 function openTags() {
@@ -50,7 +63,7 @@ function confirmTags() {
   width: 100%;
 }
 
-.permission-group-picker > .el-select {
+.permission-group-picker > .entity-selector {
   flex: 1;
   min-width: 0;
 }

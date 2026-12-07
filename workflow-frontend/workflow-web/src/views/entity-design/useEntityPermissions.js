@@ -5,7 +5,6 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { entityListScopeRuleApi } from '@/api/entityListScopeRule'
 import { entityListConfigApi } from '@/api/entityListConfig'
 import { getEntityStatusList } from '@/api/entityStatus'
-import { getEnabledRoles } from '@/api/system/role'
 import { getEnabledGroups } from '@/api/system/group'
 import { WORKFLOW_SYSTEM_FIELD_CODES } from '@/shared/entity-design'
 
@@ -52,8 +51,6 @@ export function useEntityPermissions({ entityId, entityData, isSystemEntity, isW
 
   let permissionPreviewRequestId = 0
 
-  const roleOptions = ref([])
-
   const groupOptions = ref([])
 
   const permissionSystemFields = computed(() => [
@@ -80,16 +77,13 @@ export function useEntityPermissions({ entityId, entityData, isSystemEntity, isW
       }))
   ])
 
-  const loadSelectorOptions = async () => {
+  /** 加载启用的用户组目录，供成员标签弹窗按组 ID 显示名称并识别停用组。 */
+  const loadPermissionGroupOptions = async () => {
     try {
-      const [roles, groups] = await Promise.all([
-        getEnabledRoles().catch(() => []),
-        getEnabledGroups().catch(() => [])
-      ])
-      roleOptions.value = (roles || []).map(r => ({ label: r.roleName || r.roleCode, value: r.id }))
+      const groups = await getEnabledGroups().catch(() => [])
       groupOptions.value = (groups || []).map(group => ({ label: group.groupName || group.groupCode, id: String(group.id) }))
     } catch (error) {
-      console.error('加载选择数据失败:', error)
+      console.error('加载用户组目录失败:', error)
     }
   }
 
@@ -189,7 +183,7 @@ export function useEntityPermissions({ entityId, entityData, isSystemEntity, isW
     permissionForm.value.entityCode = entityData.value.entityCode
     permissionEditVisible.value = true
     loadAvailableStatuses()
-    loadSelectorOptions()
+    loadPermissionGroupOptions()
   }
 
   const handleEditPermission = (row) => {
@@ -199,7 +193,7 @@ export function useEntityPermissions({ entityId, entityData, isSystemEntity, isW
     }
     permissionEditVisible.value = true
     loadAvailableStatuses()
-    loadSelectorOptions()
+    loadPermissionGroupOptions()
   }
 
   const handleDeletePermission = async (row) => {
@@ -495,7 +489,6 @@ export function useEntityPermissions({ entityId, entityData, isSystemEntity, isW
     simulationUserId,
     permissionPreviewLoading,
     permissionPreviewError,
-    roleOptions,
     groupOptions,
     permissionRuleFieldOptions,
     loadPermissions,
