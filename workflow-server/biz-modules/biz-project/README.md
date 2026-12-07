@@ -66,7 +66,8 @@ node tools/validate-project-config.mjs
 ## 后端构建
 
 ```bash
-mvn -pl biz-project -am clean test
+# 在 workflow-server 目录执行
+mvn -pl :biz-project -am clean test
 mvn -pl workflow-app -am clean package -DskipTests
 ```
 
@@ -147,8 +148,8 @@ workflow-frontend/custom/biz-project/src/mobile/forms/ProjectMemberChangeForm.vu
 
 除该业务自定义表单和跨实体处理器外，F07 的实体、字段、列表、菜单、数据范围、BPMN、节点表单绑定和动作绑定均由配置实现。
 
-前端依赖和构建在 [前端工作区](../../workflow-frontend/README.md) 中统一管理；
-模块选择与扩展契约见 [前端业务模块开发](../../docs/frontend-business-modules.md)。
+前端依赖和构建在 [前端工作区](../../../workflow-frontend/README.md) 中统一管理；
+模块选择与扩展契约见 [前端业务模块开发](../../../docs/frontend-business-modules.md)。
 
 ## 用户、组织接入与资料扩展
 
@@ -161,7 +162,7 @@ workflow-frontend/custom/biz-project/src/mobile/forms/ProjectMemberChangeForm.vu
 已执行 V127 的环境通过 V128 清理三张历史示例表及表内数据，V127 原文件保留以满足 Flyway 校验。
 将来需要扩展时，由业务自行定义扩展类、提供对应建表迁移；SOURCE 扩展还需加入来源的允许写入清单。
 
-配置、调用代码、扩展声明、页面行为及事务约束见[完整接入说明](../../docs/architecture/identity-write-and-extension-design.md)。
+配置、调用代码、扩展声明、页面行为及事务约束见[完整接入说明](../../../docs/architecture/identity-write-and-extension-design.md)。
 
 ## 第三方 Embed 后端示例
 

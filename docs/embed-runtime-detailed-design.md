@@ -19,7 +19,7 @@
 5. Flow 验证应用状态和来源网络，匹配实体授权，解密身份并防止重放。按 Flow 用户的实体、记录及流程任务权限解析目标的当前发布版本，再签发一次性 Launch。
 6. 宿主验证 Embed Origin，将 `embedUrl`、`launchId`、`launchCode`、`channelId` 返回当前浏览器。SDK 使用固定 Embed Origin 与 iframe 握手。浏览器端只持有一次性 Launch，iframe 兑换后的短期 Session Token 保存在内存。
 
-完整字段与状态码见 [Embed API](api/embed-v1.yaml)。宿主后端参考 [Node 示例](../workflow-frontend/examples/embed-local-demo/README.md) 和 [Java 示例](../workflow-server/biz-project/src/main/java/com/workflow/biz/project/embed/demo/README.md)。
+完整字段与状态码见 [Embed API](api/embed-v1.yaml)。宿主后端参考 [Node 示例](../workflow-frontend/examples/embed-local-demo/README.md) 和 [Java 示例](../workflow-server/biz-modules/biz-project/src/main/java/com/workflow/biz/project/embed/demo/README.md)。
 
 ## 原生列表和表单
 

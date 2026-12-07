@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -12,9 +12,10 @@ const listRuntime = readFileSync(join(srcRoot, 'shared/list-runtime/index.js'), 
 const cellRenderer = readFileSync(join(srcRoot, 'components/ListCellRenderer.vue'), 'utf8')
 const entityTable = readFileSync(join(srcRoot, 'views/entity/components/EntityDataTable.vue'), 'utf8')
 const listDesigner = readFileSync(join(srcRoot, 'views/EntityListConfigDesign.vue'), 'utf8')
-const demoManifest = readFileSync(join(srcRoot, '../../packages/workflow-extensions/src/extensions/examples/demo/list-cells/DemoRiskProgressCell/DemoRiskProgressCell.v1.extension.json'), 'utf8')
+const demoCellRoot = join(srcRoot, '../../packages/workflow-extensions/src/extensions/examples/demo/list-cells/DemoRiskProgressCell')
+const demoManifest = readFileSync(join(demoCellRoot, 'DemoRiskProgressCell.v1.extension.json'), 'utf8')
 const installer = readFileSync(join(srcRoot, 'extensions/core/installer.js'), 'utf8')
-const demoCell = readFileSync(join(srcRoot, 'extensions/examples/demo/list-fields/DemoRiskProgressCell.vue'), 'utf8')
+const demoCell = readFileSync(join(demoCellRoot, 'pc/DemoRiskProgressCell.vue'), 'utf8')
 const extensionRegister = readFileSync(join(srcRoot, 'extensions/register.js'), 'utf8')
 const mainJs = readFileSync(join(srcRoot, 'main.js'), 'utf8')
 const listConfigApi = readFileSync(join(srcRoot, 'api/entityListConfig.js'), 'utf8')
@@ -37,7 +38,7 @@ const enrichService = readFileSync(
   'utf8'
 )
 const projectProvider = readFileSync(
-  join(backendRoot, 'biz-project/src/main/java/com/workflow/biz/project/custom/ProjectCustomListUiDataSourceProvider.java'),
+  join(backendRoot, 'biz-modules/biz-project/src/main/java/com/workflow/biz/project/custom/ProjectCustomListUiDataSourceProvider.java'),
   'utf8'
 )
 const controller = readFileSync(
@@ -79,7 +80,6 @@ assert.match(demoManifest, /warningAt/)
 assert.match(extensionRegister, /virtual:flow-extension-manifest/)
 assert.match(installer, /enableDemo/)
 assert.match(mainJs, /registerApplicationExtensions/)
-assert.ok(existsSync(join(srcRoot, 'extensions/examples/demo/list-fields/DemoRiskProgressCell.vue')))
 
 assert.match(provider, /Object execute\(/)
 assert.match(provider, /String getCode\(/)

@@ -8,7 +8,7 @@ const username = process.env.TEST_USERNAME || 'admin'
 const password = process.env.TEST_PASSWORD || '123456'
 const runId = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14)
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
-const evidenceDir = path.resolve(scriptDir, '../../../docs/project-governance-e2e')
+const evidenceDir = path.resolve(scriptDir, '../../../../docs/project-governance-e2e')
 
 mkdirSync(evidenceDir, { recursive: true })
 

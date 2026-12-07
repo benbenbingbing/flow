@@ -86,7 +86,7 @@ public IdentitySaveResult saveEmployee(ExternalEmployee employee) {
 }
 ```
 
-仓库内可编译示例：[ProjectIdentityImporter](../../workflow-server/biz-project/src/main/java/com/workflow/biz/project/identity/ProjectIdentityImporter.java)。
+仓库内可编译示例：[ProjectIdentityImporter](../../workflow-server/biz-modules/biz-project/src/main/java/com/workflow/biz/project/identity/ProjectIdentityImporter.java)。
 该类只接收 biz 已获取的快照，提供 `saveUser`、`saveOrganization`，不主动取数，默认不提交业务扩展。
 
 组织支持单条、跨批次乱序写入。父级尚未到达时保存基础资料及同来源父级外部引用，

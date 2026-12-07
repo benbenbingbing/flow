@@ -42,14 +42,14 @@
 ```bash
 TEST_USERNAME='<管理员账号>' \
 TEST_PASSWORD='<当前密码>' \
-node workflow-server/biz-project/tools/real-project-extension-acceptance.mjs
+node workflow-server/biz-modules/biz-project/tools/real-project-extension-acceptance.mjs
 ```
 
 使用一次性令牌文件：
 
 ```bash
 TEST_TOKEN_FILE='/private/tmp/project-extension-acceptance.token' \
-node workflow-server/biz-project/tools/real-project-extension-acceptance.mjs
+node workflow-server/biz-modules/biz-project/tools/real-project-extension-acceptance.mjs
 ```
 
 使用一次性凭据文件时，文件内容为：
@@ -65,7 +65,7 @@ node workflow-server/biz-project/tools/real-project-extension-acceptance.mjs
 
 ```bash
 TEST_CREDENTIAL_FILE='/private/tmp/project-extension-acceptance.credentials.json' \
-node workflow-server/biz-project/tools/real-project-extension-acceptance.mjs
+node workflow-server/biz-modules/biz-project/tools/real-project-extension-acceptance.mjs
 ```
 
 接口地址不是默认的 `http://127.0.0.1:8080/api` 时，再增加：
@@ -195,7 +195,7 @@ npm run build
 
 ```bash
 cd workflow-server
-mvn -pl biz-project -am \
+mvn -pl :biz-project -am \
   -Dtest=ProjectCustomBackendExtensionsTest,ProjectExtensionAcceptanceFlowActionHandlerTest,OutboxProcessorTest \
   -Dsurefire.failIfNoSpecifiedTests=false test
 ```

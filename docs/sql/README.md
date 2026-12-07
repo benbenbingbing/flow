@@ -282,7 +282,7 @@ MySQL / OB MySQL、PostgreSQL / 人大金仓使用 VARCHAR(500)，Oracle / 达�
 验证命令（`workflow-server` 目录）：
 
 ```sh
-mvn -o -pl workflow-admin,workflow-db-migrator,biz-project -am -Dtest=IdentityWriteIntegrationTest,IdentitySourceSnapshotAccessTest,IdentityAccessServiceTest,IdentityOrganizationHierarchyServiceTest,OrganizationSelectionPaginationTest,IdentityMainTableExtensionsMigrationTest,ProjectIdentityImporterTest -Dsurefire.failIfNoSpecifiedTests=false test
+mvn -o -pl workflow-admin,workflow-db-migrator,:biz-project -am -Dtest=IdentityWriteIntegrationTest,IdentitySourceSnapshotAccessTest,IdentityAccessServiceTest,IdentityOrganizationHierarchyServiceTest,OrganizationSelectionPaginationTest,IdentityMainTableExtensionsMigrationTest,ProjectIdentityImporterTest -Dsurefire.failIfNoSpecifiedTests=false test
 mvn -o -pl workflow-app -am -Dtest=OrganizationManagementPaginationTest,MapperWrapperBehaviorTest,SysUserServiceTest,SysUserServiceOrganizationMembershipTest,SysOrganizationServiceImplPositionCompatibilityTest,SysOrganizationControllerAccessPolicyTest,IdentityDirectoryAdapterHandoverTest,PositionAssignmentServiceTest -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 

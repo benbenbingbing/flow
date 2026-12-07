@@ -17,7 +17,7 @@ const packagePath = path.join(
 )
 const evidenceDir = path.resolve(
   moduleRoot,
-  '../../docs/project-member-change-e2e'
+  '../../../docs/project-member-change-e2e'
 )
 const runId = new Date()
   .toISOString()

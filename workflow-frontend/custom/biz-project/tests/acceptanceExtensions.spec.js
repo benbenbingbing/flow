@@ -9,7 +9,7 @@ const repositoryDir = path.resolve(testDir, '../../../..')
 const bootstrapSource = readFileSync(
   path.join(
     repositoryDir,
-    'workflow-server/biz-project/tools/'
+    'workflow-server/biz-modules/biz-project/tools/'
       + 'real-project-extension-acceptance.mjs'
   ),
   'utf8'

@@ -1,0 +1,3 @@
+spring:
+  config:
+    import: classpath:/biz-config-test/imported.yml

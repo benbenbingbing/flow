@@ -61,6 +61,7 @@ migration job / schema worker (schema database identity)
 
 ```text
 workflow-server/       后端 Maven reactor
+  biz-modules/         后端业务模块及交付依赖
 workflow-frontend/     前端 npm workspaces 根目录及唯一锁文件
   workflow-web/        PC/Embed Vue 产品应用
   workflow-mobile/     移动端 Vue 产品应用
@@ -87,11 +88,16 @@ docs/                  领域设计、数据库、测试和历史资料
 | `workflow-db-migrator` | Flyway、Flowable 建表迁移和 DDL 队列 Worker |
 | `workflow-entity` | 实体、表单、列表、数据权限、发布和运行态数据 |
 | `workflow-process` | 流程定义、部署、实例、任务、抄送和状态同步 |
-| `biz-project` | 软件项目研发管理配置和领域扩展 |
+| `biz-modules` | 聚合后端业务模块，为 `workflow-app` 选择交付的业务 Jar |
+| `biz-modules/biz-project` | 软件项目研发管理配置和领域扩展 |
 | `workflow-integration` | Outbox、受控 HTTP 调用和通知集成 |
 | `workflow-migration` | 配置包、差异分析、环境映射和发布 |
 | `workflow-devtools` | 仅用于测试和开发的辅助实现 |
 | `workflow-app` | Spring Boot 入口和最终运行制品 |
+
+后端业务代码放在 `workflow-server/biz-modules/` 的对应子模块内。新增业务时，在该目录的
+`pom.xml` 中用 `<modules>` 登记源码模块，用 `<dependencies>` 选择随 `workflow-app`
+打包的业务。业务子模块继承 `workflow-server-parent`，扩展实现通过现有 SPI 注册。
 
 模块间共享能力应通过 `workflow-port` 暴露，自定义扩展实现 `workflow-spi` 中的 Provider，不能直接访问其他模块的内部 Mapper。
 新数据库变更统一放在
@@ -438,7 +444,7 @@ Environment `阿里云flow` 管理。
 - [管理与审计模块](workflow-server/workflow-admin/README.md)
 - [实体模块](workflow-server/workflow-entity/README.md)
 - [流程模块](workflow-server/workflow-process/README.md)
-- [软件项目研发管理配置](workflow-server/biz-project/README.md)
+- [软件项目研发管理配置](workflow-server/biz-modules/biz-project/README.md)
 
 `docs/` 中同时存在当前设计资料和历史验收记录；`docs/archive/` 明确为历史实现。
 涉及启动、迁移和生产运维时，以代码、Helm Chart、`deploy/runbooks/` 和 CI 配置为准。

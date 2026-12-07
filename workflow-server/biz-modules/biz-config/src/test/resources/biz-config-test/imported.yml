@@ -1,0 +1,4 @@
+biz:
+  configtest:
+    value: imported
+    other: platform

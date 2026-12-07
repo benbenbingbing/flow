@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.workflow</groupId>
+        <artifactId>workflow-server-parent</artifactId>
+        <version>1.0.0</version>
+    </parent>
+
+    <artifactId>biz-modules</artifactId>
+    <packaging>pom</packaging>
+
+    <modules>
+        <module>biz-config</module>
+        <module>biz-project</module>
+    </modules>
+
+    <!-- workflow-app 通过此 POM 传递引入选中的业务 Jar。
+         业务子模块继承 workflow-server-parent，避免继承此处的交付依赖。 -->
+    <dependencies>
+        <dependency>
+            <groupId>com.workflow</groupId>
+            <artifactId>biz-config</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.workflow</groupId>
+            <artifactId>biz-project</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+    </dependencies>
+</project>

@@ -27,7 +27,7 @@
 
 ## 项目示例包
 
-- 当前示例源配置统一使用 `dictType`；46 个数据字典定义位于 `workflow-server/biz-project/src/main/resources/project-config/assets/dictionaries.json`。
+- 当前示例源配置统一使用 `dictType`；46 个数据字典定义位于 `workflow-server/biz-modules/biz-project/src/main/resources/project-config/assets/dictionaries.json`。
 - 新示例包为 `project-f01-f07-v4.wfpack`，包含 46 个数据字典、15 个实体及 5 个流程资产。构建不再转换内嵌 JSON，出现旧格式时直接报错。
 - V1/V2/V3 包仅保留为历史制品，包含旧内嵌配置，不能作为当前导入发布输入；应使用重新配置并生成的 V4 包。未修改目标环境中的历史业务数据和已有发布记录。
 

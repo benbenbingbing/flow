@@ -68,7 +68,9 @@ class ArchitectureBoundaryTest {
             noClasses().that().resideInAnyPackage(
                             "com.workflow.biz.project.action..", "com.workflow.biz.project.service..")
                     .should().dependOnClassesThat().resideInAnyPackage(
-                            "com.workflow.entity..", "com.workflow.process..", "com.workflow.admin..");
+                            "com.workflow.entity..", "com.workflow.process..", "com.workflow.admin..")
+                    // 未选择 biz-project 的交付构建没有这些类。
+                    .allowEmptyShould(true);
 
     @ArchTest
     static final ArchRule PERSON_RESOLVER_USES_IDENTITY_PORTS =

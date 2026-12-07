@@ -32,6 +32,7 @@ class ModulePackageLayoutTest {
                 "workflow-db-migrator",
                 "workflow-entity",
                 "workflow-process",
+                "biz-modules",
                 "workflow-open-api",
                 "workflow-embed",
                 "workflow-integration",

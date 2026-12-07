@@ -26,7 +26,7 @@
         <module>workflow-db-migrator</module>
         <module>workflow-entity</module>
         <module>workflow-process</module>
-        <module>biz-project</module>
+        <module>biz-modules</module>
         <module>workflow-open-api</module>
         <module>workflow-embed</module>
         <module>workflow-integration</module>
@@ -127,8 +127,9 @@
             </dependency>
             <dependency>
                 <groupId>com.workflow</groupId>
-                <artifactId>biz-project</artifactId>
+                <artifactId>biz-modules</artifactId>
                 <version>${project.version}</version>
+                <type>pom</type>
             </dependency>
             <dependency>
                 <groupId>com.workflow</groupId>

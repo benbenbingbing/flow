@@ -49,7 +49,7 @@ const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const moduleRoot = path.resolve(scriptDir, '..')
 const evidenceDir = path.resolve(
   moduleRoot,
-  '../../docs/project-extension-acceptance'
+  '../../../docs/project-extension-acceptance'
 )
 mkdirSync(evidenceDir, { recursive: true })
 

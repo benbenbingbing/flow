@@ -69,5 +69,5 @@ UiProviderArtifactIdentity 的默认制品摘要算法。
 如重新编译导致已钉定实现的 class 字节发生变化，必须核对发布快照的版本与制品摘要，
 必要时新增实现版本并保留历史版本可执行，不能改写旧摘要绕过检查。
 
-实现示例见 [biz-project/custom](../biz-project/src/main/java/com/workflow/biz/project/custom/README.md)。
+实现示例见 [biz-project/custom](../biz-modules/biz-project/src/main/java/com/workflow/biz/project/custom/README.md)。
 依赖规则与验证入口见 [workflow-port](../workflow-port/README.md)。

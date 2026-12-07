@@ -649,7 +649,7 @@ const frontApis = [
 
 const backApis = [
   { api: 'UiDataSourceProvider', file: 'workflow-spi/.../entity/ui/spi/UiDataSourceProvider.java', note: '统一扩展接口 SPI，列以 LIST_COLUMN 调用' },
-  { api: 'ProjectCustomListUiDataSourceProvider', file: 'biz-project/.../project/custom/ProjectCustomListUiDataSourceProvider.java', note: '项目示例：PROJECT_CUSTOM_UI_LIST，配置 columnPrefix' },
+  { api: 'ProjectCustomListUiDataSourceProvider', file: 'biz-modules/biz-project/.../project/custom/ProjectCustomListUiDataSourceProvider.java', note: '项目示例：PROJECT_CUSTOM_UI_LIST，配置 columnPrefix' },
   { api: 'TemplateListFieldDataProvider', file: 'list/extension/TemplateListFieldDataProvider.java', note: '内置 FIELD_TEMPLATE 实现，不用于业务扩展注册' },
   { api: 'EntityListQueryPolicy', file: 'list/application/EntityListQueryPolicy.java', note: '只允许实体字段参与查询与排序' },
   { api: 'GET /api/entity-list-config/extension-options', file: 'EntityListConfigController', note: '三种固定取值方式及字段组合参数' }
