@@ -15,10 +15,11 @@ mkdirSync(implementationFolder)
 const profile = mkdtempSync(path.join(tmpdir(), 'extension-chrome-'))
 const manifestPath = path.join(manifestFolder, 'temporary.extension.json')
 const harness = `
-import { createApp, h } from 'vue'
+import { createApp, h, reactive } from 'vue'
 import ElementPlus from 'element-plus'
 import {installExtensionHost} from '/src/adapters/extensionHost.js'
 import 'element-plus/dist/index.css'
+import ListButtonConfigPanel from '/src/components/ListButtonConfigPanel.vue'
 import { registerApplicationExtensions } from '/src/extensions/register.js'
 import { getExtensionCatalog } from '/src/extensions/core/catalog.js'
 import { getCustomFormComponent, getCustomListComponent } from '/src/extensions/core/registries/customComponentRegistry.js'
@@ -28,21 +29,33 @@ import { getListButtonComponent } from '/src/extensions/core/registries/listButt
 import { getListToolbarAction, getListRowAction } from '/src/extensions/core/registries/listActionRegistry.js'
 import { getCustomValidator } from '@flow/workflow-core/extensions/core/registries/validatorRegistry'
 import { getEntityActionRuleCondition, resolveEntityPermissionOptions } from '/src/extensions/core/registries/entityActionRuleRegistry.js'
+import { normalizeListActionForSave } from '/src/shared/list-config-design.js'
 const options = {enableDemo: new URLSearchParams(location.search).has('demo')}
 registerApplicationExtensions(options)
 registerApplicationExtensions(options)
 const field = resolveFieldComponent({componentType:'project_acceptance_score',fieldType:'INTEGER'})
 const cell = getCellComponent('ProjectAcceptanceScoreCell')
 const added = getCellComponent('BrowserTemporaryCell')
+const buttonDrafts = reactive({
+  row: [{ key: 'rowAction', type: 'custom', label: '行动作', customMode: 'handler', customHandler: 'legacyExecutor' }],
+  toolbar: [{ key: 'toolbarAction', type: 'custom', label: '工具栏动作', customMode: 'handler', customHandler: '' }]
+})
+const savedButtons = {}
 const app = createApp({setup:()=>()=>h('main',[
   h('section',{id:'field'},[h(field,{modelValue:90,field:{fieldCode:'score'},disabled:true})]),
   h('section',{id:'cell'},[h(cell,{value:30,config:{passScore:50}})]),
+  ...Object.entries(buttonDrafts).map(([type, buttons]) => h('section', { id: type }, [
+    h(ListButtonConfigPanel, { type, modelValue: buttons,
+      onSave: button => { savedButtons[type] = normalizeListActionForSave(button, type.toUpperCase()) } })
+  ])),
   added ? h('section',{id:'added'},[h(added)]) : null
 ])})
 installExtensionHost(app)
 app.use(ElementPlus).mount('#app')
 const condition = getEntityActionRuleCondition('PROJECT:CUSTOM_CONDITION')
 window.extensionTest = {
+  buttonDrafts,
+  savedButtons,
   names: getExtensionCatalog().map(item=>item.name),
   types: [...new Set(getExtensionCatalog().map(item=>item.type))],
   label: getExtensionCatalog().find(item=>item.name==='BrowserTemporaryCell')?.label,
@@ -93,6 +106,26 @@ async function ready(previousBoot) {
     }
   }, '扩展页面启动/刷新超时')
 }
+/** 通过下拉框的 aria-controls 定位选项，避免读到另一行正在关闭的弹层。 */
+async function openButtonSelect(selector) {
+  const listId = await evaluate(`(() => {
+    const select = document.querySelector(${JSON.stringify(selector)})
+    select.querySelector('.el-select__wrapper').click()
+    return select.querySelector('input').getAttribute('aria-controls')
+  })()`)
+  const options = `[...document.getElementById(${JSON.stringify(listId)}).querySelectorAll('[role="option"]')]`
+  await until(() => evaluate(`Boolean(document.getElementById(${JSON.stringify(listId)})?.getClientRects().length)`), `下拉框未打开 ${selector}`)
+  return options
+}
+
+function selectLabels(options) {
+  return evaluate(`${options}.map(item => ({ label: item.textContent.trim(), disabled: item.classList.contains('is-disabled') }))`)
+}
+
+function chooseOption(options, label) {
+  return evaluate(`${options}.find(item => item.textContent.trim() === ${JSON.stringify(label)}).click()`)
+}
+
 try {
   server = await createServer({ root, cacheDir: path.join(fixture, 'cache'), optimizeDeps: { include: ['axios'], entries: [path.join(fixture, 'index.html')] }, server: { host: '127.0.0.1', port: 0 } })
   await server.listen()
@@ -126,6 +159,35 @@ try {
   assert.equal(await evaluate('extensionTest.validate(101)'), '金额不能超过 100')
   assert.match(await evaluate('document.querySelector("#field").textContent'), /优秀/)
   assert.match(await evaluate('document.querySelector("#cell").textContent'), /待改进/)
+
+  // 从非空的旧引用切换到已安装扩展，保存时仍写入注册名；工具栏和行候选应互相隔离。
+  const saveRow = '[...document.querySelectorAll("#row button")].find(button => button.textContent.trim() === "保存").click()'
+  await evaluate(saveRow)
+  assert.equal(await evaluate('extensionTest.savedButtons.row.handlerCode'), 'legacyExecutor')
+  const rowFunctions = await openButtonSelect('#row .execution-config__detail')
+  assert.deepEqual(await selectLabels(rowFunctions), [
+    { label: 'legacyExecutor（当前环境不可用）', disabled: true },
+    { label: 'projectAcceptanceRowAction', disabled: false },
+    { label: 'projectAcceptanceSelectionAction', disabled: false }
+  ])
+  await chooseOption(rowFunctions, 'projectAcceptanceRowAction')
+  await evaluate(saveRow)
+  assert.equal(await evaluate('extensionTest.savedButtons.row.handlerCode'), 'projectAcceptanceRowAction')
+
+  const toolbarFunctions = await openButtonSelect('#toolbar .execution-config__detail')
+  assert.deepEqual((await selectLabels(toolbarFunctions)).map(item => item.label), [
+    'projectAcceptanceSelectionAction', 'projectAcceptanceToolbarAction'
+  ])
+  await chooseOption(toolbarFunctions, 'projectAcceptanceToolbarAction')
+
+  const rowModes = await openButtonSelect('#row .execution-config__choice')
+  await chooseOption(rowModes, '组件')
+  assert.equal(await evaluate('extensionTest.buttonDrafts.row[0].customHandler'), '')
+  const rowComponents = await openButtonSelect('#row .execution-config__detail')
+  assert.deepEqual((await selectLabels(rowComponents)).map(item => item.label), ['ProjectAcceptanceInspectButton'])
+  await chooseOption(rowComponents, 'ProjectAcceptanceInspectButton')
+  await evaluate(saveRow)
+  assert.equal(await evaluate('extensionTest.savedButtons.row.handlerCode'), 'ProjectAcceptanceInspectButton')
 
   await send('Page.navigate', { url: `${url}?demo=1` }); await ready()
   await until(() => evaluate('window.extensionTest?.names.includes("DemoProjectForm")'), 'Demo 开关未生效')

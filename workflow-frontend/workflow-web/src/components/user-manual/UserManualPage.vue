@@ -16,7 +16,7 @@
           v-model="keyword"
           size="large"
           clearable
-          placeholder="搜索配置项、接口或错误码"
+          :placeholder="manual.searchPlaceholder || '搜索配置项、接口或错误码'"
         >
           <template #prefix>
             <el-icon><Search /></el-icon>
@@ -74,7 +74,7 @@
         >
           <div class="manual-section__heading">
             <div>
-              <span class="manual-section__index">{{ section.index }}</span>
+              <span v-if="section.index" class="manual-section__index">{{ section.index }}</span>
               <h2>{{ section.title }}</h2>
             </div>
             <p v-if="section.summary">{{ section.summary }}</p>
@@ -219,7 +219,7 @@ const ManualToc = defineComponent({
           type: 'button',
           class: 'manual-toc__section',
           onClick: () => emit('navigate', section.id)
-        }, `${section.index} ${section.title}`),
+        }, section.index ? `${section.index} ${section.title}` : section.title),
         h('div', { class: 'manual-toc__topics' }, section.topics.map(topic => h('button', {
           type: 'button',
           class: ['manual-toc__topic', { active: tocProps.activeId === topic.id }],
@@ -498,6 +498,10 @@ onBeforeUnmount(() => observer?.disconnect())
   margin: 8px 0 0 44px;
   color: #909399;
   line-height: 1.7;
+}
+
+.manual-section__heading:not(:has(.manual-section__index)) p {
+  margin-left: 0;
 }
 
 .manual-section__index {

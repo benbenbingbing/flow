@@ -378,6 +378,12 @@ const routes = [
         component: () => import('@/views/system/FlowActionGuide.vue'),
         meta: { title: '流程动作', developerOnly: true }
       },
+      {
+        path: '/dev/manual/custom-functions',
+        name: 'CustomFunctionGuide',
+        component: () => import('@/views/system/CustomFunctionGuide.vue'),
+        meta: { title: '自定义功能', developerOnly: true, requiredPermissions: ['system:dev:list'] }
+      },
       ...legacyMenuRouteRedirects
     ]
   },

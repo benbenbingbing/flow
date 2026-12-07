@@ -6,6 +6,14 @@
 
 `sys_user` 的认证模式和密码列注释反映当前应用行为。外部账号初始使用 `EXTERNAL_ONLY`，有权限的重置将认证模式切换为 `EXTERNAL_AND_LOCAL_PASSWORD`。现有列可保存新增模式值，本次只更新空库列用途注释。
 
+## 2026-12-07 同步 V157 自定义功能手册
+
+核对 SQL 和 Java 迁移后确认原最高版本为 V156。本次新增 [V157__add_custom_function_manual.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V157__add_custom_function_manual.sql)，在 `sys_menu` 登记「定制开发 → 开发手册 → 自定义功能」，复用 `system:dev:list`。在 `sys_role_menu` 为已拥有「列表字段扩展」手册授权的角色补齐新菜单授权，保留已有授权。
+
+七份空库脚本同步新增菜单与默认管理员授权种子，每份包含 **198 张表、2,735 个字段**。
+
+隔离 MySQL 8.0.27 已验证 V156 空库快照升级到 V157、重复执行 V157、保留已有授权、为符合条件的角色补权及 MySQL 空库导入。七个方言均对照 V156 核对完整表列清单、DDL 和新种子。其余六个目标引擎本次仅核对脚本。
+
 ## 2026-12-06 同步 V156 开放集成按实体授权
 
 核对 SQL 和 Java 迁移后确认原最高版本是 V155。本次新增 [V156__authorize_embed_by_entity.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V156__authorize_embed_by_entity.sql)，将授权收敛为每个接入系统与实体一条记录。删除 `embed_application_grant` 的 `view_id`、`resource_target`、`capability_ceiling_json`，以及相应的外键、检查约束和索引，新增应用与实体的组合唯一索引。

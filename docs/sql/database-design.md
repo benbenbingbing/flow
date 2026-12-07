@@ -4801,6 +4801,8 @@ Oracle / 达梦 / OB Oracle 的文本列使用等长 VARCHAR2(n CHAR)。反向�
 
 V155 将接入手册合并到 `user_manual_open_integration_001`，在「用户手册」下展示为「开放集成」，路径为 `/manual/open-integration`。应用管理入口继续由 `/system/open-integration` 对应的菜单记录提供。
 
+V157 新增 `custom_function_guide_menu_001`，挂在开发手册 `flow_setting_menu_001` 下。菜单路径 `/dev/manual/custom-functions` 打开自定义功能配置索引，使用 `system:dev:list` 权限。
+
 原 SQL 部分中文注释存在乱码，文档按还原后的含义表述。
 
 #### 9.10.5 来源与迁移
@@ -4845,6 +4847,8 @@ V155 将接入手册合并到 `user_manual_open_integration_001`，在「用户�
 当前迁移清理权限时先删关联，再删菜单；没有可依赖的菜单删除外键级联。
 
 V155 删除旧嵌入手册授权前，先为仅持有该授权的角色补齐开放集成手册的授权，保留授权时间。已拥有开放集成手册授权的角色继续使用现有记录。
+
+V157 为已拥有列表字段扩展手册 `dev_guide_list` 的角色补齐自定义功能手册 `custom_function_guide_menu_001` 的菜单授权。已有目标授权的角色继续使用现有记录。
 
 V062 清理已退役的范围盘点根菜单及直接子菜单授权，保留并移出“显式全量”通用权限。MySQL 执行入口通过 `MySqlV062CompatibilityCallback` 为该历史脚本提供单次临时表 JOIN 和同列排序规则的等价执行，避免空库启动失败；不改变本表结构、最终权限集合或原 Flyway 校验和。
 

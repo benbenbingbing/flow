@@ -107,13 +107,31 @@
             >
               配置事件链
             </el-button>
-            <el-input
+            <el-select
               v-else-if="row.type === 'custom' && row.customMode !== 'open-form'"
               v-model="row.customHandler"
               size="small"
               class="execution-config__detail"
-              :placeholder="row.customMode === 'component' ? '组件名' : '执行器名称'"
-            />
+              filterable
+              clearable
+              :placeholder="row.customMode === 'component' ? '选择列表按钮组件' : '选择列表动作函数'"
+              :aria-label="row.customMode === 'component' ? '列表按钮组件' : '列表动作函数'"
+              :no-data-text="row.customMode === 'component' ? '暂无已注册的列表按钮组件' : '当前位置暂无已注册的列表动作函数'"
+            >
+              <!-- 保留已有引用，允许扩展尚未部署时编辑按钮的其他配置。 -->
+              <el-option
+                v-if="row.customHandler && !hasCustomExecutor(row)"
+                :label="`${row.customHandler}（当前环境不可用）`"
+                :value="row.customHandler"
+                disabled
+              />
+              <el-option
+                v-for="option in customExecutorOptions(row.customMode)"
+                :key="option.name"
+                :value="option.name"
+                :label="option.label === option.name ? option.name : `${option.label}（${option.name}）`"
+              />
+            </el-select>
             <el-button
               v-else-if="row.type === 'custom'"
               size="small"
@@ -432,6 +450,7 @@ import ListEntryScopeSettings from './ListEntryScopeSettings.vue'
 import EntityDefinitionPicker from '@/components/EntityDefinitionPicker.vue'
 import SettingsSection from '@/components/SettingsSection.vue'
 import EventBindingEditor from '@/components/ui-config/EventBindingEditor.vue'
+import { getExtensionCatalog } from '@/extensions/core/catalog.js'
 import { resolveEntityPermissionOptions } from '@/extensions/core/registries/entityActionRuleRegistry.js'
 import { ACTION_RULE_VERSION, summarizeActionRule } from '@/shared/action-rules'
 import { safeParseConfig } from '@flow/workflow-core/config-runtime'
@@ -480,6 +499,22 @@ const emit = defineEmits([
 
 const relatedContentOptions = computed(() => props.relatedContents.filter(item =>
   item.config?.enabled !== false && isButtonRelatedContent(item)))
+
+// 与扩展管理共用已安装的目录。函数按运行时的行/工具栏注册位置筛选，组件可用于两处。
+const listActionExtensions = getExtensionCatalog({ type: 'LIST_ACTION' })
+const listButtonExtensions = getExtensionCatalog({ type: 'LIST_BUTTON' })
+const listActionOptions = computed(() => {
+  const target = props.type === 'row' ? 'ROW' : 'TOOLBAR'
+  return listActionExtensions.filter(option => option.targets.includes(target))
+})
+
+function customExecutorOptions(mode) {
+  return mode === 'component' ? listButtonExtensions : listActionOptions.value
+}
+
+function hasCustomExecutor(row) {
+  return customExecutorOptions(row.customMode).some(option => option.name === row.customHandler)
+}
 
 const buttons = computed({
   get: () => props.modelValue || [],
@@ -587,6 +622,10 @@ function addCustom() {
 function handleCustomModeChange(row) {
   if (row.customMode !== 'open-related-content') delete row.compositionKey
   else row.customHandler = ''
+  // 两类扩展共用存储字段。主动切换时清掉新方式无法使用的旧值。
+  if (['handler', 'component'].includes(row.customMode) && !hasCustomExecutor(row)) {
+    row.customHandler = ''
+  }
   if (row.customMode === 'open-form') {
     row.customHandler = ''
     row.targetFormMode = props.type === 'toolbar' ? 'CREATE' : 'VIEW'

@@ -57,8 +57,8 @@
 | FIELD_EVENT_HANDLER | FUNCTION | 字段事件的前端处理函数；在字段事件配置中绑定注册名，由宿主传入值、表单上下文和回填能力 |
 | LIST | COMPONENT | 整列表呈现；数据、分页和动作由列表宿主传入 |
 | LIST_CELL | COMPONENT | 列 renderComponent；renderConfig 作为组件 config |
-| LIST_BUTTON | COMPONENT | 自定义/组件按钮；customHandler 填 name |
-| LIST_ACTION | FUNCTION | 自定义/函数按钮；customHandler 或 selectionHandler 填 name |
+| LIST_BUTTON | COMPONENT | 在自定义/组件按钮的下拉列表中选择，customHandler 保存 name |
+| LIST_ACTION | FUNCTION | 在自定义/函数按钮的下拉列表中选择，customHandler 保存 name。配置列表选择回调时，selectionHandler 填 name |
 | VALIDATOR | OBJECT / CLASS / FACTORY | 字段数据校验中的自定义规则；必须绑定规则才执行 |
 | ACTION_CONDITION | COMPONENT | 按钮操作条件参数编辑器，需后端支持相同条件 type |
 | PERMISSION_PROVIDER | FUNCTION | 向权限编辑器提供候选项，实际授权仍在后端 |

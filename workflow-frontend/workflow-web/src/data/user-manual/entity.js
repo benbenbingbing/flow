@@ -1177,7 +1177,7 @@ export default {
                 { field: '启用', meaning: '按钮开关。', defaultLimit: '新增按钮默认启用。', effect: '关闭后不显示或不参与运行。', publish: '可作为临时下线手段。' },
                 { field: '按钮名称', meaning: '用户看到的文字。', defaultLimit: '可编辑。', effect: '改变按钮文案。', publish: '内置功能改名不会改变 key。' },
                 { field: '类型', meaning: 'built-in 内置或 custom 自定义。', defaultLimit: '按添加方式决定。', effect: '内置走平台逻辑，自定义走执行器或组件。', publish: '不要把内置按钮改成自定义却保留旧 key。' },
-                { field: '内置类型 / 执行方式', meaning: '内置选择固定 key；自定义按执行方式选择目标或填写处理器、组件名。', defaultLimit: '打开关联内容选择已配置内容，无需填写执行器。', effect: '决定点击行为。', publish: '函数和组件模式的扩展须在目标环境注册。' },
+                { field: '内置类型 / 执行方式', meaning: '内置选择固定动作。自定义可选择目标、已注册的列表动作函数或列表按钮组件。', defaultLimit: '函数按操作列或工具栏筛选，可按显示名或注册名搜索。', effect: '决定点击行为。', publish: '函数和组件模式的扩展须在目标环境注册。' },
                 { field: '自定义模式', meaning: '自定义按钮可选择函数、组件、打开列表、打开表单、打开关联内容或业务接口。', defaultLimit: '打开关联内容需选择当前列表已配置且启用的弹窗、抽屉或页面；工具栏需选中一条记录，操作列使用当前行。', effect: '按钮名称、图标、样式、权限和适用条件在这里统一配置。关联内容面板不再自动生成入口，历史配置也需在按钮中绑定。', publish: '保存按钮并发布当前列表后生效；组件和回调必须在目标环境注册。' },
                 { field: '图标', meaning: 'Element Plus 图标名。', defaultLimit: '位于“更多设置”，可空。', effect: '按钮显示图标。', publish: '图标名错误时通常只缺图标。' },
                 { field: '样式', meaning: 'default、primary、success、warning、danger、info。', defaultLimit: '位于“更多设置”；自定义默认 default。', effect: '改变颜色语义。', publish: '危险操作应使用 danger 并确认。' },

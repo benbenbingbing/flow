@@ -29,7 +29,7 @@ VITE_ENABLE_DEMO_EXTENSIONS=true npm run build
 | contracts/validators/contract_required/pc/requiredValidator.js | 导入 AmountValidator 或 requiredValidator；前者复用通用类，后者演示对象校验 |
 | contracts/validators/contract_required/pc/ValidatedAmountForm.vue | 导入到自己的 Vue 页面并挂载，直接体验 Element Plus 校验；独立组件不自动加入实体设计器 |
 | contracts/validators/contract_text_length/pc/validatorFactory.js | 导入 createTextLengthValidator，或启用 contract_text_length 的 FACTORY 清单 |
-| contracts/list-actions/contractExampleRefresh/pc/refreshAction.js | 启用 contractExampleRefresh 清单，列表按钮设为自定义/函数，处理器填该名称 |
+| contracts/list-actions/contractExampleRefresh/pc/refreshAction.js | 启用 contractExampleRefresh 清单，列表按钮设为自定义/函数，在下拉列表中选择 contractExampleRefresh |
 | contracts/permission-providers/contractExamplePermissionOptions/pc/permissions.js | 启用 contractExamplePermissionOptions 清单，权限编辑器查询当前上下文时调用候选提供器 |
 
 例如在 `contract_text_length/` 目录的 JS 模块中直接体验工厂：
