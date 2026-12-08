@@ -135,12 +135,16 @@ class MySqlRuntimeTimeDatabaseTest {
             f.table("process_task", "id BIGINT PRIMARY KEY, task_id VARCHAR(64) UNIQUE, due_time DATETIME(6), response_due_time DATETIME(6), sla_status VARCHAR(30), deleted INT, update_time DATETIME(6), status VARCHAR(30), action VARCHAR(30), comment TEXT, end_time DATETIME(6), duration BIGINT");
             f.table("entity_process_link", "id VARCHAR(64) PRIMARY KEY, request_id VARCHAR(64), process_instance_id VARCHAR(64), state VARCHAR(30), entity_status VARCHAR(30), version INT, update_time DATETIME(6), ended_at DATETIME(6)");
             var h = new Harness(f, ProcessTaskSlaMapper.class, ProcessTaskMapper.class, EntityProcessLinkMapper.class);
-            h.jdbc.update("INSERT INTO process_task_sla VALUES ('s','task','old',1,'RUNNING',NULL),('closed','closed-task','old',1,'COMPLETED',NULL)");
+            h.jdbc.update("INSERT INTO process_task_sla VALUES ('s','task','old',1,'RUNNING',NULL),"
+                    + "('breached','breached-task','old',1,'BREACHED',NULL),('closed','closed-task','old',1,'COMPLETED',NULL)");
             h.jdbc.update("INSERT INTO process_task(id,task_id,deleted) VALUES (1,'task',0),(2,'deleted-task',1)");
             h.jdbc.update("INSERT INTO entity_process_link(id,request_id,state,version) VALUES ('l','request','PENDING',1)");
             h.tx.executeWithoutResult(status -> {
                 h.jdbc.execute("SET time_zone = '+09:00'");
                 assertEquals(1, h.mapper(ProcessTaskSlaMapper.class).updateAssignee("task", "new"));
+                assertEquals(1, h.mapper(ProcessTaskSlaMapper.class).updateAssignee("breached-task", "new"));
+                assertEquals("new", h.jdbc.queryForObject(
+                        "SELECT current_assignee_id FROM process_task_sla WHERE id='breached'", String.class));
                 assertEquals(0, h.mapper(ProcessTaskSlaMapper.class).updateAssignee("closed-task", "new"));
                 var due = LocalDateTime.of(2026, 9, 22, 8, 0);
                 assertEquals(1, h.mapper(ProcessTaskMapper.class).updateSlaSummary("task", due, due.plusHours(1), "RUNNING"));

@@ -71,7 +71,7 @@ public interface ProcessTaskSlaMapper extends BaseMapper<ProcessTaskSla> {
     }
 
     /**
-     * 更新办理人；后续读取或执行将使用更新后的状态。
+     * 同步未结束任务的办理人。SLA 超时后任务仍可转办，后续提醒和升级规则读取更新后的办理人。
      *
      * @param taskId 任务 ID，用于定位目标待办并关联后续状态或操作
      * @param assignee 办理人，供本方法更新办理人时使用
@@ -84,7 +84,7 @@ public interface ProcessTaskSlaMapper extends BaseMapper<ProcessTaskSla> {
                 version = version + 1,
                 update_time = ${@com.workflow.integration.database.api.runtime.DatabaseRuntimeSql@utcNow(_databaseId)}
             WHERE task_id = #{taskId}
-              AND overall_status IN ('RUNNING', 'PAUSED')
+              AND overall_status IN ('RUNNING', 'PAUSED', 'BREACHED')
             </script>
             """)
     int updateAssignee(
