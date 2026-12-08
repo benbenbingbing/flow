@@ -900,7 +900,7 @@ export default {
                 { option: 'FIELD_OPTIONS', meaning: '加载下拉、单选、复选和级联候选项。', notes: '普通选择字段继承实体选项接口，接口型级联在组件配置内选择接口。' },
                 { option: 'FIELD_DEFAULT', meaning: '新增记录初始化时填充空字段。', notes: '在“基础与布局 → 默认值 → 数据源”维护扩展接口和映射。' },
                 { option: 'SUBFORM_ROWS', meaning: '加载 SUB_FORM 或 REPEATER 行。', notes: '配置分页、最大行数和失败降级。' },
-                { option: 'LIST_QUERY / LIST_COLUMN', meaning: '提供整表查询或单列扩展值。', notes: '兼容 EntityListDataProvider 与 ListFieldDataProvider 适配器。' },
+                { option: 'LIST_LOAD / LIST_COLUMN', meaning: '提供整表查询或单列扩展值。', notes: '整表查询配置为加载列表的替代步骤。历史发布的 LIST_QUERY 继续按快照执行。' },
                 { option: 'AFTER_LOAD', meaning: '数据加载完成后的受控补充与转换。', notes: '不能把未授权字段重新拼回响应。' },
                 { option: 'BEFORE_SUBMIT', meaning: '提交前执行结构化映射或 Provider 校验。', notes: '失败策略不得静默放行关键校验。' }
               ]
@@ -1106,7 +1106,7 @@ export default {
               rows: [
                 { option: 'ENTITY_FIELD', meaning: '读取当前行实体字段。', notes: '字段编码来自当前列表实体定义。' },
                 { option: 'DICTIONARY / STATIC_OPTIONS', meaning: '字典映射或固定选项展示。', notes: '适合状态文案、枚举和少量稳定标签。' },
-                { option: 'REGISTERED_PROVIDER', meaning: '适配 EntityListDataProvider、ListFieldDataProvider 或统一 UiDataSourceProvider。', notes: '必须声明 Schema、批量能力、超时和支持的 LIST_QUERY/LIST_COLUMN 位置。' },
+                { option: 'REGISTERED_PROVIDER', meaning: '绑定已注册的 UiDataSourceProvider。', notes: '按场景配置输入输出 Schema、超时及 LIST_LOAD 或 LIST_COLUMN 实现入口。' },
                 { option: 'RUNTIME_CONTEXT', meaning: '读取当前用户、场景和可信来源记录上下文。', notes: '不能用客户端传值扩大数据范围。' },
                 { option: 'STRUCTURED_COMPUTE / FIELD_TEMPLATE', meaning: '白名单计算和字段占位符组合。', notes: '不执行 JavaScript、Groovy、SpEL 或 SQL。' }
               ]

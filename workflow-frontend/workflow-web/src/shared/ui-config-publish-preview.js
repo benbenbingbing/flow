@@ -35,7 +35,7 @@ const LABELS = {
   dataScopeMode: '数据范围', fixedFilterConfig: '固定筛选条件',
   dataSourceId: '数据源', dataSourceType: '数据来源', dataSourceConfig: '数据源配置',
   dataSourceBindingsDocument: '数据源绑定', dataSourceOperationCode: '数据源操作',
-  queryProviderCode: '查询提供者', queryInterfaceExtensionId: '查询接口', queryOperationCode: '查询操作',
+  queryInterfaceExtensionId: '查询接口', queryOperationCode: '查询操作',
   interfaceExtensionId: '扩展接口', interfaceId: '接口', handlerCode: '执行逻辑', customHandler: '执行逻辑',
   actionCode: '操作行为', actionType: '操作类型', actionParams: '操作参数',
   customComponent: '自定义组件', customComponentProps: '自定义组件参数', customMode: '自定义方式',
@@ -238,7 +238,7 @@ function assess(operation, firstPublish, initialItem) {
   if (firstPublish && field === 'dataSourceType' && operation.afterValue === 'ENTITY_FIELD') return { reviewRequired: false, impact: '读取此列绑定的实体字段。' }
   if (firstPublish && field === 'rendererMode' && ['STANDARD', 'SCHEMA'].includes(operation.afterValue)) return { reviewRequired: false, impact: '启用标准表单布局。' }
   if (/permission|\bperm\b|dataScope|fixedFilter/i.test(path)) return { reviewRequired: !firstPublish || meaningfulInitial, impact: '影响访问权限或可见数据范围，请检查相关用户能看到的数据。' }
-  if (/dataSource|interface|queryProvider|queryOperation|bindingRef|submit|handler|actionCode|actionParams|steps|Mapping|Contract|Schema|extension|customComponent|relation|targetForm|targetList|linkMode/i.test(path)) {
+  if (/dataSource|interface|queryOperation|bindingRef|submit|handler|actionCode|actionParams|steps|Mapping|Contract|Schema|extension|customComponent|relation|targetForm|targetList|linkMode/i.test(path)) {
     if (firstPublish && INITIAL_IDENTITY.has(field)) return { reviewRequired: false, impact: '建立此配置项的初始字段绑定。' }
     return { reviewRequired: !firstPublish || meaningfulInitial, impact: '影响数据读取、联动或操作执行，请检查绑定目标、参数和执行结果。' }
   }

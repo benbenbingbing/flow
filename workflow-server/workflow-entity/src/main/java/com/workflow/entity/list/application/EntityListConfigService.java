@@ -705,7 +705,6 @@ public class EntityListConfigService {
         candidate.setAccessPermissionCode(source.getAccessPermissionCode());
         candidate.setSelectionConfig(source.getSelectionConfig());
         candidate.setFixedFilterConfig(source.getFixedFilterConfig());
-        candidate.setQueryProviderCode(source.getQueryProviderCode());
         candidate.setQueryInterfaceExtensionId(source.getQueryInterfaceExtensionId());
         candidate.setFields(source.getFields());
         return candidate;
@@ -760,7 +759,6 @@ public class EntityListConfigService {
         config.setFixedFilterConfig(write(
                 candidate.getFixedFilterConfig(),
                 "固定查询条件"));
-        config.setQueryProviderCode(candidate.getQueryProviderCode());
         config.setQueryInterfaceExtensionId(candidate.getQueryInterfaceExtensionId());
         applyConfigDefaults(config);
         return config;
@@ -827,7 +825,6 @@ public class EntityListConfigService {
                         config.getAccessPermissionCode())
                 .set("selection_config", config.getSelectionConfig())
                 .set("fixed_filter_config", config.getFixedFilterConfig())
-                .set("query_provider_code", config.getQueryProviderCode())
                 .set("query_interface_extension_id",
                         config.getQueryInterfaceExtensionId());
     }
@@ -1039,8 +1036,6 @@ public class EntityListConfigService {
             return;
         }
         if (StringUtils.hasText(config.getCustomComponent())
-                || StringUtils.hasText(
-                        config.getQueryProviderCode())
                 || StringUtils.hasText(
                         config.getQueryInterfaceExtensionId())) {
             throw new IllegalArgumentException(

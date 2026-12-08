@@ -19,8 +19,7 @@ export function listMetadataFingerprint(config, viewConfig) {
     selectionValueField: config.selectionValueField || 'id',
     selectionReturnMappingsText: config.selectionReturnMappingsText || '',
     fixedFilterConfig: config.fixedFilterConfig || '',
-    viewConfig,
-    queryProviderCode: config.queryProviderCode || ''
+    viewConfig
   })
 }
 
@@ -45,8 +44,7 @@ export function listMetadataDetailEntries(config, viewConfig) {
     { key: 'pagination.pageSize', label: '列表设置：默认每页', value: viewConfig.pagination.pageSize },
     { key: 'pagination.pageSizes', label: '列表设置：分页选项', value: viewConfig.pagination.pageSizes },
     { key: 'customComponent', label: '列表设置：自定义列表组件', value: config.customComponent || '' },
-    { key: 'customComponentProps', label: '列表设置：组件参数', value: viewConfig.customComponentProps },
-    { key: 'queryProviderCode', label: '列表设置：安全查询提供者', value: config.queryProviderCode || '' }
+    { key: 'customComponentProps', label: '列表设置：组件参数', value: viewConfig.customComponentProps }
   ]
 }
 

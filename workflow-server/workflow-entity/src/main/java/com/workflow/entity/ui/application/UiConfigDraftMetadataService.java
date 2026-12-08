@@ -188,10 +188,6 @@ public class UiConfigDraftMetadataService {
         if (request.getSelectionConfig() != null) updated.setSelectionConfig(request.getSelectionConfig());
         if (request.getFixedFilterConfig() != null) updated.setFixedFilterConfig(request.getFixedFilterConfig());
         if (request.getViewConfig() != null) updated.setViewConfig(request.getViewConfig());
-        if (request.getQueryProviderCode() != null || clear.contains("queryProviderCode")) {
-            updated.setQueryProviderCode(clear.contains("queryProviderCode")
-                    ? null : blankToNull(request.getQueryProviderCode()));
-        }
         if (request.getQueryInterfaceExtensionId() != null
                 || clear.contains("queryInterfaceExtensionId")) {
             updated.setQueryInterfaceExtensionId(
@@ -215,7 +211,6 @@ public class UiConfigDraftMetadataService {
                 .set("selection_config", write(updated.getSelectionConfig(), "选择模式配置"))
                 .set("fixed_filter_config", write(updated.getFixedFilterConfig(), "固定查询条件"))
                 .set("view_config", write(updated.getViewConfig(), "列表视图配置"))
-                .set("query_provider_code", updated.getQueryProviderCode())
                 .set("query_interface_extension_id",
                         updated.getQueryInterfaceExtensionId())
                 .set("revision", current.getRevision() + 1)

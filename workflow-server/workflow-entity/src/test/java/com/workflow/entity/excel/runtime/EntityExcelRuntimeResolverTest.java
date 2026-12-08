@@ -240,7 +240,7 @@ class EntityExcelRuntimeResolverTest {
         assertThatThrownBy(() -> custom("EXPORT", "EXPLICIT", "SELECTED", "ROW_BUTTON_CLICK")).hasMessageContaining("当前记录");
     }
     @Test void filteredExportRequiresControlledDatabaseQuery() {
-        list.setQueryProviderCode("remote-custom");
+        when(bindings.resolvePublished(any())).thenReturn(chain(List.of(Map.of("strategy", "REPLACE", "extensionId", "remote-custom"))));
         assertThatThrownBy(() -> prepare("exportAll")).hasMessageContaining("受控Excel导出适配器");
         verify(capabilities).requireStandardPermission("employee", EntityPermissionAction.EXPORT_ALL);
     }
@@ -390,7 +390,6 @@ class EntityExcelRuntimeResolverTest {
         when(bindings.resolvePublished(any())).thenReturn(chain(List.of(Map.of("strategy", "REPLACE", "extensionId", "query-provider"))));
         assertThatThrownBy(() -> dialog("FILTERED")).hasMessageContaining("受控Excel导出适配器");
         // 选中范围仍要求真实实体记录存在且可访问，不借 Provider 任意记录作为导出输入。
-        list.setQueryProviderCode("custom-provider");
         var plan = resolver.resolve(dialog("SELECTED"), "EXPORT");
         doThrow(new ForbiddenException("非实体记录")).when(data).findAccessibleById("employee", "virtual-row", "employees");
         assertThatThrownBy(() -> resolver.withExportSelection(plan, List.of("virtual-row"), Map.of())).isInstanceOf(ForbiddenException.class);

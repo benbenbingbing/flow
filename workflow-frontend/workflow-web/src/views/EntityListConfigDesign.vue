@@ -1481,7 +1481,6 @@ async function loadData(options = {}) {
       if (isSystemEntity.value) {
         configInfo.value.dataScopeMode = 'INHERIT'
         configInfo.value.customComponent = ''
-        configInfo.value.queryProviderCode = ''
         dataSourceOptions.value = dataSourceOptions.value.filter(option =>
           option.value === 'ENTITY_FIELD'
         )
@@ -2027,10 +2026,7 @@ async function saveListMetadata(options = {}) {
         returnMappings: validateSelectionReturnMappings(configInfo.value.selectionReturnMappingsText)
       },
       fixedFilterConfig,
-      viewConfig: viewConfig.value,
-      queryProviderCode: isSystemEntity.value
-        ? ''
-        : configInfo.value.queryProviderCode || ''
+      viewConfig: viewConfig.value
     })
     // 元数据已写入时先更新其 revision/基线；规则失败后重试只处理仍未保存的部分。
     configInfo.value.revision = saved.revision

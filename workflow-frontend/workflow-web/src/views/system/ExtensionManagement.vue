@@ -1,6 +1,14 @@
 <template>
   <div class="extension-page">
     <el-card class="search-card" shadow="never">
+      <el-tabs v-model="activeCategory" @tab-change="handleCategoryChange">
+        <el-tab-pane
+          v-for="category in categories"
+          :key="category.name"
+          :label="category.label"
+          :name="category.name"
+        />
+      </el-tabs>
       <el-form
         class="extension-search-form"
         :model="filters"
@@ -11,7 +19,7 @@
         <el-form-item label="扩展类型" class="filter-select">
           <el-select v-model="filters.capabilityType" clearable placeholder="全部类型">
             <el-option
-              v-for="option in typeOptions"
+              v-for="option in categoryTypeOptions"
               :key="option.value"
               :label="option.label"
               :value="option.value"
@@ -40,11 +48,7 @@
             clearable
             placeholder="全部归属"
           >
-            <el-option label="平台内置" value="PLATFORM" />
-            <el-option label="通用扩展" value="COMMON" />
-            <el-option label="演示扩展" value="EXAMPLE" />
-            <el-option label="项目自定义" value="CUSTOM" />
-            <el-option label="暂无法识别" value="UNKNOWN" />
+            <el-option v-for="origin in categoryOriginOptions" :key="origin" :label="originLabel(origin)" :value="origin" />
           </el-select>
         </el-form-item>
         <el-form-item class="search-actions">
@@ -71,7 +75,7 @@
           刷新
         </el-button>
         <el-button
-          v-if="canUpdate && (!filters.capabilityType || filters.capabilityType === 'INTERFACE')"
+          v-if="canUpdate && category.frontend !== true && (!filters.capabilityType || filters.capabilityType === 'INTERFACE')"
           type="primary"
           @click="openCreateInterface"
         >
@@ -79,7 +83,7 @@
           新增扩展接口
         </el-button>
         <el-button
-          v-if="canUpdate && (!filters.capabilityType || ['UI_FORM', 'UI_LIST', 'UI_FIELD'].includes(filters.capabilityType))"
+          v-if="canUpdate && category.frontend !== false && (!filters.capabilityType || ['UI_FORM', 'UI_LIST', 'UI_FIELD'].includes(filters.capabilityType))"
           type="primary"
           plain
           @click="openCreateUi"
@@ -286,6 +290,16 @@ import {
   loadAllExtensionCatalogRows,
   paginateExtensionCatalogRows
 } from '@/shared/extension-catalog-pagination'
+
+// 通用校验器和事件处理器由系统提供；构建启用的演示扩展随前端自定义能力展示。
+const categories = [
+  { name: 'all', label: '全部' },
+  { name: 'frontendCustom', label: '前端自定义', frontend: true, origins: ['CUSTOM', 'EXAMPLE'] },
+  { name: 'backendCustom', label: '后端自定义', frontend: false, origins: ['CUSTOM'] },
+  { name: 'frontendBuiltIn', label: '前端系统内置', frontend: true, origins: ['PLATFORM', 'COMMON'] },
+  { name: 'backendBuiltIn', label: '后端系统内置', frontend: false, origins: ['PLATFORM'] }
+]
+const originOptions = ['PLATFORM', 'COMMON', 'EXAMPLE', 'CUSTOM', 'UNKNOWN']
 const typeOptions = [
   { value: 'INTERFACE', label: '扩展接口' },
   { value: 'FLOW_ACTION', label: '流程动作' },
@@ -318,6 +332,10 @@ const canTest = computed(() => userStore.isSuperAdmin
   || userStore.permissions.includes('*')
   || userStore.permissions.includes('system:extension:test'))
 const localManifest = getBundledExtensionManifest()
+const activeCategory = ref('all')
+const category = computed(() => categories.find(item => item.name === activeCategory.value))
+const categoryTypeOptions = computed(() => typeOptions.filter(option => matchesCategoryType(option.value, category.value)))
+const categoryOriginOptions = computed(() => category.value.origins ?? originOptions)
 const filters = reactive({
   capabilityType: normalizeRouteType(route.query.type),
   keyword: '',
@@ -366,6 +384,7 @@ function applyCatalogPagination() {
 async function load() {
   const sequence = ++catalogLoadSequence
   const currentFilters = filterSnapshot()
+  const currentCategory = category.value
   loading.value = true
   loadError.value = ''
   try {
@@ -400,7 +419,8 @@ async function load() {
     allCatalogRows.value = [
       ...localOnlyRows(remoteUiKeys, currentFilters),
       ...managedRows
-    ]
+    ].filter(row => matchesCategoryType(row.capabilityType, currentCategory)
+      && (!currentCategory.origins || currentCategory.origins.includes(row.implementationOrigin)))
     applyCatalogPagination()
   } catch (error) {
     if (sequence !== catalogLoadSequence) return
@@ -470,6 +490,17 @@ function normalizeRouteType(value) {
   return typeOptions.some(item => item.value === normalized)
     ? normalized
     : ''
+}
+
+/** 切换分类时只清除与目标分类冲突的条件，保留关键字和目录状态。 */
+function handleCategoryChange() {
+  if (!categoryTypeOptions.value.some(option => option.value === filters.capabilityType)) {
+    filters.capabilityType = ''
+  }
+  if (!categoryOriginOptions.value.includes(filters.implementationOrigin)) {
+    filters.implementationOrigin = ''
+  }
+  handleSearch()
 }
 
 function handleSearch() {
@@ -576,7 +607,15 @@ function openDetail(row) {
 }
 
 function isUi(row) {
-  return String(row?.capabilityType || '').startsWith('UI_')
+  return isUiType(row?.capabilityType)
+}
+
+function isUiType(capabilityType) {
+  return String(capabilityType || '').startsWith('UI_')
+}
+
+function matchesCategoryType(capabilityType, category) {
+  return category.frontend === undefined || category.frontend === isUiType(capabilityType)
 }
 
 function isInterface(row) {
@@ -679,11 +718,10 @@ function schemaSize(row) {
 watch(
   () => route.query.type,
   (value) => {
-    const nextType = normalizeRouteType(value)
-    if (nextType === filters.capabilityType) return
-    filters.capabilityType = nextType
-    pageInfo.pageNum = 1
-    load()
+    // 设计器深链只指定扩展类型，回到全部分类可看到该类型的所有归属。
+    activeCategory.value = 'all'
+    filters.capabilityType = normalizeRouteType(value)
+    handleSearch()
   }
 )
 onMounted(load)

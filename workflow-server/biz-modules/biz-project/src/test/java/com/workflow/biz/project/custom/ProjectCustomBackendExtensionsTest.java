@@ -7,10 +7,7 @@ import com.workflow.contracts.process.action.spi.FlowActionProvider;
 import com.workflow.contracts.process.action.spi.FlowActionTriggerProvider;
 import com.workflow.port.platform.WorkflowBootstrapJobPort;
 import com.workflow.contracts.entity.list.model.DataScopePlan;
-import com.workflow.contracts.entity.list.spi.DataScopePredicateProvider;
-import com.workflow.contracts.entity.list.spi.EntityListActionProvider;
 import com.workflow.contracts.entity.list.spi.EntityListContextResolverProvider;
-import com.workflow.contracts.entity.list.spi.EntityListDataProvider;
 import com.workflow.contracts.entity.list.model.EntityListRuntimeContext;
 import com.workflow.contracts.entity.list.spi.EntityListSchemaProvider;
 import com.workflow.port.system.SysUserLookupPort;
@@ -29,6 +26,8 @@ import com.workflow.contracts.entity.ui.context.ListInvocationContext;
 import com.workflow.contracts.entity.ui.spi.UiDataSourceProvider;
 import com.workflow.port.entity.UiExtensionCatalogPort;
 import com.workflow.core.result.PageResult;
+import com.workflow.entity.data.api.response.EntityDataDTO;
+import com.workflow.entity.data.application.EntityDataDynamicService;
 import com.workflow.contracts.entity.list.model.ListFieldDataRecord;
 import com.workflow.contracts.entity.list.spi.ListFieldDataProvider;
 import com.workflow.contracts.entity.list.model.ListFieldDataConfig;
@@ -65,6 +64,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class ProjectCustomBackendExtensionsTest {
@@ -130,29 +130,15 @@ class ProjectCustomBackendExtensionsTest {
                     context,
                     FlowActionTriggerProvider.class);
             assertSingleBean(context, PersonResolverProvider.class);
-            assertEquals(
-                    4,
-                    context.getBeansOfType(
-                            UiDataSourceProvider.class)
-                            .size());
             assertSingleBean(
                     context,
                     ListFieldDataProvider.class);
-            assertSingleBean(
-                    context,
-                    EntityListDataProvider.class);
             assertSingleBean(
                     context,
                     EntityListSchemaProvider.class);
             assertSingleBean(
                     context,
                     EntityListContextResolverProvider.class);
-            assertSingleBean(
-                    context,
-                    EntityListActionProvider.class);
-            assertSingleBean(
-                    context,
-                    DataScopePredicateProvider.class);
             assertSingleBean(
                     context,
                     EntityPermissionOptionProvider.class);
@@ -194,6 +180,8 @@ class ProjectCustomBackendExtensionsTest {
                             ProjectCustomFormUiDataSourceProvider
                                     .CODE,
                             ProjectCustomListUiDataSourceProvider
+                                    .CODE,
+                            ProjectCustomListLoadProvider
                                     .CODE),
                     uiDataSourceProviderCodes);
             assertEquals(
@@ -397,19 +385,6 @@ class ProjectCustomBackendExtensionsTest {
                         .contains(
                                 "FORM_BUTTON_CLICK"));
 
-        Object page = new ProjectCustomEntityListDataProvider()
-                .query(
-                        listContext,
-                        allowedPlan,
-                        Map.of(
-                                "pageNum", 2,
-                                "pageSize", 5));
-        PageResult<?> pageResult =
-                assertInstanceOf(PageResult.class, page);
-        assertEquals(1, pageResult.getTotal());
-        assertEquals(2, pageResult.getPageNum());
-        assertTrue(pageResult.getRecords().isEmpty());
-
         Map<String, Object> schema =
                 new ProjectCustomEntityListSchemaProvider()
                         .enhance(
@@ -431,26 +406,6 @@ class ProjectCustomBackendExtensionsTest {
                 new ProjectCustomEntityListContextResolver()
                         .resolve(listContext)
                         .isEmpty());
-        assertEquals(
-                "LOGGED",
-                assertInstanceOf(
-                        Map.class,
-                        new ProjectCustomEntityListActionProvider()
-                                .execute(
-                                        listContext,
-                                        "verify",
-                                        Map.of("id", "1")))
-                        .get("status"));
-
-        DataScopePlan emptyPlan =
-                new ProjectCustomDataScopePredicateProvider()
-                        .compile(
-                                "project",
-                                Map.of("mode", "EMPTY_RESULT"),
-                                Map.of("userId", "USER-1"));
-        assertEquals("1 = 0",
-                emptyPlan.sqlFragment());
-
         ListFieldDataRecord record = new ListFieldDataRecord();
         record.setId("PROJECT-1");
         record.setCode("PRJ-001");
@@ -495,6 +450,33 @@ class ProjectCustomBackendExtensionsTest {
                 fieldCode,
                 null,
                 null);
+    }
+
+    @Test
+    void listLoadReplacementUsesAuthorizedPagingAndReturnsRealRecordIds() {
+        EntityDataDynamicService records = mock(EntityDataDynamicService.class);
+        ProjectCustomListLoadProvider provider = new ProjectCustomListLoadProvider(records);
+        ListInvocationContext context = listInvocationContext("LIST_LOAD", null);
+        Map<String, Object> filters = Map.of("acceptance_score", 60, "acceptance_score_op", "GE");
+        Map<String, Object> input = Map.of("filters", filters, "sortField", "name", "sortDirection", "DESC");
+        var denied = new DataScopePlan(false, "1=0", Map.of(), List.of(), List.of(), "禁止读取", 1);
+        var emptyPage = assertInstanceOf(PageResult.class, provider.execute(context, denied, Map.of(), input));
+        assertEquals(0, emptyPage.getTotal());
+        verifyNoInteractions(records);
+
+        var record = new EntityDataDTO();
+        record.setId("project-record-1");
+        record.setName("真实项目");
+        record.setData(Map.of("acceptance_score", 88, "other_field", "内部数据"));
+        when(records.findPage("project", "default", filters, 1, 20, "name", "DESC"))
+                .thenReturn(new PageResult<>(List.of(record), 1, 1, 20));
+        var allowed = new DataScopePlan(true, "1=1", Map.of(), List.of(), List.of(), "允许读取", 1);
+        var page = assertInstanceOf(PageResult.class, provider.execute(context, allowed, Map.of(), input));
+        assertEquals(1, page.getTotal());
+        var row = assertInstanceOf(Map.class, page.getRecords().get(0));
+        assertEquals("project-record-1", row.get("id"));
+        assertEquals(Map.of("acceptance_score", 88, "provider_trace", "PROJECT_CUSTOM_LIST_LOAD 已执行"),
+                row.get("data"));
     }
 
     private ListInvocationContext listInvocationContext(
@@ -785,6 +767,7 @@ class ProjectCustomBackendExtensionsTest {
         context.registerBean(
                 ObjectMapper.class,
                 () -> new ObjectMapper());
+        context.registerBean(EntityDataDynamicService.class, () -> mock(EntityDataDynamicService.class));
         context.scan("com.workflow.biz.project.custom");
         context.refresh();
         return context;

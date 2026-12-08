@@ -365,6 +365,7 @@ function apiData(pathname) {
           key: 'notify-owner',
           displayName: '通知业务负责人',
           description: '向当前业务负责人发送流程通知',
+          implementationOrigin: 'CUSTOM',
           sourceType: 'SPRING',
           sourceName: 'notifyOwnerFlowAction',
           status: 'ACTIVE',
@@ -380,6 +381,7 @@ function apiData(pathname) {
           key: 'process-initiator',
           displayName: '流程发起人',
           description: '返回当前流程实例发起人',
+          implementationOrigin: 'PLATFORM',
           sourceType: 'SPRING',
           sourceName: 'processInitiatorPersonResolver',
           status: 'ACTIVE',
@@ -465,7 +467,7 @@ const expectedRouteText = new Map([
   ['/config/process-user-groups', ['流程用户组']],
   ['/system/org', ['组织部门管理']],
   ['/system/dict', ['字典设置']],
-  ['/dev/extensions', ['扩展类型', '流程动作', '通知业务负责人']],
+  ['/dev/extensions', ['扩展类型', '前端自定义', '后端自定义', '前端系统内置', '后端系统内置']],
   ['/dev/manual/list-field-extension', ['表单与列表配置扩展']],
   ['/dev/manual/custom-list', ['自定义列表组件']],
   ['/dev/manual/custom-form', ['自定义表单组件']]
@@ -516,11 +518,14 @@ const interactionPlans = new Map([
   ['/system/role', [{ click: '新增角色', expect: ['角色名称'] }]],
   ['/config/process-user-groups', [{ click: '新增用户组', expect: ['组名称'] }]],
   ['/system/dict', [{ click: '新增字典', expect: ['字典名称'] }]],
-  ['/dev/extensions', [{ click: '展开', expect: ['目录状态'] }]]
-])
-
-const unexpectedRouteText = new Map([
-  ['/dev/extensions', ['实体引用单选', '富文本', '下拉单选', '分组标题']]
+  ['/dev/extensions', [
+    { click: '展开', expect: ['目录状态'] },
+    { click: '前端自定义', expect: ['项目·验收评分单元格'], exclude: ['金额校验', '实体记录单选', '通知业务负责人', '流程发起人'] },
+    { click: '后端自定义', expect: ['通知业务负责人'], exclude: ['项目·验收评分单元格', '流程发起人'] },
+    { click: '前端系统内置', expect: ['金额校验', '实体记录单选'], exclude: ['项目·验收评分单元格', '通知业务负责人'] },
+    { click: '后端系统内置', expect: ['流程发起人'], exclude: ['通知业务负责人', '实体记录单选'] },
+    { click: '全部', expect: ['项目·验收评分单元格', '金额校验'] }
+  ]]
 ])
 
 async function runInteractionPlan(client, routePath) {
@@ -554,7 +559,8 @@ async function runInteractionPlan(client, routePath) {
     })
     const text = textResult.result.value || ''
     const missingTexts = (step.expect || []).filter((expected) => !text.includes(expected))
-    interactionResults.push({ click: step.click, clicked: clickResult.result.value.clicked, missingTexts })
+    const unexpectedTexts = (step.exclude || []).filter((unexpected) => text.includes(unexpected))
+    interactionResults.push({ click: step.click, clicked: clickResult.result.value.clicked, missingTexts, unexpectedTexts })
   }
   return interactionResults
 }
@@ -1198,21 +1204,18 @@ try {
   const failures = results.filter((result) => {
     const expectedTexts = expectedRouteText.get(result.routePath) || []
     const missingTexts = expectedTexts.filter((text) => !result.text.includes(text))
-    const unexpectedTexts = (unexpectedRouteText.get(result.routePath) || [])
-      .filter((text) => result.text.includes(text))
     result.missingTexts = missingTexts
-    result.unexpectedTexts = unexpectedTexts
     result.failedLayoutChecks = (result.layoutChecks || []).filter((check) => !check.passed)
     result.failedFormDesignerChecks = (result.formDesignerChecks || [])
       .filter((check) => !check.passed)
     result.failedProcessNodePanelChecks = (result.processNodePanelChecks || []).filter((check) => !check.passed)
-    const failedInteractions = (result.interactions || []).filter((interaction) => !interaction.clicked || interaction.missingTexts.length > 0)
+    const failedInteractions = (result.interactions || []).filter((interaction) =>
+      !interaction.clicked || interaction.missingTexts.length > 0 || interaction.unexpectedTexts.length > 0)
     result.failedInteractions = failedInteractions
     return result.errors.length > 0
       || !result.text
       || result.errorMessage
       || missingTexts.length > 0
-      || unexpectedTexts.length > 0
       || result.failedLayoutChecks.length > 0
       || result.failedFormDesignerChecks.length > 0
       || result.failedProcessNodePanelChecks.length > 0

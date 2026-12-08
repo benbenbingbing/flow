@@ -1,7 +1,7 @@
 package com.workflow.contracts.entity.list.model;
 
 /**
- * {@code EntityListDataProvider} 查询 Map 中的平台固定字段名。
+ * {@code LIST_LOAD} 事件输入中由列表宿主传递的查询字段名。
  *
  * <p>{@link #FILTERS} 对应的过滤内容仍由实体和列表配置动态定义。</p>
  */

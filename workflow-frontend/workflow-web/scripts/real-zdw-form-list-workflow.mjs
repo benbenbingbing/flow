@@ -1252,7 +1252,6 @@ async function configureEntityList(entity) {
           ]
         },
     fixedFilterConfig: {},
-    queryProviderCode: null,
     expectedRevision: list.revision,
     fields
   }

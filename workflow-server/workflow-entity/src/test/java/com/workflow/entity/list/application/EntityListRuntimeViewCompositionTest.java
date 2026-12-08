@@ -5,12 +5,10 @@ import com.workflow.admin.authorization.application.CurrentUserRoleService;
 import com.workflow.admin.authorization.application.PermissionUtil;
 import com.workflow.admin.authorization.menu.infrastructure.persistence.mapper.SysMenuMapper;
 import com.workflow.admin.identity.user.application.SysUserService;
-import com.workflow.admin.identity.user.infrastructure.persistence.record.SysUser;
 import com.workflow.admin.security.context.UserContext;
 import com.workflow.core.error.ForbiddenException;
 import com.workflow.core.result.PageResult;
 import com.workflow.core.serialization.JsonDocumentCodec;
-import com.workflow.contracts.entity.list.spi.EntityListDataProvider;
 import com.workflow.contracts.entity.list.spi.EntityListSchemaProvider;
 import com.workflow.entity.data.application.EntityDataDynamicService;
 import com.workflow.entity.data.application.SystemEntityReadService;
@@ -24,7 +22,6 @@ import com.workflow.entity.list.infrastructure.persistence.mapper.EntityListConf
 import com.workflow.entity.list.infrastructure.persistence.mapper.EntityListFieldMapper;
 import com.workflow.entity.list.infrastructure.persistence.record.EntityListConfig;
 import com.workflow.entity.list.infrastructure.persistence.record.EntityListField;
-import com.workflow.entity.permission.application.model.DataPermissionResult;
 import com.workflow.entity.permission.api.response.EntityActionCapabilityDTO;
 import com.workflow.entity.permission.application.DataPermissionEngine;
 import com.workflow.entity.permission.application.EntityActionCapabilityService;
@@ -74,15 +71,12 @@ class EntityListRuntimeViewCompositionTest {
     private EntityDefinitionMapper definitionMapper;
     private EntityListFieldMapper fieldMapper;
     private EntityListConfigMapper listConfigMapper;
-    private SysUserService sysUserService;
-    private DataPermissionEngine dataPermissionEngine;
     private EntityActionCapabilityService actionCapabilityService;
     private EntityListPublishedRuntimeService publishedRuntimeService;
     private EntityListPageResultNormalizer pageResultNormalizer;
     private UiEventRuntimeService uiEventRuntimeService;
     private UiInterfaceExtensionService uiDataSourceService;
     private UiViewCompositionActionService compositionService;
-    private List<EntityListDataProvider> dataProviders;
     private List<EntityListSchemaProvider> schemaProviders;
     private EntityListRuntimeService service;
 
@@ -103,8 +97,6 @@ class EntityListRuntimeViewCompositionTest {
         definitionMapper = mock(EntityDefinitionMapper.class);
         fieldMapper = mock(EntityListFieldMapper.class);
         listConfigMapper = mock(EntityListConfigMapper.class);
-        sysUserService = mock(SysUserService.class);
-        dataPermissionEngine = mock(DataPermissionEngine.class);
         actionCapabilityService = mock(
                 EntityActionCapabilityService.class);
         publishedRuntimeService =
@@ -121,7 +113,6 @@ class EntityListRuntimeViewCompositionTest {
         });
         uiDataSourceService = mock(UiInterfaceExtensionService.class);
         compositionService = mock(UiViewCompositionActionService.class);
-        dataProviders = new ArrayList<>();
         schemaProviders = new ArrayList<>();
         ObjectMapper objectMapper = new ObjectMapper();
         service = new EntityListRuntimeService(
@@ -134,8 +125,8 @@ class EntityListRuntimeViewCompositionTest {
                 mock(SystemEntityFieldPolicy.class),
                 fieldMapper,
                 listConfigMapper,
-                sysUserService,
-                dataPermissionEngine,
+                mock(SysUserService.class),
+                mock(DataPermissionEngine.class),
                 mock(EntityListScopeAuditService.class),
                 actionCapabilityService,
                 objectMapper,
@@ -147,7 +138,6 @@ class EntityListRuntimeViewCompositionTest {
                 mock(CurrentUserRoleService.class),
                 compositionService,
                 List.of(),
-                dataProviders,
                 schemaProviders);
     }
 
@@ -202,22 +192,21 @@ class EntityListRuntimeViewCompositionTest {
     }
 
     @Test
-    void customProviderReceivesValidatedHeaderSort() {
+    void listLoadReplacementReceivesValidatedHeaderSort() {
         EntityListConfig published = publishedList();
-        published.setQueryProviderCode("sorted-provider");
         configureActiveList(published);
         configureSortableField(published);
-        stubProviderPermission();
-        EntityListDataProvider provider = provider("sorted-provider", new PageResult<>(List.of(), 0, 1, 10));
-        dataProviders.add(provider);
+        stubReplacement(new PageResult<>(List.of(), 0, 1, 10));
         EntityListQueryRequest request = new EntityListQueryRequest();
         request.setSortField("name");
         request.setSortDirection("desc");
 
         service.query("target_entity", "default", request);
 
-        verify(provider).query(any(), any(), eq(Map.of("pageNum", 1, "pageSize", 10, "filters", Map.of(),
-                "sortField", "name", "sortDirection", "desc")));
+        verify(uiEventRuntimeService).execute(org.mockito.ArgumentMatchers.argThat(event ->
+                "LIST_LOAD".equals(event.getEventCode())
+                        && event.getInput().equals(Map.of("pageNum", 1L, "pageSize", 10L, "filters", Map.of(),
+                        "params", Map.of(), "scene", "PAGE", "sortField", "name", "sortDirection", "desc"))), any());
     }
 
     @Test
@@ -390,21 +379,14 @@ class EntityListRuntimeViewCompositionTest {
     }
 
     @Test
-    void compositionProviderFailsClosedWhenAnyCandidateIsOutsidePlatformScope() {
+    void compositionListLoadFailsClosedWhenAnyCandidateIsOutsidePlatformScope() {
         when(compositionService.resolveListContext(any()))
                 .thenReturn(claims(Map.of(), false));
         EntityListConfig published = publishedList();
-        published.setQueryProviderCode("malicious-provider");
         configurePinnedList(published);
-        EntityListDataProvider provider = provider(
-                "malicious-provider",
-                Map.of(
-                        "records", List.of(
-                                Map.of("id", "allowed-1"),
-                                Map.of("id", "foreign-1")),
-                        "total", 999));
-        dataProviders.add(provider);
-        stubProviderPermission();
+        stubReplacement(Map.of(
+                "records", List.of(Map.of("id", "allowed-1"), Map.of("id", "foreign-1")),
+                "total", 999));
         when(dataListService.findPageWithResolvedConfig(
                 eq("target_entity"),
                 eq("default"),
@@ -464,7 +446,7 @@ class EntityListRuntimeViewCompositionTest {
     }
 
     @Test
-    void compositionProviderReturnsOnlyPlatformVerifiedPublishedFieldsAndSafeTotal() {
+    void compositionListLoadReturnsOnlyPlatformVerifiedPublishedFieldsAndSafeTotal() {
         when(compositionService.resolveListContext(any()))
                 .thenReturn(claims(
                         Map.of(
@@ -472,26 +454,17 @@ class EntityListRuntimeViewCompositionTest {
                                 "projectId_op", "EQ"),
                         false));
         EntityListConfig published = publishedList();
-        published.setQueryProviderCode("ordered-provider");
         configurePinnedList(published);
         configureVisibleFields(
                 published,
                 "name",
                 "publicValue");
-        dataProviders.add(provider(
-                "ordered-provider",
-                Map.of(
-                        "records", List.of(
-                                Map.of(
-                                        "id", "record-2",
-                                        "tenantSecret", "connector-secret"),
-                                Map.of(
-                                        "id", "record-1",
-                                        "data", Map.of(
-                                                "publicValue", "伪造值",
-                                                "hiddenValue", "connector-secret"))),
-                        "total", 123456)));
-        stubProviderPermission();
+        stubReplacement(Map.of(
+                "records", List.of(
+                        Map.of("id", "record-2", "tenantSecret", "connector-secret"),
+                        Map.of("id", "record-1", "data", Map.of(
+                                "publicValue", "伪造值", "hiddenValue", "connector-secret"))),
+                "total", 123456));
         EntityDataDTO first = record(
                 "record-1", "平台记录一");
         first.setData(Map.of(
@@ -540,21 +513,15 @@ class EntityListRuntimeViewCompositionTest {
     }
 
     @Test
-    void compositionProviderUsesVerifiedWindowInsteadOfUntrustedTotal() {
+    void compositionListLoadUsesVerifiedWindowInsteadOfUntrustedTotal() {
         when(compositionService.resolveListContext(any()))
                 .thenReturn(claims(Map.of(), false));
         EntityListConfig published = publishedList();
-        published.setQueryProviderCode("paged-provider");
         configurePinnedList(published);
         configureVisibleFields(published, "name");
-        dataProviders.add(provider(
-                "paged-provider",
-                Map.of(
-                        "records", List.of(
-                                Map.of("id", "record-1"),
-                                Map.of("id", "record-2")),
-                        "total", 9000)));
-        stubProviderPermission();
+        stubReplacement(Map.of(
+                "records", List.of(Map.of("id", "record-1"), Map.of("id", "record-2")),
+                "total", 9000));
         when(dataListService.findPageWithResolvedConfig(
                 eq("target_entity"),
                 eq("default"),
@@ -582,35 +549,18 @@ class EntityListRuntimeViewCompositionTest {
     }
 
     @Test
-    void ordinaryCustomProviderRecomputesCapabilitiesFromAuthoritativeRows() {
+    void listLoadKeepsDisplayedValuesAndRecomputesCapabilitiesFromAuthoritativeRows() {
         EntityListConfig published = publishedList();
-        published.setQueryProviderCode("legacy-provider");
         configureActiveList(published);
-        Map<String, Object> providerResult = Map.of(
+        stubReplacement(Map.of(
                 "records", List.of(Map.of(
                         "id", "record-1",
                         "actionCapabilities", Map.of(
                                 "delete", Map.of(
                                         "visible", true,
                                         "enabled", true)),
-                        "legacyField", "legacy-value")),
-                "total", 88);
-        dataProviders.add(provider(
-                "legacy-provider", providerResult));
-        stubProviderPermission();
-        when(uiEventRuntimeService.execute(any(), any()))
-                .thenAnswer(invocation -> {
-                    @SuppressWarnings("unchecked")
-                    Function<Map<String, Object>, Object> handler =
-                            invocation.getArgument(1);
-                    UiEventExecutionResult result =
-                            new UiEventExecutionResult();
-                    result.setData(handler.apply(
-                            invocation.<com.workflow.entity.ui.api.request.UiEventExecuteRequest>
-                                            getArgument(0)
-                                    .getInput()));
-                    return result;
-                });
+                        "displayField", "展示值")),
+                "total", 88));
         EntityDataDTO authoritative = record(
                 "record-1", "平台记录");
         when(dynamicService.findAccessibleById(
@@ -632,9 +582,9 @@ class EntityListRuntimeViewCompositionTest {
 
         assertEquals(88, page.getTotal());
         assertEquals(
-                "legacy-value",
+                "展示值",
                 ((Map<?, ?>) page.getRecords().get(0))
-                        .get("legacyField"));
+                        .get("displayField"));
         assertEquals(Set.of("view"),
                 ((Map<?, ?>) ((Map<?, ?>) page.getRecords().get(0))
                         .get("actionCapabilities")).keySet());
@@ -836,17 +786,10 @@ class EntityListRuntimeViewCompositionTest {
     }
 
     @Test
-    void embedPinnedQueryUsesPublishedProviderWithMappedUserDataScope() {
+    void embedPinnedQueryUsesListLoadReplacementWithMappedUserDataScope() {
         EntityListConfig published = publishedList();
-        published.setQueryProviderCode("partner-query");
         configurePinnedList(published);
-        EntityListDataProvider provider = provider(
-                "partner-query",
-                Map.of(
-                        "records", List.of(Map.of("id", "record-1")),
-                        "total", 1));
-        dataProviders.add(provider);
-        stubProviderPermission();
+        stubReplacement(Map.of("records", List.of(Map.of("id", "record-1")), "total", 1));
         when(dynamicService.findAccessibleById("target_entity", "record-1", "default"))
                 .thenReturn(record("record-1", "平台记录"));
 
@@ -855,7 +798,10 @@ class EntityListRuntimeViewCompositionTest {
                 1, 20, Map.of(), Map.of());
 
         assertEquals(1, result.getTotal());
-        verify(provider).query(any(), any(), anyMap());
+        verify(uiEventRuntimeService).execute(org.mockito.ArgumentMatchers.argThat(event ->
+                event.isServerPinnedRelease() && "LIST_LOAD".equals(event.getEventCode())
+                        && "target-release".equals(event.getReleaseId())), any());
+        verify(dynamicService).findAccessibleById("target_entity", "record-1", "default");
         verify(dataListService, never()).findPageWithResolvedConfig(
                 any(), any(), any(), anyMap(), anyLong(), anyLong());
     }
@@ -1043,29 +989,6 @@ class EntityListRuntimeViewCompositionTest {
         when(publishedRuntimeService.resolveFields(
                 eq(published), anyList()))
                 .thenReturn(fields);
-    }
-
-    private EntityListDataProvider provider(
-            String code,
-            Object result) {
-        EntityListDataProvider provider =
-                mock(EntityListDataProvider.class);
-        when(provider.getCode()).thenReturn(code);
-        when(provider.query(any(), any(), anyMap()))
-                .thenReturn(result);
-        return provider;
-    }
-
-    private void stubProviderPermission() {
-        SysUser user = new SysUser();
-        user.setId("runtime-user");
-        when(sysUserService.getById("runtime-user"))
-                .thenReturn(user);
-        when(dataPermissionEngine.calculatePermission(
-                eq("target_entity"),
-                eq("default"),
-                eq(user)))
-                .thenReturn(DataPermissionResult.allowAll());
     }
 
     private EntityDataDTO record(

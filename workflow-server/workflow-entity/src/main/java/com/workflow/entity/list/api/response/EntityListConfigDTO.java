@@ -71,9 +71,6 @@ public class EntityListConfigDTO {
     /** 固定过滤配置 */
     private Map<String, Object> fixedFilterConfig;
 
-    /** 数据查询提供者编码 */
-    private String queryProviderCode;
-
     /** 历史查询槽位，仅用于旧配置兼容；新查询接口通过 LIST_LOAD 替代步骤配置。 */
     private String queryInterfaceExtensionId;
 

@@ -119,7 +119,7 @@ docs/project-extension-acceptance/latest.json
 | 标准扩展矩阵 | `/entity-list/project_extension_acceptance/project_extension_acceptance_matrix` | 自定义单元格、虚拟列 Provider、统一列数据源、工具栏、行按钮、权限和规则 |
 | 完全自定义看板 | `/entity-list/project_extension_acceptance/project_extension_acceptance_board` | 自定义列表组件、查询、分页、新增、查看、编辑、审批 |
 | 后端 Schema 扩展列表 | `/entity-list/project_extension_acceptance/project_extension_acceptance_schema` | `PROJECT_CUSTOM_LIST_SCHEMA` 增强 `viewConfig` 后复用项目看板组件 |
-| 查询 Provider 列表 | `/entity-list/project_extension_acceptance/project_extension_acceptance_provider` | `PROJECT_CUSTOM_LIST_QUERY` 返回一条不落库演示记录 |
+| LIST_LOAD 查询列表 | `/entity-list/project_extension_acceptance/project_extension_acceptance_provider` | `PROJECT_CUSTOM_LIST_LOAD` 替代平台查询，返回可访问的真实记录 |
 | LIST 统一数据源列表 | `/entity-list/project_extension_acceptance/project_extension_acceptance_unified` | `PROJECT_CUSTOM_UI_LIST` 的 `LIST_QUERY` 返回演示记录 |
 
 ### 流程
@@ -168,7 +168,7 @@ docs/project-extension-acceptance/latest.json
 ```text
 ProjectExtensionAcceptanceFlowActionHandler
 PROJECT_CUSTOM_FIELD
-PROJECT_CUSTOM_LIST_QUERY
+PROJECT_CUSTOM_LIST_LOAD
 PROJECT_CUSTOM_UI_ENTITY
 PROJECT_CUSTOM_UI_FORM
 PROJECT_CUSTOM_UI_LIST

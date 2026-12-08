@@ -160,7 +160,6 @@ class PublishedUiResourceSnapshotParserTest {
                 {"schemaVersion":1,"configType":"LIST",
                  "list":{"id":"list-1","entityId":"entity-1",
                    "entityCode":"work_order","listKey":"open",
-                   "queryProviderCode":"project-custom",
                    "fields":[{"fieldCode":"title",
                      "dataSourceType":"REMOTE",
                      "renderComponent":"remote-grid"}]},

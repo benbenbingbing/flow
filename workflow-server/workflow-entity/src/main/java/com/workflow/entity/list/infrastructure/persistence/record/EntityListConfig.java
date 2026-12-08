@@ -142,12 +142,6 @@ public class EntityListConfig {
     @TableField("fixed_filter_config")
     private String fixedFilterConfig;
 
-    /**
-     * 自定义安全查询提供者编码
-     */
-    @TableField("query_provider_code")
-    private String queryProviderCode;
-
     /** 历史查询槽位，仅用于旧配置兼容；新查询接口通过 LIST_LOAD 替代步骤配置。 */
     @TableField("query_interface_extension_id")
     private String queryInterfaceExtensionId;

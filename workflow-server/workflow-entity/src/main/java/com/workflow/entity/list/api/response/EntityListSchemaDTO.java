@@ -44,8 +44,6 @@ public class EntityListSchemaDTO {
     private String customComponent;
     /** 固定过滤配置 */
     private Map<String, Object> fixedFilterConfig;
-    /** 数据查询提供者编码 */
-    private String queryProviderCode;
     /** 当前用户的工具栏运行时能力 */
     private Map<String, ?> toolbarCapabilities = new LinkedHashMap<>();
     /** 列表字段配置 */

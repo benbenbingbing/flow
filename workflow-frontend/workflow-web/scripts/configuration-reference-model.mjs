@@ -1132,7 +1132,6 @@ const KEY_GUIDANCE = Object.freeze({
   selectionRequirement: ['设置自定义工具栏按钮执行前的选择要求。', 'SINGLE', 'NONE 不限制勾选数量，SINGLE 必须恰好一条，AT_LEAST_ONE 必须至少一条；在更多设置中配置。'],
   selectionValueField: ['指定选择器主返回值字段。', 'id', '确认选择后以该字段作为引用主值。'],
   selectionReturnMappingsText: ['通过“来源字段、返回名称”配置附加返回字段，无需编辑 JSON。', '[{"sourceField":"data.project_name","targetField":"projectName"}]', '确认选择后，每条记录的 selectionData.projectName 带回项目名称；表单回填需另行配置。'],
-  queryProviderCode: ['绑定受管理的安全查询提供者。', 'projectVisibleQuery', '列表查询由注册提供者生成，不能执行任意 SQL。'],
   queryInterfaceExtensionId: ['历史查询接口槽位，仅用于旧版本兼容。', 'extension-list-project', '新配置统一使用 LIST_LOAD 的替代平台处理步骤。'],
   customComponent: ['绑定已注册的自定义组件。', 'ProjectSummaryForm', '运行时改用注册组件渲染；未注册组件会被阻止或回退。'],
   customComponentProps: ['传递给已注册自定义组件的受控参数。', '{"compact":true}', '组件按参数调整展示，参数本身不允许注入脚本。'],

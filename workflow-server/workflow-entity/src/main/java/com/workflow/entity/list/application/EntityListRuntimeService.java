@@ -11,7 +11,6 @@ import com.workflow.entity.list.api.response.EntityListSchemaDTO;
 import com.workflow.entity.list.infrastructure.persistence.record.EntityListConfig;
 import com.workflow.entity.list.infrastructure.persistence.record.EntityListField;
 import com.workflow.entity.permission.api.request.EntityListScopeSimulationRequest;
-import com.workflow.entity.permission.application.model.DataPermissionResult;
 import com.workflow.entity.permission.api.response.EntityListScopeSimulationDTO;
 import com.workflow.entity.permission.api.response.PermissionPreviewDTO;
 import com.workflow.entity.permission.api.response.EntityActionCapabilityDTO;
@@ -30,11 +29,9 @@ import com.workflow.admin.security.context.UserContext;
 import com.workflow.admin.identity.user.application.SysUserService;
 import com.workflow.admin.identity.user.infrastructure.persistence.record.SysUser;
 import com.workflow.core.serialization.JsonDocumentCodec;
-import com.workflow.contracts.entity.list.model.DataScopePlan;
 import com.workflow.contracts.entity.list.model.EntityListQueryFields;
 import com.workflow.contracts.entity.list.model.EntityListRuntimeContext;
 import com.workflow.contracts.entity.list.spi.EntityListContextResolverProvider;
-import com.workflow.contracts.entity.list.spi.EntityListDataProvider;
 import com.workflow.contracts.entity.list.spi.EntityListSchemaProvider;
 import com.workflow.contracts.entity.ui.model.UiDataSourceUsages;
 import com.workflow.entity.definition.infrastructure.persistence.mapper.EntityDefinitionMapper;
@@ -84,7 +81,6 @@ public class EntityListRuntimeService {
     private final CurrentUserRoleService currentUserRoleService;
     private final UiViewCompositionActionService viewCompositionActionService;
     private final List<EntityListContextResolverProvider> contextResolvers;
-    private final List<EntityListDataProvider> dataProviders;
     private final List<EntityListSchemaProvider> schemaProviders;
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -202,8 +198,6 @@ public class EntityListRuntimeService {
                 ? null : config.getCustomComponent());
         schema.setFixedFilterConfig(readObject(
                 config.getFixedFilterConfig(), "列表固定条件"));
-        schema.setQueryProviderCode(systemEntity
-                ? null : config.getQueryProviderCode());
         schema.setToolbarCapabilities(systemEntity
                 ? Map.of()
                 : actionCapabilityService.evaluateToolbarActions(
@@ -449,7 +443,7 @@ public class EntityListRuntimeService {
         event.setEntityCode(entityCode);
         event.setListKey(listKey);
         event.setContext(safeRequest.getContext() == null
-                ? Map.of()
+                ? new LinkedHashMap<>()
                 : objectMapper.convertValue(
                         safeRequest.getContext(),
                         new TypeReference<Map<String, Object>>() {}));
@@ -457,13 +451,13 @@ public class EntityListRuntimeService {
         event.getContext().put("params", parameters);
         Map<String, Object> eventInput = new LinkedHashMap<>();
         eventInput.put("params", parameters);
-        eventInput.put("filters", filters);
-        eventInput.put("pageNum", Math.max(1, safeRequest.getPageNum()));
+        eventInput.put(EntityListQueryFields.FILTERS, filters);
+        eventInput.put(EntityListQueryFields.PAGE_NUM, Math.max(1, safeRequest.getPageNum()));
         eventInput.put(
-                "pageSize",
+                EntityListQueryFields.PAGE_SIZE,
                 Math.max(1, Math.min(200, safeRequest.getPageSize())));
         eventInput.put("scene", scene);
-        // LIST_LOAD 和自定义查询也接收已校验的表头排序，保证其可在分页前应用同一顺序。
+        // LIST_LOAD 接收已校验的表头排序，替代步骤与默认查询都可在分页前应用。
         if (StringUtils.hasText(safeRequest.getSortField())) {
             eventInput.put(EntityListQueryFields.SORT_FIELD, safeRequest.getSortField());
             eventInput.put(EntityListQueryFields.SORT_DIRECTION, safeRequest.getSortDirection());
@@ -477,7 +471,7 @@ public class EntityListRuntimeService {
                     + ":" + UserContext.getUserId() + ":" + UUID.randomUUID());
         }
         com.workflow.entity.ui.api.response.UiEventExecutionResult eventResult = uiEventRuntimeService.execute(
-                event, input -> queryDefault(config, entityCode, listKey, scene, safeRequest,
+                event, input -> queryDefault(config, entityCode, listKey, safeRequest,
                         withRequiredFilters(input, requiredFilters)));
         Object result = eventResult.getData();
         boolean replacedByPublishedEvent = eventResult.isReplaced();
@@ -495,7 +489,7 @@ public class EntityListRuntimeService {
                     normalizedResult);
             return normalizedResult;
         }
-        boolean customQuery = replacedByPublishedEvent || usesCustomRecordQuery(config);
+        boolean customQuery = replacedByPublishedEvent || StringUtils.hasText(config.getQueryInterfaceExtensionId());
         if (customQuery && (entryOverride || compositionContext != null || !requiredFilters.isEmpty())) {
             // 自定义接口只能返回候选 ID。再次通过固定条件、关联条件和 DataScope 查询验证，
             // 防止接口忽略 filters，或 AFTER 步骤替换结果后绕过访问范围。
@@ -722,19 +716,6 @@ public class EntityListRuntimeService {
                         pageNum, pageSize, records.size()),
                 pageNum,
                 pageSize);
-    }
-
-    /**
-     * 判断使用自定义记录查询条件是否成立，供调用方选择后续分支。
-     *
-     * @param config 配置内容，决定后续使用自定义记录查询的处理规则
-     * @return 使用自定义记录查询条件成立时为 true，否则为 false
-     */
-    private boolean usesCustomRecordQuery(
-            EntityListConfig config) {
-        return StringUtils.hasText(config.getQueryInterfaceExtensionId())
-                || StringUtils.hasText(
-                config.getQueryProviderCode());
     }
 
     /**
@@ -1047,7 +1028,6 @@ public class EntityListRuntimeService {
      * @param config 配置内容，决定后续实体列表运行时默认的处理规则
      * @param entityCode 实体编码，用于限定后续数据读取、校验或写入的实体范围
      * @param listKey 列表配置键，后续用于确定数据权限与展示字段范围
-     * @param scene {@code scene}，作为 {@code provider.query} 的输入影响后续处理
      * @param safeRequest 安全请求，作为 {@code Math.max} 的输入影响后续处理
      * @param eventInput 事件输入，作为 {@code positiveInt} 的输入影响后续处理
      * @return 查询后的实体列表运行时默认结果，供调用方继续处理
@@ -1057,11 +1037,10 @@ public class EntityListRuntimeService {
             EntityListConfig config,
             String entityCode,
             String listKey,
-            String scene,
             EntityListQueryRequest safeRequest,
             Map<String, Object> eventInput) {
         Map<String, Object> filters =
-                eventInput.get("filters") instanceof Map<?, ?> map
+                eventInput.get(EntityListQueryFields.FILTERS) instanceof Map<?, ?> map
                         ? objectMapper.convertValue(
                                 map,
                                 new TypeReference<Map<String, Object>>() {})
@@ -1072,14 +1051,14 @@ public class EntityListRuntimeService {
         String sortDirection = text(eventInput.get(EntityListQueryFields.SORT_DIRECTION));
         validateRequestedSort(config, sortField, sortDirection);
         int pageNum = positiveInt(
-                eventInput.get("pageNum"),
+                eventInput.get(EntityListQueryFields.PAGE_NUM),
                 (int) Math.max(1, safeRequest.getPageNum()));
         int pageSize = Math.max(
                 1,
                 Math.min(
                         200,
                         positiveInt(
-                                eventInput.get("pageSize"),
+                                eventInput.get(EntityListQueryFields.PAGE_SIZE),
                                 (int) Math.max(
                                         1,
                                         safeRequest.getPageSize()))));
@@ -1090,10 +1069,7 @@ public class EntityListRuntimeService {
                                         "实体不存在: " + entityCode));
         if (definition.getStorageMode()
                 == EntityDefinition.StorageMode.SYSTEM) {
-            if (StringUtils.hasText(
-                    config.getQueryProviderCode())
-                    || StringUtils.hasText(
-                            config.getQueryInterfaceExtensionId())) {
+            if (StringUtils.hasText(config.getQueryInterfaceExtensionId())) {
                 throw new IllegalStateException(
                         "平台系统表列表不能覆盖可信只读查询");
             }
@@ -1114,44 +1090,6 @@ public class EntityListRuntimeService {
                     StringUtils.hasText(sortField) ? sortField : text(tableConfig.get("defaultSortField")),
                     StringUtils.hasText(sortField) ? sortDirection : text(tableConfig.get("defaultSortDirection")));
         }
-        if (StringUtils.hasText(config.getQueryProviderCode())) {
-            EntityListDataProvider provider = dataProviders.stream()
-                    .filter(item -> item.getCode().equalsIgnoreCase(config.getQueryProviderCode()))
-                    .findFirst()
-                    .orElseThrow(() -> new IllegalStateException(
-                            "自定义列表数据源未注册: " + config.getQueryProviderCode()));
-            SysUser user = currentUser();
-            DataPermissionResult permission =
-                    dataPermissionEngine.calculatePermission(entityCode, listKey, user);
-            DataScopePlan plan = new DataScopePlan(
-                    permission.isHasPermission(),
-                    permission.isNeedFilter() ? permission.getSqlCondition() : "1=1",
-                    permission.getSqlParameters(),
-                    List.of(),
-                    permission.getMatchedRuleNames() == null
-                            ? List.of() : permission.getMatchedRuleNames(),
-                    permission.getExplanation(),
-                    permission.getReleaseVersion());
-            Map<String, Object> query = new LinkedHashMap<>();
-            query.put(
-                    EntityListQueryFields.PAGE_NUM,
-                    pageNum);
-            query.put(
-                    EntityListQueryFields.PAGE_SIZE,
-                    pageSize);
-            query.put(
-                    EntityListQueryFields.FILTERS,
-                    filters);
-            if (StringUtils.hasText(sortField)) {
-                query.put(EntityListQueryFields.SORT_FIELD, sortField);
-                query.put(EntityListQueryFields.SORT_DIRECTION, sortDirection);
-            }
-            return provider.query(
-                    runtimeContext(entityCode, listKey, scene, safeRequest.getContext()),
-                    plan,
-                    query);
-        }
-
         if (StringUtils.hasText(sortField)) {
             return dataListService.findPageWithResolvedConfig(
                     entityCode, listKey, config, filters, pageNum, pageSize, sortField, sortDirection);
@@ -1610,20 +1548,6 @@ public class EntityListRuntimeService {
             }
         }
         return key;
-    }
-
-    /**
-     * 处理当前用户，并将结果传给后续步骤。
-     *
-     * @return 处理后的当前用户结果，供调用方继续处理
-     * @throws ForbiddenException 当前用户缺少所需访问权限时抛出
-     */
-    private SysUser currentUser() {
-        SysUser user = sysUserService.getById(UserContext.getUserId());
-        if (user == null) {
-            throw new ForbiddenException("当前用户不存在");
-        }
-        return user;
     }
 
     /**

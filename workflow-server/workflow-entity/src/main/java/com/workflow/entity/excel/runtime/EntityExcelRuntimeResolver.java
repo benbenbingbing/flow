@@ -321,7 +321,7 @@ public class EntityExcelRuntimeResolver {
         query.setListKey(list.getListKey()); query.setReleaseId(list.getActiveReleaseId()); query.setReleaseVersion(list.getPublishedVersion());
         query.setConfigHash(list.getConfigHash()); query.setRuntimeContext(list.getRuntimeContext()); query.setEventCode("LIST_LOAD"); query.setTargetType("OWNER");
         var chain = bindings.getObject().resolvePublished(query);
-        if (!text(list.getQueryProviderCode()).isBlank() || !text(list.getQueryInterfaceExtensionId()).isBlank()
+        if (!text(list.getQueryInterfaceExtensionId()).isBlank()
                 || chain.steps().stream().anyMatch(step -> "REPLACE".equals(step.get("strategy"))))
             throw new IllegalArgumentException("当前自定义数据源尚未配置受控Excel导出适配器");
     }

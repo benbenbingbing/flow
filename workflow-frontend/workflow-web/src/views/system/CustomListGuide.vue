@@ -182,9 +182,9 @@ function remove(row) {
         </section>
 
         <section id="data-source" class="guide-section">
-          <h3>7. LIST_QUERY 与 LIST_COLUMN 数据源</h3>
+          <h3>7. LIST_LOAD 与 LIST_COLUMN 数据源</h3>
           <ul class="check-list">
-            <li>整表查询绑定 `LIST_QUERY`，单列补充绑定 `LIST_COLUMN`；现有 `EntityListDataProvider` 和 `ListFieldDataProvider` 通过适配器继续使用。</li>
+            <li>整表查询在 `LIST_LOAD` 中绑定「替代平台处理」，单列补充绑定 `LIST_COLUMN`。旧发布的 `LIST_QUERY` 接口按发布配置执行。</li>
             <li>可选类型包括 `DICTIONARY`、`STATIC_OPTIONS`、`REGISTERED_PROVIDER`、`RUNTIME_CONTEXT`、`STRUCTURED_COMPUTE`。</li>
             <li>数据源统一配置输入/输出映射、分页、超时、缓存和失败策略，并在发布前按 Schema 校验。</li>
             <li>所有查询都必须执行平台传入的 `DataScopePlan`；Provider 不得返回授权范围外记录。</li>
@@ -270,7 +270,7 @@ emit('pageChange', 2)</code></pre>
             <li>不要接受配置中的任意脚本、任意组件路径或客户端提供的权限码。</li>
             <li>自定义远程请求必须复用平台请求封装，并明确加载、错误和取消状态。</li>
             <li>组件未注册时平台自动回退默认动态列表，避免配置错误导致页面不可用。</li>
-            <li>自定义数据源必须实现 `EntityListDataProvider` 并执行平台传入的 `DataScopePlan`。</li>
+            <li>新建自定义查询使用 `UiDataSourceProvider`，执行平台传入的 `DataScopePlan`，返回包含真实记录 ID 的分页结果。</li>
             <li>打开列表按钮和表单选择器必须使用已发布的 entityCode + listKey，不得回退为无数据范围的自由 URL。</li>
             <li>实体列表菜单的侧栏显示由角色菜单授权控制；列表设计中的访问权限码负责运行时数据访问，菜单管理中无需重复填写同一权限码。</li>
             <li>整页组件只能读取当前激活 release 的 `runtime.viewConfig`；不得自行加载草稿接口或绕过发布。</li>

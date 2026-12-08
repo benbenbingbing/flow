@@ -226,7 +226,7 @@ return Map.of(
             <li>列接口返回记录 ID 到值的 Map，由平台合并到 `extData`，不要覆盖实体原始 `data`。</li>
             <li>外部调用必须设置超时、限流和降级；敏感信息不能写入配置 JSON。</li>
             <li>自定义查询仍受实体数据权限约束，提供者只能处理已授权记录。</li>
-            <li>需要接管整页查询时实现 `EntityListDataProvider`，平台会传入不可绕过的 `DataScopePlan`。</li>
+            <li>需要接管整页查询时，实现 `UiDataSourceProvider` 并绑定到 `LIST_LOAD` 的「替代平台处理」。平台会传入 `DataScopePlan` 并复核返回的实体记录 ID。</li>
             <li>来源记录联动使用 `EntityListContextResolverProvider`，不要信任前端直接传入的客户、部门、项目或组织 ID。</li>
           </ul>
         </section>

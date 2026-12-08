@@ -27,6 +27,7 @@
 | `ProjectCustomEntityUiDataSourceProvider` | `UiDataSourceProvider` | 定制开发 -> 扩展管理 -> 接口，ENTITY 作用范围/字段数据 | `PROJECT_CUSTOM_UI_ENTITY` |
 | `ProjectCustomFormUiDataSourceProvider` | `UiDataSourceProvider` | 定制开发 -> 扩展管理 -> 接口，FORM 业务上下文 | `PROJECT_CUSTOM_UI_FORM` |
 | `ProjectCustomListUiDataSourceProvider` | `UiDataSourceProvider` | 定制开发 -> 扩展管理 -> 接口，LIST 业务上下文 | `PROJECT_CUSTOM_UI_LIST` |
+| `ProjectCustomListLoadProvider` | `UiDataSourceProvider` | 列表设计 -> 事件绑定 -> 加载列表 -> 替代平台处理 | `PROJECT_CUSTOM_LIST_LOAD` |
 | `ProjectCustomListFieldDataProvider` | `ListFieldDataProvider` | 列表字段高级配置 -> 数据源 | `PROJECT_CUSTOM_FIELD` |
 | `ProjectCustomPermissionOptionProvider` | `EntityPermissionOptionProvider` | 实体列表按钮权限选择器 | `entity:{entity}:custom:project-review` |
 
@@ -34,7 +35,6 @@
 
 | 类 | 接口 | 稳定标识 | 当前行为 |
 | --- | --- | --- | --- |
-| `ProjectCustomEntityListDataProvider` | `EntityListDataProvider` | `PROJECT_CUSTOM_LIST_QUERY` | 遵守数据范围计划，第 1 页返回一条不落库的验收记录 |
 | `ProjectCustomEntityListSchemaProvider` | `EntityListSchemaProvider` | `PROJECT_CUSTOM_LIST_SCHEMA` | 在 `viewConfig` 增加 `projectCustomSchema` 标记 |
 | `ProjectCustomEntityListContextResolver` | `EntityListContextResolverProvider` | `projectCustomRelation` | 不信任客户端参数，返回空可信条件 |
 | `ProjectCustomActionRuleConditionProvider` | `EntityActionRuleConditionProvider` | `PROJECT:CUSTOM_CONDITION` | 支持 EQ、NE、IN 的行条件 |
@@ -70,6 +70,7 @@ Provider 接口只收到已经过平台授权的 `UiInvocationContext`、`DataSc
 | `PROJECT_CUSTOM_UI_ENTITY` | `ENTITY` | `FIELD_OPTIONS / FIELD_DEFAULT / FIELD_CHANGE / ENTITY_SELECTED / FIELD_BUTTON_CLICK` | 字段选项、`value` 对象、字段事件消息与映射 |
 | `PROJECT_CUSTOM_UI_FORM` | `ENTITY`，业务上下文 `FORM` | `FORM_INIT / AFTER_LOAD / BEFORE_SUBMIT / FIELD_* / SUBFORM_ROWS / FORM_BUTTON_CLICK` | 表单字段补丁、空子表集合或事件消息 |
 | `PROJECT_CUSTOM_UI_LIST` | `ENTITY`，业务上下文 `LIST` | `LIST_QUERY / LIST_COLUMN / LIST_LOAD / LIST_EXPORT / TOOLBAR_BUTTON_CLICK / ROW_BUTTON_CLICK` | 一条不落库的验收记录、记录 ID 到列值映射或事件消息 |
+| `PROJECT_CUSTOM_LIST_LOAD` | `ENTITY`，业务上下文 `LIST` | `LIST_LOAD` | 按列表筛选与排序返回真实验收记录的分页 |
 
 配置时在“定制开发 -> 扩展管理 -> 接口”新增接口扩展，类型选择
 `REGISTERED_PROVIDER`，再选择上表中的 Provider。一条扩展记录就是一个可调用
@@ -90,15 +91,10 @@ Provider 的 `getCode() + getVersion()` 必须唯一且不可变；修改实现�
 只记录日志或返回事件消息，不修改表单数据。需要观察回填效果时，应填写当前
 实体中真实存在且允许修改的字段编码。
 
-## 已定义但平台暂未消费
+## 列表查询
 
-以下契约已在后端公开，但当前代码中还没有运行时路由或前端目录。示例仍注册为
-Spring Bean，方便后续补入口时直接验证：
-
-| 类 | 接口 | 稳定标识 | 当前行为 |
-| --- | --- | --- | --- |
-| `ProjectCustomEntityListActionProvider` | `EntityListActionProvider` | `PROJECT_CUSTOM_LIST_ACTION` | 打印动作和 payload 键 |
-| `ProjectCustomDataScopePredicateProvider` | `DataScopePredicateProvider` | `PROJECT_CUSTOM_SCOPE` | 固定生成空数据条件 `1 = 0` |
+项目验收脚本为 `PROJECT_CUSTOM_LIST_LOAD` 注册只读接口，在「加载列表」添加「替代平台处理」
+步骤并发布列表。替代步骤返回可访问的真实记录，列表运行时根据记录 ID 复核访问权限。
 
 ## 不自动注册的替换示例
 

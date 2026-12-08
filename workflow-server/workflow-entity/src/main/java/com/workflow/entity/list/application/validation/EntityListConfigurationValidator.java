@@ -95,8 +95,6 @@ public class EntityListConfigurationValidator {
             throw new IllegalArgumentException("列表标识只能包含字母、数字、下划线和短横线，且必须以字母开头");
         }
         validateExtensionName(dto.getCustomComponent(), "自定义列表组件");
-        validateExtensionName(dto.getQueryProviderCode(), "自定义查询提供者");
-        validateQuerySource(dto);
         String dataScopeMode = StringUtils.hasText(dto.getDataScopeMode())
                 ? dto.getDataScopeMode().trim().toUpperCase(Locale.ROOT)
                 : "INHERIT";
@@ -163,22 +161,6 @@ public class EntityListConfigurationValidator {
             if (entityFields.stream().noneMatch(field -> sortField.equals(field.getFieldCode()))) {
                 throw new IllegalArgumentException("默认排序字段不是实体字段: " + sortField);
             }
-        }
-    }
-
-    /**
-     * 校验列表查询接口绑定不能和内部查询 Provider 同时配置。
-     *
-     * @param dto 列表配置 DTO
-     */
-    private void validateQuerySource(EntityListConfigDTO dto) {
-        boolean hasService =
-                StringUtils.hasText(dto.getQueryInterfaceExtensionId());
-        if (hasService
-                && StringUtils.hasText(
-                        dto.getQueryProviderCode())) {
-            throw new IllegalArgumentException(
-                    "列表查询接口扩展和自定义查询提供者不能同时配置");
         }
     }
 

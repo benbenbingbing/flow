@@ -32,8 +32,6 @@ public class EntityListMetadataPatchRequest {
     private Map<String, Object> fixedFilterConfig;
     /** 视图配置 */
     private Map<String, Object> viewConfig;
-    /** 数据查询提供者编码 */
-    private String queryProviderCode;
     /** 历史查询槽位，仅用于旧配置兼容；新查询接口通过 LIST_LOAD 替代步骤配置。 */
     private String queryInterfaceExtensionId;
     /** 需要清空的字段集合（局部更新时置空指定字段） */

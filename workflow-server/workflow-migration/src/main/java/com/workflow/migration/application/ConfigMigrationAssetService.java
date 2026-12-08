@@ -1019,7 +1019,6 @@ public class ConfigMigrationAssetService implements ConfigMigrationAssetPort, co
                             "label", "查看")));
             listSnapshot.put("dataScopeMode", "INHERIT");
             listSnapshot.remove("customComponent");
-            listSnapshot.remove("queryProviderCode");
             List<Map<String, Object>> listFields = new ArrayList<>();
             for (Map<String, Object> value : castList(listSnapshot.get("fields"))) {
                 String fieldCode = text(value.get("fieldCode"));

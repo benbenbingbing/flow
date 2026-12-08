@@ -944,7 +944,7 @@ active_node_key varchar(100) COLLATE utf8mb4_unicode_ci GENERATED ALWAYS AS ((ca
 | `allowed_scenes` | 历史场景配置 | `longtext` | 是 | `NULL`（隐式） | 功能已移除，应用不再读写 | 停用 |
 | `selection_config` | 选数配置 | `longtext` | 是 | `NULL`（隐式） | JSON 对象，描述是否允许选数、主值字段及选中记录的返回映射 | 现存 |
 | `fixed_filter_config` | 固定查询条件 | `longtext` | 是 | `NULL`（隐式） | JSON 对象。无论是否绑定数据范围规则均生效；与权限范围取交集，省略 `_op` 时按 `EQ`，用户筛选和自定义查询不能放宽条件 | 现存 |
-| `query_provider_code` | 查询提供者编码 | `varchar(100)` | 是 | `NULL` | 已注册 `EntityListDataProvider` 的编码，用于自定义列表查询；不能与接口扩展查询同时配置 | 现存 |
+| `query_provider_code` | 历史查询提供者编码 | `varchar(100)` | 是 | `NULL` | 历史结构保留字段，应用已停用。自定义列表查询通过 `LIST_LOAD` 事件配置 | 现存 |
 | `query_interface_extension_id` | 查询接口扩展 ID | `varchar(64)` | 是 | `NULL` | 历史查询槽位，逻辑关联 `ui_extension_definition.id`；V094 将存量草稿迁入 `LIST_LOAD` 替代步骤后清空，保留字段以读取旧发布 | 现存 |
 | `access_permission_code` | 列表访问权限码 | `varchar(200)` | 是 | `NULL` | 控制进入列表的权限；空值回退为 `entity:{entity_code}:list`。访问权限与可见记录范围分别校验 | 现存 |
 | `data_scope_mode` | 数据范围模式 | `varchar(20)` | 否 | `INHERIT` | 允许 `INHERIT`、`NARROW`、`OVERRIDE`；保留的模式标识。当前执行语义的限制见 2.4.4，不能仅凭字段名认定存在三套范围合并算法 | 旧语义待统一 |

@@ -1649,8 +1649,6 @@ async function ensureList(entity, listKey, payload) {
       returnMappings: []
     },
     fixedFilterConfig: payload.fixedFilterConfig || {},
-    queryProviderCode:
-      payload.queryProviderCode || '',
     queryInterfaceExtensionId:
       payload.queryInterfaceExtensionId || '',
     fields
@@ -1669,7 +1667,6 @@ async function publishList(list, description) {
     listKey: list.listKey,
     listName: list.listName,
     customComponent: list.customComponent,
-    queryProviderCode: list.queryProviderCode,
     queryInterfaceExtensionId:
       list.queryInterfaceExtensionId,
     releaseId: release.id,
@@ -2157,11 +2154,10 @@ async function configureLists(entity) {
     entity,
     listKeys.provider,
     {
-      listName: '扩展验收查询 Provider 列表',
+      listName: '扩展验收 LIST_LOAD 查询列表',
       description:
-        '查询由 PROJECT_CUSTOM_LIST_QUERY 返回一条不落库的安全演示记录。',
+        '通过 LIST_LOAD 替代平台处理步骤查询有权访问的实体记录。',
       isDefault: false,
-      queryProviderCode: 'PROJECT_CUSTOM_LIST_QUERY',
       toolbarConfig: [],
       rowActionConfig: [],
       viewConfig: {
@@ -2198,6 +2194,25 @@ async function configureLists(entity) {
       ]
     }
   )
+
+  // 事件步骤与列表通过同一个发布版本启用。
+  const providerInterfaces = await ensureInterfaceExtensions({
+    sourceCode: 'PROJECT_ACCEPTANCE_LIST_LOAD_SOURCE',
+    sourceName: '项目扩展验收列表加载查询',
+    implementationType: 'REGISTERED_PROVIDER',
+    providerCode: 'PROJECT_CUSTOM_LIST_LOAD',
+    scopeType: 'ENTITY',
+    scopeId: entity.id,
+    interfaces: [interfaceCapability('LIST_LOAD', '替代列表查询', 'READ', 'LIST', pageOutputSchema)]
+  })
+  await ensureEventBinding({
+    ownerType: 'LIST',
+    ownerId: provider.id,
+    targetType: 'OWNER',
+    eventCode: 'LIST_LOAD',
+    inheritanceMode: 'REPLACE',
+    steps: [eventStep(providerInterfaces.LIST_LOAD, 'REPLACE', 10)]
+  })
 
   let unified = await ensureList(
     entity,
@@ -2293,7 +2308,7 @@ async function configureLists(entity) {
   )
   await publishList(
     provider,
-    '项目扩展验收查询 Provider 列表发布'
+    '项目扩展验收 LIST_LOAD 查询列表发布'
   )
   await publishList(
     unified,
@@ -3181,9 +3196,10 @@ async function verifyRuntime(lists, forms, process, fixtures) {
   )
   assert.ok(
     rows(providerPage).some(item =>
-      item.id === 'PROJECT-CUSTOM-LIST-SAMPLE'
+      fixtures.some(fixture => fixture.id === item.id)
+      && item.data?.provider_trace === 'PROJECT_CUSTOM_LIST_LOAD 已执行'
     ),
-    '查询 Provider 列表没有返回演示记录'
+    'LIST_LOAD 替代查询没有返回真实验收记录及执行标记'
   )
   assert.ok(
     rows(unifiedPage).some(item =>

@@ -5658,7 +5658,7 @@ COMMENT ON COLUMN "ENTITY_LIST_CONFIG"."ACCESS_PERMISSION_CODE" IS '列表访问
 COMMENT ON COLUMN "ENTITY_LIST_CONFIG"."ALLOWED_SCENES" IS '历史场景配置：功能已移除，应用不再读写';
 COMMENT ON COLUMN "ENTITY_LIST_CONFIG"."SELECTION_CONFIG" IS '选数配置：JSON 对象，描述是否允许选数、主值字段及选中记录的返回映射';
 COMMENT ON COLUMN "ENTITY_LIST_CONFIG"."FIXED_FILTER_CONFIG" IS '固定查询条件：JSON 对象。无论是否绑定数据范围规则均生效；与权限范围取交集，省略 `_op` 时按 `EQ`，用户筛选和自定义查询不能放宽条件';
-COMMENT ON COLUMN "ENTITY_LIST_CONFIG"."QUERY_PROVIDER_CODE" IS '查询提供者编码：已注册 `EntityListDataProvider` 的编码，用于自定义列表查询；不能与接口扩展查询同时配置';
+COMMENT ON COLUMN "ENTITY_LIST_CONFIG"."QUERY_PROVIDER_CODE" IS '历史查询提供者编码，应用已停用';
 COMMENT ON COLUMN "ENTITY_LIST_CONFIG"."PUBLISHED_VERSION" IS '当前界面发布版本号：`0` 为尚未发布；发布后对应当前激活的 LIST 快照版本。不是草稿修订号，也不是数据权限发布版本';
 COMMENT ON COLUMN "ENTITY_LIST_CONFIG"."REVISION" IS '草稿修订号：列表编辑的并发控制版本。普通元数据更新校验 `expectedRevision`，成功后递增；字段、按钮变更也会触碰主表修订号';
 COMMENT ON COLUMN "ENTITY_LIST_CONFIG"."ACTIVE_RELEASE_ID" IS '当前激活快照 ID：逻辑关联 `ui_config_release.id`；对应快照必须属于本列表且为 LIST 类型。普通运行入口要求其与当前 ACTIVE 快照一致';

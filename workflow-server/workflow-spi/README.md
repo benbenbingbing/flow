@@ -2,8 +2,8 @@
 
 后端业务/插件扩展契约，与 `workflow-port` 共同替代原 `workflow-contracts`。
 保留 `com.workflow.contracts.<domain>[.<feature>].spi` 命名空间，公开扩展接口统一以 Provider 结尾。
-平台能力类型从 `com.workflow.port` 导入。UI 数据源的 `UiDataSourceUsages` 与列表查询的
-`EntityListQueryFields` 归入本制品的模型包，沿用原 Java 类名以兼容已发布 Provider。
+平台能力类型从 `com.workflow.port` 导入。UI 数据源的 `UiDataSourceUsages` 与列表查询事件的
+`EntityListQueryFields` 归入本制品的模型包。
 
 ## 职责与依赖
 
@@ -58,8 +58,7 @@ OutboxEventHandlerProvider 仍按 topic 唯一路由，业务处理按 eventKey 
 
 ## 发布边界
 
-EntityListActionProvider 与 DataScopePredicateProvider 是 incubating 预留接口，当前没有
-宿主 Registry/自动路由；实现或注册 Bean 不会使其生效，不能承诺为正式可用扩展。
+新建列表查询实现 `UiDataSourceProvider`，在列表 `LIST_LOAD` 中绑定「替代平台处理」。
 其他 Provider 的配置编码、Bean 名、topic、storageType、版本号不会因 Java 接口改名自动改变。
 
 每个 canonical 类型只保留一份定义，不提供 deprecated bridge、旧包别名或模型镜像。

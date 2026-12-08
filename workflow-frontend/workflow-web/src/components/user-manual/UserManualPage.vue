@@ -16,7 +16,7 @@
           v-model="keyword"
           size="large"
           clearable
-          :placeholder="manual.searchPlaceholder || '搜索配置项、接口或错误码'"
+          placeholder="搜索配置项、接口或错误码"
         >
           <template #prefix>
             <el-icon><Search /></el-icon>
@@ -142,7 +142,9 @@
                   <tbody>
                     <tr v-for="(row, rowIndex) in block.rows" :key="rowIndex">
                       <td v-for="column in block.columns" :key="column.key">
-                        {{ row[column.key] ?? '-' }}
+                        <slot :name="`cell-${column.key}`" :row="row">
+                          {{ row[column.key] ?? '-' }}
+                        </slot>
                       </td>
                     </tr>
                   </tbody>
