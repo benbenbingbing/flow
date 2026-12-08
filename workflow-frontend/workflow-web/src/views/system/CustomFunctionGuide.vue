@@ -29,6 +29,7 @@
             v-if="key === activeExample"
             :example="examples[key]"
             :parameters="parameters[key]"
+            :return-cases="returnCases[key]"
             :binding="selection.binding"
           />
         </el-tab-pane>
@@ -38,6 +39,7 @@
         :key="selection.example"
         :example="example"
         :parameters="parameters[selection.example]"
+        :return-cases="returnCases[selection.example]"
         :binding="selection.binding"
       />
     </div>
@@ -52,6 +54,7 @@ import customFunctionsManual, { customFunctionExampleVariants } from '@/data/use
 import frontendExamples from '@/data/user-manual/custom-function-examples/frontend'
 import backendExamples from '@/data/user-manual/custom-function-examples/backend'
 import parameters from '@/data/user-manual/custom-function-examples/parameters'
+import returnCases from '@/data/user-manual/custom-function-examples/returns'
 
 const examples = { ...frontendExamples, ...backendExamples }
 const selection = ref(null)
