@@ -14,6 +14,33 @@ import static org.junit.jupiter.api.Assertions.*;
 /** 验证真实 BPMN/JSON 的定点转换、动态规则保留和人员引用图，不执行人员接口。 */
 class ConfigMigrationAssignmentSupportTest {
     @Test
+    void mapsNodeSlaRecipientsAndPreservesProviderParameters() {
+        String recipients = ConfigMigrationAssignmentSupport.write(Map.of(
+                "userIds", List.of("source-user"), "personResolver", Map.of(
+                        "resolverCode", "sla-on-call", "extraParams", Map.of("userId", "business-key"))));
+        String slaConfig = ConfigMigrationAssignmentSupport.write(Map.of(
+                "enabled", true, "policyCode", "standard", "escalationSteps", List.of(
+                        Map.of("recipientConfigJson", recipients))));
+        String xml = bpmn("""
+                <bpmn:userTask id="review">
+                  <bpmn:extensionElements><flowable:properties>
+                    <flowable:property name="slaConfig" value="%s"/>
+                  </flowable:properties></bpmn:extensionElements>
+                </bpmn:userTask>
+                """.formatted(slaConfig.replace("\"", "&quot;")));
+        List<String> mappedKeys = new ArrayList<>();
+        String result = ConfigMigrationAssignmentSupport.rewriteBpmn(xml, "workflow", (type, key, context) -> {
+            mappedKeys.add(type + ":" + key);
+            if ("PERSON_RESOLVER".equals(type)) assertEquals("SLA_RECIPIENT", context.get("usage"));
+            return "target-" + key;
+        });
+        assertEquals(List.of("USER_ID:source-user", "PERSON_RESOLVER:sla-on-call"), mappedKeys);
+        assertTrue(result.contains("target-source-user"));
+        assertTrue(result.contains("target-sla-on-call"));
+        assertTrue(result.contains("business-key"));
+    }
+
+    @Test
     void mapsFixedUserAndBusinessLevelInRelativeCandidateScope() {
         var rule = Map.of("type", "RELATIVE_ORGANIZATION", "subject", "FIXED_USER", "values", List.of("alice"),
                 "anchor", "DEPARTMENT", "lookup", "BUSINESS_LEVEL", "businessLevelCode", "COMPANY");

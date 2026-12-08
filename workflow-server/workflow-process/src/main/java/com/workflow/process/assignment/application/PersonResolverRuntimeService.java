@@ -36,7 +36,7 @@ public class PersonResolverRuntimeService {
     public boolean supports(String resolverCode, PersonResolveUsage usage) {
         PersonResolverProvider resolver = find(resolverCode);
         return resolver != null
-                && (resolver.descriptor().supportedUsages().isEmpty()
+                && ((!usage.requiresExplicitSupport() && resolver.descriptor().supportedUsages().isEmpty())
                 || resolver.descriptor().supportedUsages().contains(usage));
     }
 
@@ -91,7 +91,8 @@ public class PersonResolverRuntimeService {
             throw new IllegalArgumentException(
                     "未注册人员解析器: " + resolverCode);
         }
-        if (!resolver.descriptor().supportedUsages().isEmpty()
+        if ((request.usage().requiresExplicitSupport()
+                || !resolver.descriptor().supportedUsages().isEmpty())
                 && !resolver.descriptor().supportedUsages()
                 .contains(request.usage())) {
             throw new IllegalArgumentException(

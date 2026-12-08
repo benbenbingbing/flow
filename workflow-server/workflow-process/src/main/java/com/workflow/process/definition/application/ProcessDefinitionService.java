@@ -550,6 +550,9 @@ public class ProcessDefinitionService {
         String designBpmnXml =
                 ProcessBpmnSynchronousExecutionNormalizer.normalize(
                         config.getBpmnXml());
+        if (designBpmnXml.contains("slaConfig")) {
+            designBpmnXml = bpmnPublishSanitizer.materializeLegacySlaActions(designBpmnXml);
+        }
         ProcessNodeCodes.read(designBpmnXml);
         // 发布时回写归一化后的设计 XML，避免存量异步属性进入版本历史或后续回滚。
         config.setBpmnXml(designBpmnXml);

@@ -121,7 +121,21 @@ const formComponent = result({
   emptyLabel: '名称为空时的 validate() 结果'
 })
 
+const slaActionResult = result({
+  title: '节点 SLA 自定义动作',
+  summary: 'execute() 的返回类型为 void。正常结束，SLA 事件记为成功。执行失败时抛出异常，平台记录失败原因并按处理器的 retryable() 决定是否重试。',
+  fields: [
+    ['status', 'string', '平台在成功的事件结果中写入 SUCCESS。'],
+    ['handler', 'string', '平台记录本次调用的处理器 Bean 名。']
+  ],
+  exampleLabel: '平台记录的成功结果 · JSON',
+  example: { status: 'SUCCESS', handler: 'guideSlaAction' },
+  emptyNote: '处理器直接结束方法即可，例如只有一行日志的实现。成功结果由平台生成。'
+})
+
 export default {
+  slaAction: [slaActionResult],
+  typedSlaAction: [slaActionResult],
   flowHandler: [result({
     summary: 'execute() 为 void。需要将处理结果记入动作上下文时，调用 context.setExecutionResult(...)。',
     fields: flowActionFields,
@@ -157,6 +171,31 @@ export default {
     emptyNote: '此方法需要给出明确决定，即使无需重试也返回完整的决定对象。'
   })],
   personResolver: personResults,
+  slaRecipient: [result({
+    ...personResult,
+    title: '解析 SLA 接收人 (SLA_RECIPIENT)',
+    summary: '返回 PersonResolveResult。平台展开人员主体，合并页面配置的接收人并去重。',
+    fields: [
+      ['principals[].type', 'string', '支持 USER、ROLE、GROUP、ORGANIZATION。示例用 USER 返回发起人。'],
+      ['principals[].key', 'string', 'USER 使用用户标识或用户名。其他类型使用相应目录中的主体标识。'],
+      ['warnings', 'string[]', '人员接口的非阻断提示，可填写空数组。']
+    ],
+    emptyNote: '关闭示例开关或取不到发起人时返回空名单。页面已选的其他接收人仍按规则接收通知。'
+  })],
+  slaTransfer: [result({
+    ...personResult,
+    title: '解析 SLA 转办人员 (SLA_TRANSFER)',
+    summary: '返回 PersonResolveResult。展开主体并去重后，须恰好有一名可用用户，平台才执行转办。',
+    example: { principals: [{ type: 'USER', key: 'alice' }], warnings: [] },
+    emptyNote: '空结果或最终解析出多名用户时，平台记录本次动作失败，并保留当前办理人。'
+  })],
+  slaAddSign: [result({
+    ...personResult,
+    title: '解析 SLA 加签人员 (SLA_ADD_SIGN)',
+    summary: '返回 PersonResolveResult。平台展开人员主体并去重，将全部可用用户交给规则指定的加签方式。',
+    example: { principals: [{ type: 'USER', key: 'alice' }, { type: 'USER', key: 'bob' }], warnings: [] },
+    emptyNote: '空结果时平台记录本次动作失败。'
+  })],
   personResolverValidation: [result({
     title: '发布配置校验',
     summary: 'validate() 为 void。参数有效时正常结束，参数有误时抛出 IllegalArgumentException 并附上提示。'

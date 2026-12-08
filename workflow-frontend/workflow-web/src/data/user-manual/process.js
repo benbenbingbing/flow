@@ -240,7 +240,7 @@ export default {
                 { option: '手动任务 ManualTask', meaning: '记录系统外线下工作，不生成待办。', notes: '只用于建模和记录，不能替代需要系统确认的用户任务。' },
                 { option: '业务规则任务 BusinessRuleTask', meaning: '执行 DMN 决策表并映射结果。', notes: '目标环境必须部署同 key 决策表。' },
                 { option: '脚本任务 ScriptTask（已禁用）', meaning: '历史节点仅供识别，生产运行时不会执行。', notes: '必须迁移为已注册的服务任务或流程动作后才能发布。' },
-                { option: '调用活动 CallActivity', meaning: '调用独立 BPMN 子流程或 CMMN 案例，支持入参、出参和业务 key。', notes: 'BPMN 候选来自已发布流程并排除当前流程；CMMN 可直接填写已部署案例 key。' },
+                { option: '调用活动 CallActivity', meaning: '调用独立 BPMN 子流程，支持入参、出参和业务 Key。', notes: '候选来自其他已发布流程。' },
                 { option: '子流程 SubProcess / 事务 Transaction / 事件子流程', meaning: '在一个流程内封装局部步骤，事务和事件子流程具有更特殊的 BPMN 语义。', notes: '平台无完整专用属性面板时，需要通过 XML 和 Flowable 兼容性验证。' }
               ]
             }
@@ -522,8 +522,7 @@ export default {
               type: 'table',
               columns: fieldColumns,
               rows: [
-                { field: '子流程 Key', meaning: '被调用定义的技术键。', defaultLimit: '界面候选为 seal_process、payment_process、contract_subprocess 示例。', effect: '运行时启动子流程或案例。', publish: '必须替换为真实存在且已发布的目标 key。' },
-                { field: '调用方式', meaning: 'BPMN 子流程或 CMMN 案例。', defaultLimit: '默认 bpmn。', effect: '决定调用引擎类型。', publish: '当前系统主要围绕 BPMN，CMMN 需单独验证依赖。' },
+                { field: '已有流程', meaning: '选择要调用的 BPMN 流程。', defaultLimit: '从弹窗选择其他已发布流程。', effect: '运行时启动所选子流程。', publish: '目标流程须已发布。' },
                 { field: '输入参数', meaning: '父变量 → 子流程变量 JSON。', defaultLimit: '可选。', effect: '启动子流程时传值。', publish: '避免传递无关大对象。' },
                 { field: '输出参数', meaning: '子流程结果 → 父变量 JSON。', defaultLimit: '可选。', effect: '子流程完成后回写。', publish: '路径和变量名必须存在。' },
                 { field: '业务 Key', meaning: '子流程业务标识。', defaultLimit: '可选。', effect: '用于跨流程关联。', publish: '建议与父实体或流程实例建立可追踪关系。' }

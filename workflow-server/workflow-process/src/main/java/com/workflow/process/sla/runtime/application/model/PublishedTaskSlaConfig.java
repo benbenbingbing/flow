@@ -5,7 +5,7 @@ import com.workflow.process.sla.calendar.application.model.WorkCalendarSnapshot;
 import com.workflow.process.sla.policy.application.model.TaskSlaPolicySnapshot;
 
 /**
- * 节点发布版本保存的 SLA 入口配置。policySnapshot 定义计时和升级规则；
+ * 节点发布版本保存的 SLA 入口配置。policySnapshot 合并所选策略的计时口径和节点升级规则；
  * calendarSnapshot 用于固定日历，calendarResolutionSnapshot 用于按业务或发起人部门解析。
  * snapshotVersion 供后续读取器识别发布文档格式。
  *

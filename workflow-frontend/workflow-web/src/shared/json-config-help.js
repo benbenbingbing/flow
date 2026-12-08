@@ -208,7 +208,7 @@ const HELP_ENTRIES = {
       childAmount: '${amount}',
       applicantId: 'starter'
     },
-    result: '父流程 amount 传给子流程 childAmount，starter 传给 applicantId。'
+    result: '子流程启动时，将父流程的 amount 和 starter 分别写入子流程变量 childAmount 和 applicantId。'
   },
   'process.callOutputParameters': {
     title: '子流程输出参数怎么用',
@@ -218,7 +218,7 @@ const HELP_ENTRIES = {
     example: {
       parentResult: '${subProcessResult}'
     },
-    result: '子流程 subProcessResult 回写父流程 parentResult。'
+    result: '子流程结束时，将子流程的 subProcessResult 写入父流程变量 parentResult。'
   },
   'process.ccExtraParams': {
     title: '知会人员接口 extraParams',

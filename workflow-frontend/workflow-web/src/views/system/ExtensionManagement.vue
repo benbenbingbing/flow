@@ -321,7 +321,10 @@ const personUsageOptions = [
   { value: 'ASSIGNEE', label: '办理人' },
   { value: 'CANDIDATE', label: '候选人' },
   { value: 'MULTI_INSTANCE', label: '会签人员' },
-  { value: 'CC', label: '知会人员' }
+  { value: 'CC', label: '知会人员' },
+  { value: 'SLA_RECIPIENT', label: 'SLA 接收人' },
+  { value: 'SLA_TRANSFER', label: 'SLA 转办人员' },
+  { value: 'SLA_ADD_SIGN', label: 'SLA 加签人员' }
 ]
 const route = useRoute()
 const userStore = useUserStore()

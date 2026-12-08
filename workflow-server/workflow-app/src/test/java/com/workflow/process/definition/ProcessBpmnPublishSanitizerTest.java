@@ -3,6 +3,14 @@ package com.workflow.process.definition;
 import com.workflow.process.definition.application.ProcessBpmnPublishSanitizer;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.workflow.contracts.process.assignment.model.PersonResolveUsage;
+import com.workflow.process.assignment.application.PersonResolverRuntimeService;
+import com.workflow.process.engine.infrastructure.flowable.ConfiguredTaskPropertyReader;
+import com.workflow.process.sla.calendar.application.WorkCalendarService;
+import com.workflow.process.sla.policy.application.TaskSlaPolicyService;
+import com.workflow.process.sla.policy.application.model.TaskSlaPolicySnapshot;
+import com.workflow.process.sla.runtime.application.TaskSlaCustomActionService;
 import org.flowable.bpmn.converter.BpmnXMLConverter;
 import org.flowable.bpmn.model.BoundaryEvent;
 import org.flowable.bpmn.model.BpmnModel;
@@ -11,14 +19,21 @@ import org.flowable.bpmn.model.ServiceTask;
 import org.flowable.bpmn.model.UserTask;
 import org.flowable.validation.ProcessValidatorFactory;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * 流程 BPMN 发布清洗器单元测试。
@@ -28,6 +43,145 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 以及对不完整配置节点的拒绝逻辑。</p>
  */
 class ProcessBpmnPublishSanitizerTest {
+
+    @Test
+    void freezesActionsPerNodeAndCopiesMissingLegacyActionsOnlyOnce() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        TaskSlaPolicyService policies = mock(TaskSlaPolicyService.class);
+        var oldAction = new TaskSlaPolicySnapshot.EscalationStep("legacy", "旧策略提醒", "COMPLETION",
+                "AT_DUE", 0, null, 1, "NOTIFY", null, "{}", "{}", 0);
+        when(policies.publishedSnapshot("standard")).thenReturn(new TaskSlaPolicySnapshot(
+                "standard", "标准计时", 1, null, 240, "NATURAL_TIME", "NATURAL_TIME",
+                true, true, null, List.of(oldAction)));
+        var sanitizer = new ProcessBpmnPublishSanitizer(json, policies, mock(WorkCalendarService.class));
+        var legacy = Map.of("enabled", true, "policyCode", "standard");
+        var timerOnly = Map.of("enabled", true, "policyCode", "standard", "escalationSteps", List.of());
+        var local = Map.of("enabled", true, "policyCode", "standard", "escalationSteps", List.of(Map.of(
+                "stepName", "知会负责人", "actionType", "ADD_CC", "metricType", "COMPLETION",
+                "triggerType", "AFTER_DUE", "offsetMinutes", 30, "recipientConfigJson", "{\"userIds\":[\"reviewer\"]}")));
+        String xml = wrap(slaTask("legacy", json.writeValueAsString(legacy))
+                + slaTask("timer", json.writeValueAsString(timerOnly)) + slaTask("local", json.writeValueAsString(local)));
+
+        String design = sanitizer.materializeLegacySlaActions(xml);
+        assertEquals(design, sanitizer.materializeLegacySlaActions(design));
+        BpmnModel runtime = parse(sanitizer.sanitize(design, "runtime_process"));
+        var legacySnapshot = json.readTree(ConfiguredTaskPropertyReader.read(
+                runtime.getFlowElement("legacy"), "slaConfig")).path("policySnapshot");
+        var timerSnapshot = json.readTree(ConfiguredTaskPropertyReader.read(
+                runtime.getFlowElement("timer"), "slaConfig")).path("policySnapshot");
+        var localSnapshot = json.readTree(ConfiguredTaskPropertyReader.read(
+                runtime.getFlowElement("local"), "slaConfig")).path("policySnapshot");
+        assertEquals("旧策略提醒", legacySnapshot.path("escalationSteps").path(0).path("stepName").asText());
+        assertEquals(0, timerSnapshot.path("escalationSteps").size());
+        assertEquals(240, localSnapshot.path("completionTargetMinutes").asInt());
+        assertEquals("ADD_CC", localSnapshot.path("escalationSteps").path(0).path("actionType").asText());
+        assertEquals(30, localSnapshot.path("escalationSteps").path(0).path("offsetMinutes").asInt());
+    }
+
+    @Test
+    void publishesCustomSlaBindingsIndependentlyForNodesSharingAPolicy() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        var policies = mock(TaskSlaPolicyService.class);
+        when(policies.publishedSnapshot("standard")).thenReturn(new TaskSlaPolicySnapshot(
+                "standard", "标准计时", 1, null, 240, "NATURAL_TIME", "NATURAL_TIME",
+                true, true, null, List.of()));
+        var sanitizer = new ProcessBpmnPublishSanitizer(json, policies, mock(WorkCalendarService.class));
+        var customActions = mock(TaskSlaCustomActionService.class);
+        ReflectionTestUtils.setField(sanitizer, "taskSlaCustomActionService", customActions);
+        String draft = "{\"handlerCode\":\"handler\",\"extraParams\":{\"status\":\"ESCALATED\"}}";
+        String published = "{\"handlerName\":\"handler\",\"extraParams\":{\"status\":\"ESCALATED\"}}";
+        when(customActions.compile("config-101", (ObjectNode) json.readTree(draft))).thenReturn(published);
+        var withAction = Map.of("enabled", true, "policyCode", "standard", "escalationSteps",
+                List.of(slaStep("CUSTOM_ACTION", "{}", draft)));
+        var timerOnly = Map.of("enabled", true, "policyCode", "standard", "escalationSteps", List.of());
+        String raw = wrap(slaTask("review", json.writeValueAsString(withAction))
+                + slaTask("confirm", json.writeValueAsString(timerOnly)));
+
+        BpmnModel model = parse(sanitizer.sanitize(raw, "runtime_process", "config-101"));
+        var review = json.readTree(ConfiguredTaskPropertyReader.read(model.getFlowElement("review"), "slaConfig"));
+        var confirm = json.readTree(ConfiguredTaskPropertyReader.read(model.getFlowElement("confirm"), "slaConfig"));
+        var step = review.path("policySnapshot").path("escalationSteps").get(0);
+        assertEquals("CUSTOM_ACTION", step.path("actionType").asText());
+        assertEquals(published, step.path("targetConfigJson").asText());
+        assertEquals(0, confirm.path("policySnapshot").path("escalationSteps").size());
+    }
+
+    @Test
+    void validatesSlaTargetResolversAgainstTheActionBeforePublishing() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        var policies = mock(TaskSlaPolicyService.class);
+        when(policies.publishedSnapshot("standard")).thenReturn(new TaskSlaPolicySnapshot(
+                "standard", "标准计时", 1, null, 240, "NATURAL_TIME", "NATURAL_TIME",
+                true, true, null, List.of()));
+        var sanitizer = new ProcessBpmnPublishSanitizer(json, policies, mock(WorkCalendarService.class));
+        var resolvers = mock(PersonResolverRuntimeService.class);
+        ReflectionTestUtils.setField(sanitizer, "personResolverRuntimeService", resolvers);
+        String target = """
+                {"personResolver":{"resolverCode":"onCall","extraParams":{"team":"east"}}}
+                """.trim();
+        var config = Map.of("enabled", true, "policyCode", "standard", "escalationSteps", List.of(
+                slaStep("TRANSFER", "{}", target), slaStep("ADD_SIGN", "{}", target)));
+        String raw = wrap(slaTask("review", json.writeValueAsString(config)));
+
+        BpmnModel model = parse(sanitizer.sanitize(raw, "runtime_process", "config-101"));
+        verify(resolvers).requireConfigured("onCall", PersonResolveUsage.SLA_TRANSFER);
+        verify(resolvers).requireConfigured("onCall", PersonResolveUsage.SLA_ADD_SIGN);
+        var snapshot = json.readTree(ConfiguredTaskPropertyReader.read(model.getFlowElement("review"), "slaConfig"));
+        var steps = snapshot.path("policySnapshot").path("escalationSteps");
+        assertEquals(target, steps.path(0).path("targetConfigJson").asText());
+        assertEquals(target, steps.path(1).path("targetConfigJson").asText());
+        doThrow(new IllegalArgumentException("未声明用途"))
+                .when(resolvers).requireConfigured("onCall", PersonResolveUsage.SLA_ADD_SIGN);
+        assertThrows(IllegalArgumentException.class, () -> sanitizer.sanitize(raw, "runtime_process", "config-101"));
+    }
+
+    @Test
+    void removesRetiredManagerSourcesFromDraftAndPublishedSlaActions() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        TaskSlaPolicyService policies = mock(TaskSlaPolicyService.class);
+        when(policies.publishedSnapshot("standard")).thenReturn(new TaskSlaPolicySnapshot(
+                "standard", "标准计时", 1, null, 240, "NATURAL_TIME", "NATURAL_TIME",
+                true, true, null, List.of()));
+        var sanitizer = new ProcessBpmnPublishSanitizer(json, policies, mock(WorkCalendarService.class));
+        var config = Map.of("enabled", true, "policyCode", "standard", "escalationSteps", List.of(
+                slaStep("NOTIFY_MANAGER", "{}", "{}"),
+                slaStep("ADD_CC", "{\"includeManager\":true}", "{}"),
+                slaStep("NOTIFY", "{\"includeManager\":true,\"userIds\":[\"picked\"]}", "{}"),
+                slaStep("TRANSFER", "{}", "{\"targetType\":\"MANAGER\"}"),
+                slaStep("TRANSFER", "{}", "{\"targetType\":\"MANAGER\",\"userId\":\"picked\"}"),
+                slaStep("ADD_SIGN", "{}", "{\"targetType\":\"MANAGER\"}"),
+                slaStep("ADD_SIGN", "{}", "{\"targetType\":\"MANAGER\",\"userIds\":[\"picked\"],\"type\":\"BEFORE\"}")));
+        String raw = wrap(slaTask("local", json.writeValueAsString(config)));
+
+        String designXml = sanitizer.materializeLegacySlaActions(raw);
+        var design = json.readTree(ConfiguredTaskPropertyReader.read(parse(designXml).getFlowElement("local"), "slaConfig"));
+        assertEquals(3, design.path("escalationSteps").size());
+        assertEquals(designXml, sanitizer.materializeLegacySlaActions(designXml));
+
+        var runtime = json.readTree(ConfiguredTaskPropertyReader.read(
+                parse(sanitizer.sanitize(raw, "runtime_process")).getFlowElement("local"), "slaConfig"));
+        var steps = runtime.path("policySnapshot").path("escalationSteps");
+        assertEquals(3, steps.size());
+        assertEquals(json.readTree("{\"userIds\":[\"picked\"]}"), json.readTree(steps.get(0).path("recipientConfigJson").asText()));
+        assertEquals(json.readTree("{\"userId\":\"picked\"}"), json.readTree(steps.get(1).path("targetConfigJson").asText()));
+        assertEquals(json.readTree("{\"userIds\":[\"picked\"],\"type\":\"BEFORE\"}"),
+                json.readTree(steps.get(2).path("targetConfigJson").asText()));
+    }
+
+    private Map<String, Object> slaStep(String action, String recipient, String target) {
+        return Map.of("stepName", action, "actionType", action, "metricType", "COMPLETION",
+                "triggerType", "AT_DUE", "recipientConfigJson", recipient, "targetConfigJson", target);
+    }
+
+    private String slaTask(String id, String config) {
+        return """
+                <bpmn:userTask id="%s">
+                  <bpmn:extensionElements><flowable:properties>
+                    <flowable:property name="slaConfig" value="%s"/>
+                  </flowable:properties></bpmn:extensionElements>
+                </bpmn:userTask>
+                """.formatted(id, config.replace("&", "&amp;").replace("\"", "&quot;"));
+    }
 
     @Test
     void validatesSequentialHandlingBeforeDeploying() {
@@ -602,6 +756,18 @@ class ProcessBpmnPublishSanitizerTest {
         assertTrue(model.getFlowElement("rule") instanceof ServiceTask);
         assertTrue(model.getFlowElement("call") instanceof CallActivity);
         assertEquals("child_process", ((CallActivity) model.getFlowElement("call")).getCalledElement());
+    }
+
+    @Test
+    void sanitizeRejectsLegacyCaseCallBeforeDeployment() {
+        var sanitizer = new ProcessBpmnPublishSanitizer(new ObjectMapper());
+        String xml = wrap("<bpmn:callActivity id=\"legacy_case\">"
+                + properties(property("callConfig", "{\"calledElement\":\"old_case\",\"callActivityType\":\"cmmn\"}"))
+                + "</bpmn:callActivity>");
+
+        var error = assertThrows(IllegalArgumentException.class, () -> sanitizer.sanitize(xml, "runtime_process"));
+        assertTrue(error.getMessage().contains("仅支持 BPMN 子流程"));
+        assertTrue(error.getMessage().contains("legacy_case"));
     }
 
     /**

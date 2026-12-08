@@ -1,5 +1,6 @@
 package com.workflow.process.action.domain;
 
+import com.workflow.contracts.process.action.context.TaskSlaActionContext;
 import lombok.Data;
 
 import java.util.HashMap;
@@ -23,6 +24,8 @@ public class FlowActionTriggerEvent {
     private Map<String, Object> submittedFormData = Map.of();
     /** 转办目标、加签人员/类型、意见等操作输入，随异步执行持久化。 */
     private Map<String, Object> operationParameters = Map.of();
+    /** 节点 SLA 调度时填写，供执行器使用已发布的规则参数和计时信息。 */
+    private TaskSlaActionContext taskSla;
     /** 跨模块业务操作 ID；异步执行时从持久化 payload 恢复 */
     private String operationId;
     /** 请求/消息链路 Trace ID，不与 operationId 混用 */

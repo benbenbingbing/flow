@@ -34,6 +34,8 @@ public class FlowActionContext {
     private Map<String, Object> submittedFormData = Map.of();
     /** 转办目标、加签类型/人员、意见等只读操作输入。 */
     private Map<String, Object> operationParameters = Map.of();
+    /** 节点 SLA 调度时提供指标、截止时间与当前轮次，普通流程动作中为空。 */
+    private TaskSlaActionContext taskSla;
 
     /**
      * 当前 process_action 记录 ID
@@ -118,7 +120,7 @@ public class FlowActionContext {
     private Map<String, Object> variablesSnapshot;
 
     /**
-     * 流程动作业务参数的唯一入口，由前端 paramsJson 解析并替换流程变量引用后生成。
+     * 普通动作参数支持精确流程变量引用，节点 SLA 动作直接读取发布时固定的参数值。
      * 普通处理器直接读取此 Map，类型化处理器通过 convertExtraParams 转换。
      */
     private Map<String, Object> extraParams;

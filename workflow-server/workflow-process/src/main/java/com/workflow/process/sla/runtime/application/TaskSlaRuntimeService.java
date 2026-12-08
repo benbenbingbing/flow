@@ -708,7 +708,7 @@ public class TaskSlaRuntimeService {
     }
 
     /**
-     * 固定步骤执行所需的收件人和目标配置，避免发布策略后续变化影响已排队事件。
+     * 固定步骤执行所需的收件人、目标及触发方式，避免发布策略后续变化影响已排队事件。
      *
      * @param step 发布时冻结的升级步骤，其模板和目标配置随事件持久化
      * @return 动作配置 JSON，供事件处理器重试时复用
@@ -717,6 +717,7 @@ public class TaskSlaRuntimeService {
             TaskSlaPolicySnapshot.EscalationStep step) {
         Map<String, Object> value = new LinkedHashMap<>();
         value.put("stepName", step.stepName());
+        value.put("triggerType", step.triggerType());
         value.put("templateCode", step.templateCode());
         value.put("recipientConfigJson", step.recipientConfigJson());
         value.put("targetConfigJson", step.targetConfigJson());

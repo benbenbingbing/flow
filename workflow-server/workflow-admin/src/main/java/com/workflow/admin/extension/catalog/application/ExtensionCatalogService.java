@@ -9,6 +9,7 @@ import com.workflow.port.entity.UiExtensionCatalogPort;
 import com.workflow.contracts.entity.ui.spi.UiActionCommandPlanProvider;
 import com.workflow.contracts.entity.ui.spi.UiDataSourceProvider;
 import com.workflow.contracts.extension.ExtensionImplementationOrigin;
+import com.workflow.contracts.process.action.spi.FlowActionProvider;
 import com.workflow.port.entity.model.ui.UiExtensionCatalogItem;
 import com.workflow.core.result.PageResult;
 import lombok.RequiredArgsConstructor;
@@ -115,7 +116,7 @@ public class ExtensionCatalogService {
         Stream<ExtensionCatalogItem> candidates;
         if ("FLOW_ACTION".equals(normalizedType)
                 && StringUtils.hasText(processConfigId)) {
-            candidates = visibleFlowActions(processConfigId);
+            candidates = visibleFlowActions(processConfigId, false);
         } else if ("PERSON_RESOLVER".equals(normalizedType)
                 && StringUtils.hasText(usage)) {
             candidates = personResolverCatalogService
@@ -133,6 +134,12 @@ public class ExtensionCatalogService {
                 .toList();
     }
 
+    /** 保留普通流程动作的目录查询入口。 */
+    public PageResult<ExtensionCatalogItem> flowActionOptions(
+            String processConfigId, String keyword, int pageNum, int pageSize) {
+        return flowActionOptions(processConfigId, keyword, pageNum, pageSize, false, null);
+    }
+
     /**
      * 按关键字过滤当前流程可用的处理器，再计算总数和当前页。目录缩减时返回最后一个有效页。
      *
@@ -140,23 +147,60 @@ public class ExtensionCatalogService {
      * @param keyword 名称、编码等目录字段的搜索文本，可为空
      * @param pageNum 请求页码，从 1 开始
      * @param pageSize 每页条数，上限为 100
+     * @param taskSla 是否查询显式支持节点 SLA 调度的处理器
+     * @param handlerCode 精确匹配的处理器 Bean 编码，用于回显已保存的规则
      * @return 当前页的处理器详情和完整匹配总数
      * @throws IllegalArgumentException 未提供流程配置 ID 时抛出
      */
     public PageResult<ExtensionCatalogItem> flowActionOptions(
-            String processConfigId, String keyword, int pageNum, int pageSize) {
+            String processConfigId, String keyword, int pageNum, int pageSize, boolean taskSla, String handlerCode) {
         if (!StringUtils.hasText(processConfigId)) {
             throw new IllegalArgumentException("流程配置 ID 不能为空");
         }
         List<ExtensionCatalogItem> matched = selectableOptions(
-                visibleFlowActions(processConfigId.trim()), lower(keyword)).toList();
+                visibleFlowActions(processConfigId.trim(), taskSla), lower(keyword))
+                .filter(item -> !StringUtils.hasText(handlerCode) || handlerCode.equals(item.getSourceName()))
+                .toList();
+        return pageSelectableOptions(matched, pageNum, pageSize);
+    }
+
+    /**
+     * 按用途查询已启用的人员接口，支持搜索分页和按稳定编码回显。
+     *
+     * @param usage 绑定场景，决定候选接口是否匹配
+     * @param keyword 按名称、编码等字段搜索，可为空
+     * @param resolverCode 按当前已选接口编码精确查询，可为空
+     * @param pageNum 请求页码，从 1 开始
+     * @param pageSize 每页条数，上限为 100
+     * @return 匹配的当前页和完整总数
+     */
+    public PageResult<ExtensionCatalogItem> personResolverOptions(
+            String usage, String keyword, String resolverCode, int pageNum, int pageSize) {
+        if (!StringUtils.hasText(usage)) {
+            throw new IllegalArgumentException("人员接口用途不能为空");
+        }
+        List<ExtensionCatalogItem> matched = selectableOptions(
+                personResolverCatalogService.listSelectable(usage, null).stream().map(this::personItem),
+                lower(keyword))
+                .filter(item -> !StringUtils.hasText(resolverCode) || resolverCode.equals(item.getKey()))
+                .toList();
+        return pageSelectableOptions(matched, pageNum, pageSize);
+    }
+
+    private PageResult<ExtensionCatalogItem> pageSelectableOptions(
+            List<ExtensionCatalogItem> matched, int pageNum, int pageSize) {
         int size = Math.max(1, Math.min(pageSize, 100));
         int lastPage = matched.isEmpty() ? 1 : (matched.size() - 1) / size + 1;
         return catalogPage(matched, Math.max(1, Math.min(pageNum, lastPage)), size);
     }
 
-    private Stream<ExtensionCatalogItem> visibleFlowActions(String processConfigId) {
-        return flowActionCatalogService.listVisible(processConfigId).stream().map(this::actionItem);
+    private Stream<ExtensionCatalogItem> visibleFlowActions(String processConfigId, boolean taskSla) {
+        return flowActionCatalogService.listVisible(processConfigId).stream()
+                .filter(option -> taskSla
+                        ? FlowActionProvider.supportsTaskSla(
+                                option.getSupportedTriggerTimings(), option.getSupportedExecutionModes())
+                        : !Set.of(FlowActionProvider.TASK_SLA_TIMING).equals(option.getSupportedTriggerTimings()))
+                .map(this::actionItem);
     }
 
     private Stream<ExtensionCatalogItem> selectableOptions(

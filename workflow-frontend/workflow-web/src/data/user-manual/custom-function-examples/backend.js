@@ -147,7 +147,8 @@ public class GuidePersonResolver implements PersonResolverProvider {
     public PersonResolverDescriptor descriptor() {
         return new PersonResolverDescriptor(
                 "guidePersonResolver", "示例人员解析器", "返回流程发起人",
-                1, 1, Set.of(PersonResolveUsage.values()), Map.of("type", "object",
+                1, 1, Set.of(PersonResolveUsage.ASSIGNEE, PersonResolveUsage.CANDIDATE,
+                        PersonResolveUsage.MULTI_INSTANCE, PersonResolveUsage.CC), Map.of("type", "object",
                         "properties", Map.of("fallbackToInitiator", Map.of(
                                 "type", "boolean", "title", "返回流程发起人", "default", true))), false);
     }
@@ -164,6 +165,156 @@ public class GuidePersonResolver implements PersonResolverProvider {
 }`, ['在扩展管理定位 guidePersonResolver，纳管并启用后，在人员接口下拉框选择这个解析器，并开启「返回流程发起人」。'],
   '业务实现按需读取可信流程上下文或已校验的附加参数，返回用户 ID 或用户名。',
   [jsonSnippet('人员接口附加参数 · JSON', { fallbackToInitiator: true })])
+
+function slaActionExample(typed) {
+  const name = typed ? 'GuideTypedSlaAction' : 'GuideSlaAction'
+  const bean = typed ? 'guideTypedSlaAction' : 'guideSlaAction'
+  const provider = typed ? 'TypedFlowActionProvider' : 'FlowActionProvider'
+  const contract = typed ? `${provider}<${name}.Parameters>` : provider
+  const paramsType = typed ? `
+    public record Parameters(String targetStatus) {}
+
+    @Override
+    public Class<Parameters> getParamType() {
+        return Parameters.class;
+    }
+` : ''
+  return javaExample('SLA 自定义动作', '复用流程动作处理器并声明 TASK_SLA。示例读取页面配置的目标状态，然后打印当前待办、节点和 SLA 计时信息。', `${name}.java`,
+    `import com.workflow.contracts.process.action.context.FlowActionContext;
+import com.workflow.contracts.process.action.spi.${provider};
+import org.springframework.stereotype.Component;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+@Component("${bean}")
+public class ${name} implements ${contract} {
+${paramsType}
+    @Override
+    public Set<String> supportedTriggerTimings() {
+        return Set.of(TASK_SLA_TIMING);
+    }
+
+    @Override
+    public Map<String, Object> extraParamSchema() {
+        return Map.of("type", "object",
+                "required", List.of("targetStatus"),
+                "properties", Map.of("targetStatus", Map.of(
+                        "type", "string", "title", "目标状态")));
+    }
+
+    @Override
+    public void execute(FlowActionContext context${typed ? ', Parameters params' : ''}) {
+        var sla = context.getTaskSla();
+        var targetStatus = ${typed ? 'params.targetStatus()' : 'context.getExtraParams().get("targetStatus")'};
+        System.getLogger(getClass().getName()).log(System.Logger.Level.INFO,
+                "task={0}, node={1}, instance={2}, entity={3}, record={4}, status={5}",
+                context.getTaskId(), context.getElementId(), context.getProcessInstanceId(),
+                context.getEntityCode(), context.getEntityDataId(), targetStatus);
+        System.getLogger(getClass().getName()).log(System.Logger.Level.INFO,
+                "metric={0}, timing={1}, due={2}, triggerAt={3}, execution={4}/{5}, key={6}",
+                sla.metricType(), sla.triggerType(), sla.dueAt(), sla.triggerAt(),
+                sla.executionNo(), sla.maxExecutions(), context.getIdempotencyKey());
+    }
+}`, [
+    `在「定制开发 → 扩展管理 → 流程动作」纳管 ${bean}，启用并配置当前流程所用实体的可见范围。`,
+    '打开用户任务的「高级 → 任务 SLA → 提醒与升级」，添加规则，选择「办结」「超时后」并填写 30 分钟。',
+    `执行动作选「自定义动作」，处理器选 ${bean}，在「目标状态」填写 ESCALATED。应用节点配置后发布流程，等待对应规则运行并检查服务端日志。`
+  ], '示例只打印参数。实际业务动作在 execute 中执行。需要自动重试时实现 retryable() 并返回 true，业务端要按 context.getIdempotencyKey() 去重。',
+  [jsonSnippet('动作参数 · JSON', { targetStatus: 'ESCALATED' })])
+}
+
+const slaRecipient = javaExample('SLA 接收人接口', '实现 PersonResolverProvider，在描述中声明 SLA_RECIPIENT。示例根据页面参数决定是否把流程发起人加入接收人。', 'GuideSlaRecipient.java',
+  `import com.workflow.contracts.process.assignment.model.PersonResolveRequest;
+import com.workflow.contracts.process.assignment.model.PersonResolveResult;
+import com.workflow.contracts.process.assignment.model.PersonResolveUsage;
+import com.workflow.contracts.process.assignment.model.PersonResolverDescriptor;
+import com.workflow.contracts.process.assignment.spi.PersonResolverProvider;
+import org.springframework.stereotype.Component;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+@Component
+public class GuideSlaRecipient implements PersonResolverProvider {
+    @Override
+    public PersonResolverDescriptor descriptor() {
+        return new PersonResolverDescriptor(
+                "guideSlaRecipient", "提醒流程发起人", "按参数加入发起人",
+                1, 1, Set.of(PersonResolveUsage.SLA_RECIPIENT), Map.of("type", "object",
+                        "properties", Map.of("includeInitiator", Map.of(
+                                "type", "boolean", "title", "提醒流程发起人", "default", true))), false);
+    }
+
+    @Override
+    public PersonResolveResult resolve(PersonResolveRequest request) {
+        boolean include = Boolean.TRUE.equals(request.extraParams().getOrDefault("includeInitiator", true));
+        String initiator = request.initiatorId();
+        System.getLogger(getClass().getName()).log(System.Logger.Level.INFO,
+                "task={0}, node={1}, assignee={2}, initiator={3}, includeInitiator={4}",
+                request.taskId(), request.nodeId(), request.operatorId(), initiator, include);
+        return PersonResolveResult.users(include && initiator != null && !initiator.isBlank()
+                ? List.of(initiator) : List.of());
+    }
+}`, [
+  '在「定制开发 → 扩展管理 → 人员接口」纳管并启用 guideSlaRecipient。',
+  '打开用户任务的「高级 → 任务 SLA」，选择计时策略，在「提醒与升级」添加「发送提醒」或「增加知会」。',
+  '点击「自定义人员接口」，在弹窗选择「提醒流程发起人」，开启同名参数。可同时勾选当前办理人。应用到画布并发布，等待规则触发后核对通知。'
+], 'SLA 接收人接口计算人员名单，平台负责发送通知。若需发布时检查参数，可以同时实现 PersonResolverConfigurationValidationProvider。',
+  [jsonSnippet('SLA 接收人接口参数 · JSON', { includeInitiator: true })])
+
+function slaTargetExample(transfer) {
+  const name = transfer ? 'GuideSlaTransfer' : 'GuideSlaAddSign'
+  const code = transfer ? 'guideSlaTransfer' : 'guideSlaAddSign'
+  const usage = transfer ? 'SLA_TRANSFER' : 'SLA_ADD_SIGN'
+  const action = transfer ? '自动转办' : '自动加签'
+  const schema = transfer
+    ? 'Map.of("type", "string", "title", "转办用户名")'
+    : 'Map.of("type", "array", "title", "加签用户名列表", "items", Map.of("type", "string"))'
+  const key = transfer ? 'username' : 'usernames'
+  const selection = transfer
+    ? 'String username = (String) request.extraParams().get("username");\n        List<String> users = username == null || username.isBlank() ? List.of() : List.of(username);'
+    : 'Object input = request.extraParams().get("usernames");\n        List<String> users = input instanceof List<?> values\n                ? values.stream().filter(String.class::isInstance).map(String.class::cast)\n                        .filter(name -> !name.isBlank()).distinct().toList()\n                : List.of();'
+  return javaExample(`SLA ${action}人员接口`, `使用 PersonResolverProvider 声明 ${usage}。示例从页面读取参数、打印任务上下文，再返回目标用户。`, `${name}.java`,
+    `import com.workflow.contracts.process.assignment.model.PersonResolveRequest;
+import com.workflow.contracts.process.assignment.model.PersonResolveResult;
+import com.workflow.contracts.process.assignment.model.PersonResolveUsage;
+import com.workflow.contracts.process.assignment.model.PersonResolverDescriptor;
+import com.workflow.contracts.process.assignment.spi.PersonResolverProvider;
+import org.springframework.stereotype.Component;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+@Component
+public class ${name} implements PersonResolverProvider {
+    @Override
+    public PersonResolverDescriptor descriptor() {
+        return new PersonResolverDescriptor("${code}", "SLA ${action}人员", "根据规则参数返回人员",
+                1, 1, Set.of(PersonResolveUsage.${usage}), Map.of("type", "object",
+                        "required", List.of("${key}"),
+                        "properties", Map.of("${key}", ${schema})), false);
+    }
+
+    @Override
+    public PersonResolveResult resolve(PersonResolveRequest request) {
+        ${selection}
+        System.getLogger(getClass().getName()).log(System.Logger.Level.INFO,
+                "usage={0}, task={1}, node={2}, record={3}, targets={4}, key={5}",
+                request.usage(), request.taskId(), request.nodeId(), request.entityDataId(),
+                users, request.idempotencyKey());
+        return PersonResolveResult.users(users);
+    }
+}`, [
+    `在「定制开发 → 扩展管理 → 人员接口」纳管并启用 ${code}。`,
+    `在节点的「任务 SLA → 提醒与升级」添加 ${action} 规则，人员来源选择「自定义人员接口」，在弹窗搜索并选择 ${code}。`,
+    `填写示例参数，换成本环境有效的用户名${transfer ? '' : '，并选择加签方式'}。应用到画布并发布。`
+  ], transfer ? '平台须解析出唯一可用用户，再执行转办。' : '平台展开并去重后使用全部可用用户执行加签。',
+  [jsonSnippet('接口参数 · JSON', transfer ? { username: 'alice' } : { usernames: ['alice', 'bob'] })])
+}
 
 const personResolverValidation = javaExample('人员接口发布配置校验', '需要在发布时校验人员接口参数，可在实现 PersonResolverProvider 的类上同时实现 PersonResolverConfigurationValidationProvider。用同一个编码关联 descriptor() 与 resolverCode()。', 'GuideValidatedPersonResolver.java',
   `import com.workflow.contracts.process.assignment.model.PersonResolveRequest;
@@ -188,7 +339,8 @@ public class GuideValidatedPersonResolver
     @Override
     public PersonResolverDescriptor descriptor() {
         return new PersonResolverDescriptor(CODE, "带发布校验的人员接口", "返回流程发起人并校验规则编码",
-                1, 1, Set.of(PersonResolveUsage.values()), Map.of("type", "object",
+                1, 1, Set.of(PersonResolveUsage.ASSIGNEE, PersonResolveUsage.CANDIDATE,
+                        PersonResolveUsage.MULTI_INSTANCE, PersonResolveUsage.CC), Map.of("type", "object",
                         "properties", Map.of("ruleCode", Map.of("type", "string", "title", "规则编码")),
                         "required", List.of("ruleCode")), false);
     }
@@ -415,6 +567,11 @@ public class GuideFailureStrategy implements FlowActionFailureStrategyProvider {
 }`, ['动作执行方式选「事务提交后」，在失败策略选择「自定义策略」，绑定 GUIDE_MANUAL 并发布。'],
     '策略只做快速判断。保持同一编码与版本的行为一致。'),
   personResolver,
+  slaAction: slaActionExample(false),
+  typedSlaAction: slaActionExample(true),
+  slaRecipient,
+  slaTransfer: slaTargetExample(true),
+  slaAddSign: slaTargetExample(false),
   personResolverValidation,
   flowCondition: javaExample('连线业务条件接口', '接口从连线配置读取变量名，再按同名流程变量的布尔值判断是否通过。', 'GuideSequenceCondition.java',
     `import com.workflow.contracts.process.condition.model.SequenceFlowConditionRequest;

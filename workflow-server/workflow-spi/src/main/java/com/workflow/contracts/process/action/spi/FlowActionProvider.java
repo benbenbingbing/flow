@@ -14,6 +14,15 @@ import java.util.Set;
  */
 public interface FlowActionProvider {
 
+    /** 仅由节点 SLA 调度器派发，声明后才会出现在节点 SLA 动作选择器中。 */
+    String TASK_SLA_TIMING = "TASK_SLA";
+
+    /** SLA 在线程池中执行，要求处理器显式支持该时机和提交后执行方式。 */
+    static boolean supportsTaskSla(Set<String> timings, Set<String> modes) {
+        return timings != null && timings.contains(TASK_SLA_TIMING)
+                && modes != null && modes.contains(FlowActionExecutionMode.AFTER_COMMIT.name());
+    }
+
     /**
      * 返回扩展实现归属。
      *
@@ -33,7 +42,7 @@ public interface FlowActionProvider {
     void execute(FlowActionContext ctx);
 
     /**
-     * 空集合表示支持全部标准与自定义时机。
+     * 空集合表示支持普通流程动作的全部标准与自定义时机，节点 SLA 需显式声明 TASK_SLA。
      *
      * @return 流程动作集合，供调用方遍历或展示
      */

@@ -2,6 +2,7 @@ package com.workflow.process.action.application;
 
 import com.workflow.contracts.process.action.model.FlowActionScopeType;
 import com.workflow.contracts.process.action.model.FlowActionTimingOption;
+import com.workflow.contracts.process.action.spi.FlowActionProvider;
 import com.workflow.contracts.process.action.spi.FlowActionTriggerProvider;
 import com.workflow.contracts.process.action.model.FlowActionTriggerTiming;
 import org.springframework.stereotype.Component;
@@ -71,6 +72,7 @@ public class FlowActionTimingCatalog {
         }
         // 按作用域与用户任务限制再次过滤，并按 value 去重保留首项
         return options.stream()
+                .filter(option -> !FlowActionProvider.TASK_SLA_TIMING.equalsIgnoreCase(option.getValue()))
                 .filter(option -> scope == null || scope.name().equalsIgnoreCase(option.getScopeType()))
                 .filter(option -> !Boolean.TRUE.equals(option.getUserTaskOnly())
                         || !bpmnTypeSpecified
@@ -96,6 +98,9 @@ public class FlowActionTimingCatalog {
             return Optional.empty();
         }
         String normalized = code.trim().toUpperCase(Locale.ROOT);
+        if (FlowActionProvider.TASK_SLA_TIMING.equals(normalized)) {
+            return Optional.empty();
+        }
         // 优先匹配内置标准时机
         for (FlowActionTriggerTiming timing : FlowActionTriggerTiming.values()) {
             if (timing.name().equals(normalized)) {

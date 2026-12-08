@@ -16,7 +16,7 @@ import java.util.List;
  * @param allowManualPause 控制人工暂停入口
  * @param pauseOnProcessSuspend 控制流程挂起时暂停
  * @param maxPauseMinutes 暂停上限，超出后继续计时
- * @param escalationSteps 发布后展开成定时事件
+ * @param escalationSteps 仅用于读取旧版迁移包，当前流程动作随节点发布
  */
 public record TaskSlaPolicySaveRequest(
         String policyCode,
@@ -30,6 +30,17 @@ public record TaskSlaPolicySaveRequest(
         Boolean pauseOnProcessSuspend,
         Integer maxPauseMinutes,
         List<EscalationStepRequest> escalationSteps) {
+
+    /** 策略管理只保存计时。显式空数组兼容旧客户端，并保留已有旧规则供节点转换。 */
+    public TaskSlaPolicySaveRequest timingOnly() {
+        if (escalationSteps == null) return this;
+        if (!escalationSteps.isEmpty()) {
+            throw new IllegalArgumentException("请在用户任务节点的任务 SLA 中配置提醒与升级");
+        }
+        return new TaskSlaPolicySaveRequest(policyCode, policyName, description, responseTargetMinutes,
+                completionTargetMinutes, responseTimeBasis, completionTimeBasis, allowManualPause,
+                pauseOnProcessSuspend, maxPauseMinutes, null);
+    }
 
     /**
      * 升级动作配置。metricType/triggerType/offsetMinutes 决定触发时刻，

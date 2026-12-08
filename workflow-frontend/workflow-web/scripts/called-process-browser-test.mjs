@@ -18,11 +18,11 @@ import request from '/src/utils/request.js'
 request.get=async url=>{
   if(url==='/process/published') return [{id:'1',processKey:'parent',processName:'当前流程'},{id:'2',processKey:'other_process',processName:'其他实体流程'}]
   if(url==='/entity/process/1') return {id:'entity-a',entityCode:'parent_entity'}
-  if(url==='/entity-form/entity/entity-a/fields') return [{fieldCode:'relatedRecordId',fieldName:'关联记录 ID'}]
   return []
 }
 import flowable from '/src/assets/flowable.json'
 import { readCalledProcessConfig, validateCalledProcessConfig, replaceWithCalledProcess } from '/src/components/node-config/calledProcessConfig.js'
+import { updateBpmnExtensionProperty } from '/src/components/node-config/bpmnExtensionProperties.js'
 import 'bpmn-js/dist/assets/diagram-js.css'
 const modeler=new Modeler({container:'#app',moddleExtensions:{flowable}})
 const selected=shallowRef(null)
@@ -37,7 +37,13 @@ const after=modeling.createShape(factory.createShape({type:'bpmn:UserTask'}),{x:
 modeling.updateProperties(after,{id:'after'})
 modeling.connect(start,sub,{type:'bpmn:SequenceFlow'})
 modeling.connect(sub,after,{type:'bpmn:SequenceFlow'})
-const config={...readCalledProcessConfig(),calledElement:'other_process',entityRecordId:'\${related.id}'}
+const config={...readCalledProcessConfig(),calledElement:'other_process',entityBinding:'existing',entityRecordId:'\${related.id}'}
+const legacy=modeling.createShape(factory.createShape({type:'bpmn:CallActivity'}),{x:460,y:550},root)
+modeling.updateProperties(legacy,{id:'legacy',calledElement:config.calledElement})
+updateBpmnExtensionProperty(legacy,modeler.get('moddle'),modeling,'callConfig',JSON.stringify(config))
+const legacyCase=modeling.createShape(factory.createShape({type:'bpmn:CallActivity'}),{x:680,y:550},root)
+modeling.updateProperties(legacyCase,{id:'legacyCase',calledElement:'old_case'})
+updateBpmnExtensionProperty(legacyCase,modeler.get('moddle'),modeling,'callConfig',JSON.stringify({calledElement:'old_case',callActivityType:'cmmn'}))
 function select(element){element._modeler=modeler;selected.value=element}
 modeler.on('element.click',event=>select(event.element))
 function mountPanel(){
@@ -45,7 +51,7 @@ function mountPanel(){
   const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:{render:()=>null}}]})
   createApp({setup:()=>()=>h(Panel,{element:selected.value,processId:'1'})}).use(createPinia()).use(router).use(ElementPlus).mount('#panel')
 }
-function persisted(){return registry.get('sub').businessObject.extensionElements.values.find(e=>e.$type==='flowable:Properties').values.find(e=>e.name==='callConfig').value}
+function persisted(id='sub'){return registry.get(id).businessObject.extensionElements.values.find(e=>e.$type==='flowable:Properties').values.find(e=>e.name==='callConfig').value}
 function state(){const node=registry.get('sub');return {type:node.type,id:node.id,name:node.businessObject.name,inside:!!registry.get('inside'),incoming:node.incoming.map(f=>f.source.id),outgoing:node.outgoing.map(f=>f.target.id),calledElement:node.businessObject.calledElement}}
 window.calledTest={state,mountPanel,persisted,select:id=>select(registry.get(id)),convert:()=>{replaceWithCalledProcess(modeler,registry.get('sub'),config);return state()},undo:()=>{modeler.get('commandStack').undo();return state()},redo:()=>{modeler.get('commandStack').redo();return state()},xml:async()=>(await modeler.saveXML({format:true})).xml,readCalledProcessConfig,validateCalledProcessConfig,settle:async()=>{}}
 `
@@ -107,35 +113,118 @@ try {
   assert.deepEqual(await evaluate('calledTest.redo()'),converted)
   await evaluate('calledTest.undo()')
   assert.deepEqual(await evaluate('calledTest.convert()'),converted)
-  assert.equal(await evaluate('calledTest.readCalledProcessConfig({calledElement:"legacy"}).entityBinding'),'')
-  assert.equal(await evaluate('calledTest.readCalledProcessConfig({},JSON.stringify({calledElement:"legacy"})).entityBinding'),'')
-  assert.equal(await evaluate('calledTest.readCalledProcessConfig().entityRecordId'),'')
+  assert.equal(await evaluate('Object.hasOwn(calledTest.readCalledProcessConfig({calledElement:"legacy"}), "entityBinding")'),false)
+  assert.equal(await evaluate('Object.hasOwn(calledTest.readCalledProcessConfig(), "entityRecordId")'),false)
   assert.equal(await evaluate('calledTest.validateCalledProcessConfig({calledElement:"child",entityBinding:"existing",callActivityType:"bpmn",entityRecordId:"${related.id}"})'),'')
   assert.notEqual(await evaluate('calledTest.validateCalledProcessConfig({calledElement:"child",entityBinding:"existing",callActivityType:"bpmn",entityRecordId:"${bean.run()}"})'),'')
-  // 实际点击面板，验证跨实体候选、字段来源、应用和再次选中后的回显。
+  // 实际点击面板，验证新调用可直接应用，以及弹窗单选、取消和应用后的回显。
   await evaluate('calledTest.undo();calledTest.mountPanel()')
   await until("document.body.innerText.includes('子流程来源')")
   await evaluate("[...document.querySelectorAll('.el-radio')].find(e=>e.textContent.includes('调用已有流程')).click()")
-  await until("document.body.innerText.includes('记录 ID 来源')")
-  await evaluate("document.querySelector('#panel .el-select').click()")
-  await until("[...document.querySelectorAll('.el-select-dropdown__item')].some(e=>e.textContent.includes('其他实体流程'))")
-  assert.equal(await evaluate("[...document.querySelectorAll('.el-select-dropdown__item')].some(e=>e.textContent.includes('当前流程'))"),false)
-  await evaluate("[...document.querySelectorAll('.el-select-dropdown__item')].find(e=>e.textContent.includes('其他实体流程')).click()")
-  await evaluate("document.querySelectorAll('#panel .el-select')[1].click()")
-  await until("[...document.querySelectorAll('.el-select-dropdown__item')].some(e=>e.textContent.includes('关联记录 ID'))")
-  await evaluate("[...document.querySelectorAll('.el-select-dropdown__item')].find(e=>e.textContent.includes('关联记录 ID')).click()")
-  await evaluate("[...document.querySelectorAll('button')].find(e=>e.textContent.includes('应用到画布')).click()")
+  const callSection = "[...document.querySelectorAll('#panel .settings-section__header')].find(button => button.querySelector('strong')?.textContent === '调用流程')"
+  await until(`Boolean(${callSection})`)
+  assert.deepEqual(
+    await evaluate("[...document.querySelectorAll('#panel .config-section > .settings-section > .settings-section__header strong')].map(heading => heading.textContent)"),
+    ['子流程来源', '调用流程', '基本配置']
+  )
+  await evaluate(`if (${callSection}.getAttribute('aria-expanded') === 'false') ${callSection}.click()`)
+  const trigger = "document.querySelector('#panel .called-process-picker button')"
+  const dialog = "document.querySelector('[role=dialog]')"
+  const pickButton = label => `[...${dialog}.querySelectorAll('button')].find(button => button.textContent.trim() === '${label}')`
+  const bindingFieldVisible = "/关联实体记录|记录 ID 来源/.test(document.querySelector('#panel').innerText)"
+  assert.equal(await evaluate(bindingFieldVisible), false)
+  assert.equal(await evaluate("/调用方式|CMMN案例/.test(document.querySelector('#panel').innerText)"), false)
+  await evaluate(`${trigger}.click()`)
+  await until(`${dialog}?.innerText.includes('其他实体流程')`)
+  assert.equal(await evaluate(`${dialog}.innerText.includes('当前流程')`), false)
+  assert.equal(await evaluate(`${pickButton('确认选择')}.disabled`), true)
+  await evaluate(`${dialog}.querySelector('.picker-radio').click(); ${pickButton('取消')}.click()`)
+  await until(`!${dialog} || ${dialog}.getClientRects().length === 0`)
+  assert.equal(await evaluate(`${trigger}.textContent.trim()`), '选择要调用的子流程')
+  await evaluate(`${trigger}.click()`)
+  await until(`Boolean(${dialog}?.querySelector('input[aria-label="搜索子流程"]'))`)
+  const search = `${dialog}.querySelector('input[aria-label="搜索子流程"]')`
+  const searchFor = keyword => evaluate(`{
+    const input = ${search}; input.value = ${JSON.stringify(keyword)};
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }`)
+  await searchFor('no_matching_process')
+  await until(`${dialog}?.innerText.includes('未找到匹配的流程')`)
+  await searchFor('OTHER_PROCESS')
+  await until(`${dialog}?.innerText.includes('其他实体流程')`)
+  await evaluate(`${dialog}.querySelector('.picker-radio').click()`)
+  await until(`!${pickButton('确认选择')}.disabled`)
+  await evaluate(`${pickButton('确认选择')}.click()`)
+  await until(`${trigger}.textContent.includes('其他实体流程')`)
+  const applyConfiguration = "[...document.querySelectorAll('button')].find(e=>e.textContent.includes('应用到画布')).click()"
+  await evaluate(applyConfiguration)
   await until("calledTest.state().type==='bpmn:CallActivity'")
-  assert.equal(JSON.parse(await evaluate('calledTest.persisted()')).entityRecordId,'${relatedRecordId}')
-  assert.equal(JSON.parse(await evaluate('calledTest.persisted()')).entityBinding,'existing')
+  const newConfig = JSON.parse(await evaluate('calledTest.persisted()'))
+  assert.equal(newConfig.calledElement, 'other_process')
+  assert.equal(newConfig.callActivityType, 'bpmn')
+  assert.equal(Object.hasOwn(newConfig, 'entityRecordId'), false)
+  assert.equal(Object.hasOwn(newConfig, 'entityBinding'), false)
   await evaluate("calledTest.select('after')")
   await sleep(100)
   await evaluate("calledTest.select('sub')")
-  await until("document.querySelector('#panel').innerText.includes('关联记录 ID')")
+  await until(`${trigger}?.textContent.includes('其他实体流程 (other_process)')`)
   const shot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true})
   writeFileSync('/tmp/flow-called-process-panel.png',Buffer.from(shot.data,'base64'))
+
+  // 新调用活动仍可保存目录之外的 Key，并在再次打开弹窗时回显。
+  await evaluate(`${trigger}.click()`)
+  await until(`${dialog}?.innerText.includes('手动填写调用标识')`)
+  await evaluate(`[...${dialog}.querySelectorAll('.el-radio')].find(radio => radio.textContent.includes('手动填写调用标识')).click()`)
+  const manualInput = `${dialog}.querySelector('input[aria-label="调用标识"]')`
+  await until(`Boolean(${manualInput})`)
+  await evaluate(`{
+    const input = ${manualInput}; input.value = ' legacy_process ';
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }`)
+  await until(`!${pickButton('确认选择')}.disabled`)
+  await evaluate(`${pickButton('确认选择')}.click()`)
+  await until(`${trigger}.textContent.trim() === 'legacy_process'`)
+  await evaluate(applyConfiguration)
+  assert.equal(JSON.parse(await evaluate('calledTest.persisted()')).calledElement, 'legacy_process')
+  await until(`!${dialog} || ${dialog}.getClientRects().length === 0`)
+  await evaluate(`${trigger}.click()`)
+  await until(`${manualInput}?.value === 'legacy_process'`)
+
+  // 已保存的实体绑定继续生效，修改其他调用参数时保留记录来源。
+  await evaluate("calledTest.select('legacy')")
+  await until(`${trigger}?.textContent.includes('其他实体流程 (other_process)')`)
+  assert.equal(await evaluate(bindingFieldVisible), false)
+  await evaluate("[...document.querySelectorAll('#panel .settings-section__header')].find(button => button.querySelector('strong')?.textContent === '参数传递').click()")
+  await evaluate(`{
+    const input = document.querySelector('#panel input[placeholder="子流程的业务Key"]')
+    input.value = 'legacy-business-key'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }`)
+  await evaluate(applyConfiguration)
+  const legacyConfig = JSON.parse(await evaluate('calledTest.persisted("legacy")'))
+  assert.equal(legacyConfig.businessKey, 'legacy-business-key')
+  assert.equal(legacyConfig.entityBinding, 'existing')
+  assert.equal(legacyConfig.entityRecordId, '${related.id}')
+
+  // 旧案例调用须显式改选已发布的流程，避免直接用原案例编码发起 BPMN。
+  await evaluate("calledTest.select('legacyCase')")
+  await until("document.querySelector('#panel').innerText.includes('此节点保存了旧案例调用')")
+  await evaluate(applyConfiguration)
+  await until("[...document.querySelectorAll('.el-message')].some(e => e.textContent.includes('请重新选择已发布的 BPMN 流程'))")
+  assert.equal(JSON.parse(await evaluate('calledTest.persisted("legacyCase")')).callActivityType, 'cmmn')
+  await evaluate(`${trigger}.click()`)
+  await until(`${dialog}?.innerText.includes('其他实体流程')`)
+  assert.equal(await evaluate(`${dialog}.innerText.includes('手动填写调用标识')`), false)
+  await evaluate(`${dialog}.querySelector('.picker-radio').click()`)
+  await until(`!${pickButton('确认选择')}.disabled`)
+  await evaluate(`${pickButton('确认选择')}.click()`)
+  await until(`${trigger}.textContent.includes('其他实体流程')`)
+  await evaluate(applyConfiguration)
+  const replacedCase = JSON.parse(await evaluate('calledTest.persisted("legacyCase")'))
+  assert.equal(replacedCase.calledElement, 'other_process')
+  assert.equal(replacedCase.callActivityType, 'bpmn')
   assert.deepEqual(errors,[])
-  console.log('PASS: 子流程转换、外围连线、撤销/重做、旧配置兼容、记录来源校验')
+  console.log('PASS: 子流程弹窗、手动 Key、转换与撤销、保留历史绑定、旧案例调用重新选择 BPMN')
 } finally {
   ws?.close()
   if (browser && browser.exitCode === null) {

@@ -1,15 +1,24 @@
 package com.workflow.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.workflow.admin.authorization.application.CurrentUserRoleService;
 import com.workflow.admin.extension.action.api.response.FlowActionHandlerOption;
 import com.workflow.admin.extension.action.application.FlowActionCatalogService;
 import com.workflow.admin.extension.catalog.application.ExtensionCatalogService;
 import com.workflow.admin.extension.person.application.PersonResolverCatalogService;
+import com.workflow.admin.extension.person.infrastructure.persistence.mapper.PersonResolverDefinitionMapper;
+import com.workflow.admin.extension.person.infrastructure.persistence.record.PersonResolverDefinition;
+import com.workflow.contracts.process.assignment.model.PersonResolveUsage;
+import com.workflow.contracts.process.assignment.model.PersonResolverDescriptor;
+import com.workflow.contracts.process.assignment.spi.PersonResolverProvider;
 import com.workflow.port.entity.UiExtensionCatalogPort;
 import com.workflow.contracts.entity.ui.spi.UiActionCommandPlanProvider;
 import com.workflow.contracts.entity.ui.spi.UiDataSourceProvider;
 import com.workflow.contracts.extension.ExtensionImplementationOrigin;
+import com.workflow.contracts.process.action.spi.FlowActionProvider;
 import com.workflow.port.entity.model.ui.UiExtensionCatalogItem;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.ApplicationContext;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -23,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.any;
 
 /**
  * 扩展目录实体范围过滤测试。
@@ -62,6 +72,75 @@ class ExtensionCatalogServiceTest {
         assertEquals(0, service.flowActionOptions("process-b", null, 1, 10).getTotal());
         assertEquals(100, service.options("FLOW_ACTION", null, 200, "process-a", null, null).size());
         assertThrows(IllegalArgumentException.class, () -> service.flowActionOptions(" ", null, 1, 10));
+    }
+
+    @Test
+    void filtersSlaHandlersBeforePagingAndSupportsExactHandlerLookup() {
+        var flowActions = mock(FlowActionCatalogService.class);
+        var regular = flowAction(1);
+        regular.setBeanName("regularAction");
+        var slaOnly = flowAction(2);
+        slaOnly.setBeanName("slaAction");
+        slaOnly.setSupportedTriggerTimings(Set.of(FlowActionProvider.TASK_SLA_TIMING));
+        slaOnly.setSupportedExecutionModes(Set.of("AFTER_COMMIT"));
+        var both = flowAction(3);
+        both.setBeanName("sharedAction");
+        both.setSupportedTriggerTimings(Set.of(FlowActionProvider.TASK_SLA_TIMING, "TASK_CREATED"));
+        both.setSupportedExecutionModes(Set.of("AFTER_COMMIT"));
+        var syncOnly = flowAction(4);
+        syncOnly.setSupportedTriggerTimings(Set.of(FlowActionProvider.TASK_SLA_TIMING));
+        syncOnly.setSupportedExecutionModes(Set.of("IN_TRANSACTION"));
+        when(flowActions.listVisible("process-a")).thenReturn(List.of(regular, slaOnly, both, syncOnly));
+        var service = new ExtensionCatalogService(flowActions, mock(PersonResolverCatalogService.class),
+                mock(UiExtensionCatalogPort.class), mock(ObjectProvider.class), mock(ObjectProvider.class),
+                mock(ObjectProvider.class));
+
+        assertEquals(2, service.flowActionOptions("process-a", null, 1, 1, true, null).getTotal());
+        assertEquals(List.of("action-002"), service.flowActionOptions(
+                "process-a", null, 1, 10, true, slaOnly.getBeanName())
+                .getRecords().stream().map(item -> item.getKey()).toList());
+        assertEquals(0, service.flowActionOptions("process-a", null, 1, 10, true, regular.getBeanName()).getTotal());
+        assertEquals(2, service.flowActionOptions("process-a", null, 1, 10).getTotal());
+    }
+
+    @Test
+    void paginatesOnlyEnabledResolversThatDeclareTheSlaActionUsage() {
+        var definitions = mock(PersonResolverDefinitionMapper.class);
+        var context = mock(ApplicationContext.class);
+        Map<String, PersonResolverProvider> providers = new java.util.LinkedHashMap<>();
+        List<PersonResolverDefinition> registered = new ArrayList<>();
+        Map<String, Set<PersonResolveUsage>> usages = Map.of(
+                "legacy", Set.of(),
+                "transferA", Set.of(PersonResolveUsage.SLA_TRANSFER),
+                "transferB", Set.of(PersonResolveUsage.SLA_TRANSFER),
+                "transferDisabled", Set.of(PersonResolveUsage.SLA_TRANSFER),
+                "addSign", Set.of(PersonResolveUsage.SLA_ADD_SIGN));
+        usages.forEach((code, supported) -> {
+            var provider = mock(PersonResolverProvider.class);
+            when(provider.descriptor()).thenReturn(new PersonResolverDescriptor(
+                    code, code, "", 1, 1, supported, Map.of(), false));
+            providers.put(code, provider);
+            var definition = new PersonResolverDefinition();
+            definition.setId(code);
+            definition.setResolverCode(code);
+            definition.setDisplayName(code);
+            definition.setEnabled(!"transferDisabled".equals(code));
+            registered.add(definition);
+        });
+        when(context.getBeansOfType(PersonResolverProvider.class)).thenReturn(providers);
+        when(definitions.selectList(any())).thenReturn(registered);
+        var resolvers = new PersonResolverCatalogService(
+                definitions, context, new ObjectMapper(), mock(CurrentUserRoleService.class));
+        var service = new ExtensionCatalogService(mock(FlowActionCatalogService.class), resolvers,
+                mock(UiExtensionCatalogPort.class), mock(ObjectProvider.class), mock(ObjectProvider.class),
+                mock(ObjectProvider.class));
+
+        var page = service.personResolverOptions("SLA_TRANSFER", "transfer", null, 2, 1);
+        assertEquals(2, page.getTotal());
+        assertEquals("transferB", page.getRecords().get(0).getKey());
+        assertEquals(0, service.personResolverOptions("SLA_TRANSFER", null, "legacy", 1, 1).getTotal());
+        assertEquals("addSign", service.personResolverOptions("SLA_ADD_SIGN", null, "addSign", 1, 1)
+                .getRecords().get(0).getKey());
     }
 
     @Test

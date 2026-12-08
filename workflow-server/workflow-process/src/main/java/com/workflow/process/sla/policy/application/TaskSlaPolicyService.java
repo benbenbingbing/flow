@@ -141,9 +141,22 @@ public class TaskSlaPolicyService {
             policyMapper.insert(policy);
         } else {
             policyMapper.updateById(policy);
-            stepMapper.deleteByPolicyId(policy.getId());
         }
-        saveSteps(policy.getId(), request.escalationSteps());
+        if (request.escalationSteps() != null) {
+            // 旧格式迁移包仍可导入动作。计时策略页面省略该字段时保留历史规则，供存量节点转换。
+            if (!createVersion) {
+                stepMapper.deleteByPolicyId(policy.getId());
+            }
+            saveSteps(policy.getId(), request.escalationSteps());
+        } else if (createVersion && existing != null) {
+            saveSteps(policy.getId(), snapshot(existing).escalationSteps().stream()
+                    .map(step -> new TaskSlaPolicySaveRequest.EscalationStepRequest(
+                            step.stepName(), step.metricType(), step.triggerType(),
+                            step.offsetMinutes(), step.repeatIntervalMinutes(),
+                            step.maxExecutions(), step.actionType(), step.templateCode(),
+                            step.recipientConfigJson(), step.targetConfigJson()))
+                    .toList());
+        }
         return get(policy.getId());
     }
 

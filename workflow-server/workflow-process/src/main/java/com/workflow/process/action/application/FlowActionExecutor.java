@@ -72,7 +72,7 @@ public class FlowActionExecutor {
             FlowActionContext context = buildContext(
                     action, event, idempotencyKey);
             // 参数先按触发快照解析，再覆盖明确声明的前置结果引用；不隐式读取运行态变量。
-            if (StringUtils.hasText(action.getParamsJson())) {
+            if (event.getTaskSla() == null && StringUtils.hasText(action.getParamsJson())) {
                 try {
                     var params = objectMapper.readTree(action.getParamsJson());
                     var fields = params.fields();
@@ -197,6 +197,7 @@ public class FlowActionExecutor {
                 event.getTriggerTiming(), action.getExecutionMode(), action.getFailurePolicy());
         ctx.setBusinessOperation(event.getBusinessOperation());
         ctx.setTaskKind(event.getTaskKind());
+        ctx.setTaskSla(event.getTaskSla());
         ctx.setSourceTaskId(event.getSourceTaskId());
         ctx.setSubmittedFormData(com.workflow.port.process.model.ProcessValues.snapshot(event.getSubmittedFormData()));
         ctx.setOperationParameters(com.workflow.port.process.model.ProcessValues.snapshot(event.getOperationParameters()));
@@ -231,7 +232,7 @@ public class FlowActionExecutor {
         ctx.setFailurePolicy(action.getFailurePolicy());
         ctx.setVariablesSnapshot(event.getVariables());
         ctx.setExtraParams(
-                resolveExtraParams(action.getParamsJson(), event.getVariables()));
+                resolveExtraParams(action.getParamsJson(), event.getVariables(), event.getTaskSla() == null));
         return ctx;
     }
 
@@ -240,10 +241,12 @@ public class FlowActionExecutor {
      *
      * @param paramsJson 参数 JSON 字符串
      * @param variables  流程变量集合
+     * @param resolveVariables 普通流程动作允许精确变量引用，SLA 参数保留发布时校验的字面值
      * @return 解析后的参数 map；未配置参数时返回空 map
      * @throws IllegalArgumentException JSON 无法解析，或参数包含不支持的变量引用表达式
      */
-    private Map<String, Object> resolveExtraParams(String paramsJson, Map<String, Object> variables) {
+    private Map<String, Object> resolveExtraParams(
+            String paramsJson, Map<String, Object> variables, boolean resolveVariables) {
         Map<String, Object> params = new HashMap<>();
         if (!StringUtils.hasText(paramsJson)) {
             return params;
@@ -253,7 +256,7 @@ public class FlowActionExecutor {
             for (Map.Entry<String, Object> entry : raw.entrySet()) {
                 Object value = entry.getValue();
                 // 仅允许精确变量引用。表达式求值会扩大为服务器代码执行能力。
-                if (value instanceof String) {
+                if (resolveVariables && value instanceof String) {
                     String str = (String) value;
                     if (str.startsWith("${") && str.endsWith("}")) {
                         String variableName = str.substring(2, str.length() - 1);

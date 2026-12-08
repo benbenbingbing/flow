@@ -9,6 +9,9 @@ export const extensionCatalogApi = {
   },
   flowActionOptions(params) {
     return request.get('/extension-catalog/flow-action-options', { params })
+  },
+  personResolverOptions(params) {
+    return request.get('/extension-catalog/person-resolver-options', { params })
   }
 }
 

@@ -47,6 +47,8 @@ class PersonResolverRuntimeSecurityTest {
 
         when(registrations.isEnabled("securityResolver")).thenReturn(true);
         assertTrue(service.supportsConfigured("securityResolver", PersonResolveUsage.ASSIGNEE));
+        assertFalse(service.supportsConfigured("securityResolver", PersonResolveUsage.SLA_TRANSFER));
+        assertFalse(service.supportsConfigured("securityResolver", PersonResolveUsage.SLA_ADD_SIGN));
     }
 
     @Test

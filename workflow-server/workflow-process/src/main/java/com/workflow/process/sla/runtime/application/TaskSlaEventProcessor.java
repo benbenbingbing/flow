@@ -8,8 +8,11 @@ import com.workflow.admin.identity.user.infrastructure.persistence.record.SysUse
 import com.workflow.admin.organization.infrastructure.persistence.mapper.SysOrganizationMapper;
 import com.workflow.admin.organization.infrastructure.persistence.record.SysOrganization;
 import com.workflow.admin.security.context.UserContext;
+import com.workflow.contracts.process.assignment.model.PersonResolveRequest;
+import com.workflow.contracts.process.assignment.model.PersonResolveUsage;
 import com.workflow.port.system.SysUserLookupPort;
 import com.workflow.core.error.ForbiddenException;
+import com.workflow.process.assignment.application.PersonResolverRuntimeService;
 import com.workflow.process.cc.application.ProcessCcNotificationPublisher;
 import com.workflow.process.cc.application.ProcessCcService;
 import com.workflow.process.cc.infrastructure.persistence.mapper.ProcessCcRecordMapper;
@@ -35,6 +38,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * 执行调度器已认领的 SLA 到期与升级事件。
@@ -59,6 +63,8 @@ public class TaskSlaEventProcessor {
     private final SysUserMapper userMapper;
     private final SysOrganizationMapper organizationMapper;
     private final SysUserLookupPort identityDirectory;
+    private final PersonResolverRuntimeService personResolverRuntimeService;
+    private final TaskSlaCustomActionService customActions;
     private final ObjectMapper objectMapper;
 
     /**
@@ -81,12 +87,18 @@ public class TaskSlaEventProcessor {
                 || event.getLeaseToken() != leaseToken) {
             return;
         }
+        boolean customAction = TaskSlaCustomActionService.ACTION_TYPE.equals(event.getActionType());
         try {
             ProcessTaskSla sla = slaMapper.findByTaskId(event.getTaskId());
             if (skip(sla, event)) {
                 success(event, ownerId, leaseToken, Map.of(
                         "skipped", true,
                         "reason", skipReason(sla, event)));
+                return;
+            }
+            // 自定义处理器可能写业务数据，成功状态随处理器事务一起提交。
+            if (customAction) {
+                customActions.execute(event, sla, ownerId, leaseToken);
                 return;
             }
             Map<String, Object> result = execute(event, sla);
@@ -96,9 +108,10 @@ public class TaskSlaEventProcessor {
                     ? 0 : event.getAttempts();
             int maxRetries = event.getMaxRetries() == null
                     ? 5 : event.getMaxRetries();
-            // 节点开关拒绝属于确定性策略结果，重试不会改变权限，直接结束事件以免反复告警。
+            // 内置动作沿用原重试规则，自定义处理器须显式承诺按事件幂等键去重。
             boolean dead = exception instanceof ForbiddenException
-                    || attempts + 1 >= maxRetries;
+                    || attempts + 1 >= maxRetries
+                    || (customAction && !customActions.canRetry(event));
             // 临时失败指数退避并封顶；确定性的节点权限拒绝直接 DEAD，避免无效重试。
             long retrySeconds = Math.min(
                     1800L,
@@ -141,6 +154,7 @@ public class TaskSlaEventProcessor {
                     event,
                     sla,
                     recipients(event, sla, true, false));
+            // 已发布流程与队列仍有此动作，后续发布会清除旧版上级规则。
             case "NOTIFY_MANAGER" -> notifyUsers(
                     event,
                     sla,
@@ -221,15 +235,15 @@ public class TaskSlaEventProcessor {
     private Map<String, Object> transfer(
             ProcessTaskSlaEvent event,
             ProcessTaskSla sla) {
-        String target = firstTarget(event, sla);
-        if (!StringUtils.hasText(target)) {
-            throw new IllegalArgumentException("SLA转办目标不能为空");
-        }
         Task task = requireActiveTask(event.getTaskId());
         // SLA 自动升级同样属于转办，必须在修改 Flowable 办理人之前通过节点总开关。
         nodeOperationCapabilityService.requireConfiguredAllowed(
                 task.getId(),
                 NodeOperationPolicy.Operation.TRANSFER);
+        String target = transferTarget(event, sla);
+        if (!StringUtils.hasText(target)) {
+            throw new IllegalArgumentException("SLA转办目标不能为空");
+        }
         flowableTaskService.setAssignee(task.getId(), target);
         processTaskService.transferTask(
                 task.getId(),
@@ -256,7 +270,15 @@ public class TaskSlaEventProcessor {
         Map<String, Object> target = nested(
                 event,
                 "targetConfigJson");
-        List<String> userIds = stringList(target.get("userIds"));
+        List<String> userIds;
+        if (target.get("personResolver") instanceof Map<?, ?> resolver) {
+            userIds = resolveCustomUsers(event, sla, resolver, PersonResolveUsage.SLA_ADD_SIGN);
+            if (userIds.isEmpty()) {
+                throw new IllegalArgumentException("SLA 加签人员接口至少须返回一名可用用户");
+            }
+        } else {
+            userIds = stringList(target.get("userIds"));
+        }
         if (userIds.isEmpty()
                 && "MANAGER".equalsIgnoreCase(
                         string(target.get("targetType")))) {
@@ -332,11 +354,41 @@ public class TaskSlaEventProcessor {
                     .filter(StringUtils::hasText)
                     .forEach(result::add);
         }
+        if (recipient.get("personResolver") instanceof Map<?, ?> resolver) {
+            result.addAll(resolveCustomUsers(event, sla, resolver, PersonResolveUsage.SLA_RECIPIENT));
+        }
         return result.stream().filter(StringUtils::hasText).toList();
     }
 
     /**
-     * 根据当前办理人的部门或组织找到负责人，供主管通知和主管目标动作使用。
+     * 按当前动作的用途校验并调用人员接口，再把启用用户的用户名转换成待办和通知所需的用户 ID。
+     * 接口收取触发事件对应的任务上下文、节点参数和稳定事件键。
+     */
+    private List<String> resolveCustomUsers(
+            ProcessTaskSlaEvent event, ProcessTaskSla sla, Map<?, ?> resolver, PersonResolveUsage usage) {
+        String code = string(resolver.get("resolverCode"));
+        personResolverRuntimeService.requireConfigured(code, usage);
+        Map<String, Object> variables = flowableTaskService.getVariables(sla.getTaskId());
+        return personResolverRuntimeService.resolveUsernames(code, new PersonResolveRequest(
+                        1, string(variables.get("traceId")), event.getIdempotencyKey(), usage,
+                        string(variables.get("processConfigId")), sla.getProcessDefinitionId(),
+                        sla.getProcessInstanceId(), sla.getBusinessKey(), sla.getNodeId(), sla.getNodeName(),
+                        sla.getTaskId(), sla.getEntityCode(), sla.getEntityDataId(),
+                        defaultText(string(variables.get("startUserId")), string(variables.get("initiator"))),
+                        sla.getCurrentAssigneeId(), variables, objectMap(variables.get("entityData")),
+                        objectMap(resolver.get("extraParams"))))
+                .stream().map(userMapper::selectByUsername).filter(Objects::nonNull)
+                .map(SysUser::getId).filter(StringUtils::hasText).distinct().toList();
+    }
+
+    private Map<String, Object> objectMap(Object value) {
+        return value instanceof Map<?, ?>
+                ? objectMapper.convertValue(value, new TypeReference<Map<String, Object>>() {})
+                : Map.of();
+    }
+
+    /**
+     * 根据当前办理人的部门或组织找到负责人，供已发布的旧版 SLA 动作继续执行。
      *
      * @param sla 所属 SLA，通过当前办理人定位其部门或组织负责人
      * @return 可用于主管通知或目标动作的负责人 ID 列表
@@ -366,17 +418,25 @@ public class TaskSlaEventProcessor {
     }
 
     /**
-     * 自动转办只接受单一目标；优先显式 userId，再取列表首位或主管。
+     * 动态转办要求唯一的可用用户，防止多人结果引发不确定的改派。
+     * 固定配置沿用显式 userId、旧版名单首位或主管的优先级。
      *
      * @param event 转办事件，提供显式目标或候选用户列表
      * @param sla 所属 SLA，主管目标需要据当前办理人解析
      * @return 首个可用目标 ID；未配置时为 null
      */
-    private String firstTarget(
+    private String transferTarget(
             ProcessTaskSlaEvent event,
             ProcessTaskSla sla) {
         Map<String, Object> target =
                 nested(event, "targetConfigJson");
+        if (target.get("personResolver") instanceof Map<?, ?> resolver) {
+            List<String> resolved = resolveCustomUsers(event, sla, resolver, PersonResolveUsage.SLA_TRANSFER);
+            if (resolved.size() != 1) {
+                throw new IllegalArgumentException("SLA 转办人员接口必须返回且仅返回一名可用用户");
+            }
+            return resolved.get(0);
+        }
         String userId = string(target.get("userId"));
         if (StringUtils.hasText(userId)) {
             return userId;

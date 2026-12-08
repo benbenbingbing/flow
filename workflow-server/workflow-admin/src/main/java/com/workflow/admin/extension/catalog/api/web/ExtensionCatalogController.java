@@ -93,6 +93,8 @@ public class ExtensionCatalogController {
      * @param keyword 可选的搜索关键字，例如动作名称或编码
      * @param pageNum 从 1 开始的页码
      * @param pageSize 每页最多返回的条目数
+     * @param taskSla 查询节点 SLA 可用的动作处理器
+     * @param handlerCode 按处理器编码精确匹配，可为空
      * @return 匹配条目的当前页及总数
      */
     @GetMapping("/flow-action-options")
@@ -100,8 +102,21 @@ public class ExtensionCatalogController {
             @RequestParam String processConfigId,
             @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "1") int pageNum,
+            @RequestParam(defaultValue = "10") int pageSize,
+            @RequestParam(defaultValue = "false") boolean taskSla,
+            @RequestParam(required = false) String handlerCode) {
+        return Result.success(service.flowActionOptions(processConfigId, keyword, pageNum, pageSize, taskSla, handlerCode));
+    }
+
+    /** 返回绑定场景下可用的人员接口，供弹窗搜索或按编码回显现有选择。 */
+    @GetMapping("/person-resolver-options")
+    public Result<PageResult<ExtensionCatalogItem>> personResolverOptions(
+            @RequestParam String usage,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String resolverCode,
+            @RequestParam(defaultValue = "1") int pageNum,
             @RequestParam(defaultValue = "10") int pageSize) {
-        return Result.success(service.flowActionOptions(processConfigId, keyword, pageNum, pageSize));
+        return Result.success(service.personResolverOptions(usage, keyword, resolverCode, pageNum, pageSize));
     }
 
     /**

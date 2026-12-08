@@ -57,16 +57,16 @@ public class TaskSlaPolicyController {
     }
 
     /**
-     * 从请求创建草稿策略；升级步骤和计时口径由服务层统一校验。
+     * 从请求创建计时策略草稿；历史升级步骤仅由旧迁移包导入。
      *
-     * @param request 新策略的时限、暂停规则和升级步骤
+     * @param request 新策略的时限和暂停规则
      * @return 保存后的草稿详情
      */
     @PostMapping
     @RequiresPermission("process:sla-policy:manage")
     public Result<TaskSlaPolicyDTO> create(
             @RequestBody TaskSlaPolicySaveRequest request) {
-        return Result.success(service.save(null, request));
+        return Result.success(service.save(null, request.timingOnly()));
     }
 
     /**
@@ -81,7 +81,7 @@ public class TaskSlaPolicyController {
     public Result<TaskSlaPolicyDTO> update(
             @PathVariable String id,
             @RequestBody TaskSlaPolicySaveRequest request) {
-        return Result.success(service.save(id, request));
+        return Result.success(service.save(id, request.timingOnly()));
     }
 
     /**

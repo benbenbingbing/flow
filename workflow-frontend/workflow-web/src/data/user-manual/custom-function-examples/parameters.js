@@ -39,6 +39,26 @@ const listActionContext = [
   ['refresh()', '宿主提供的列表刷新函数，可等待刷新完成。', 'await refresh?.()']
 ]
 
+const slaActionContext = [
+  ['context.getTaskId() / getElementId() / getProcessInstanceId()', '宿主提供待办 ID、BPMN 节点 ID 和流程实例 ID。', '"task-101" / "Task_Review" / "proc-101"'],
+  ['context.getEntityCode() / getEntityDataId()', '流程绑定的实体编码和记录 ID，业务动作可据此定位记录。', '"work_order" / "order-101"'],
+  ['context.getTaskSla().metricType() / triggerType()', '当前规则的 SLA 指标及相对截止时间的触发方式。', '"COMPLETION" / "AFTER_DUE"'],
+  ['context.getTaskSla().dueAt() / triggerAt()', '指标截止时刻和本轮的计划触发时刻，类型都是 Instant。', '2026-01-15T10:00:00Z / 2026-01-15T10:30:00Z'],
+  ['context.getTaskSla().executionNo() / maxExecutions()', '本次是计划中的第几轮，以及规则设置的总轮数。失败重试保留原轮次。', '1 / 2'],
+  ['context.getIdempotencyKey()', '同一轮失败重试使用同一幂等键，可用于业务副作用去重。', '"task-sla:sla-101:v1:COMPLETION:node-1:1"'],
+  ['context.getTaskAssignee() / getVariablesSnapshot()', '执行时的当前办理人和任务可见流程变量。', '"user-101" / {"region":"east"}']
+]
+
+function slaTargetParameters(usage, parameter) {
+  return [
+    parameter,
+    ['request.usage() / idempotencyKey()', '由当前 SLA 动作确定用途。事件重试时幂等键保持一致。', `${usage} / "task-sla:sla-101:v1:COMPLETION:node-1:1"`],
+    ['request.taskId() / nodeId() / processInstanceId()', '触发规则的任务、节点和流程实例。', '"task-101" / "Task_Review" / "proc-101"'],
+    ['request.entityCode() / entityDataId()', '关联的实体和业务记录，可按业务信息选择目标人员。', '"work_order" / "order-101"'],
+    ['request.operatorId() / variables()', '执行时的办理人 ID 和任务可见流程变量。', '"u-101" / {"region":"east"}']
+  ]
+}
+
 const formEventParameters = Object.fromEntries(Object.entries(formEventDetails)
   .filter(([, details]) => !details.example)
   .map(([code, { inputs, alternative }]) => [code, alternative
@@ -88,6 +108,26 @@ export default {
     ['request.multiInstance() / processConfigId()', '发布时由平台传入多实例标记和流程配置 ID。', 'false / "config-101"'],
     ['request.nodeId() / initiatorId()', '运行时解析取得 BPMN 节点 ID 和流程发起人 ID。', '"Task_Review" / "u-123"']
   ],
+  slaAction: [
+    ['context.getExtraParams().get("targetStatus")', '页面「动作参数」填写的目标状态，发布时校验并保存。', '"ESCALATED"'],
+    ...slaActionContext
+  ],
+  typedSlaAction: [
+    ['params.targetStatus()', '平台把页面「动作参数」转换为 Parameters，并作为第二个参数传入。', '"ESCALATED"'],
+    ...slaActionContext
+  ],
+  slaRecipient: [
+    ['request.extraParams().get("includeInitiator")', '节点选中此人员接口后，通过「提醒流程发起人」开关传入。', 'true'],
+    ['request.usage() / idempotencyKey()', 'SLA 人员用途和本次动作事件的幂等键。同一事件重试沿用该键。', 'SLA_RECIPIENT / "task-sla:sla-101:v1:COMPLETION:node-1:1"'],
+    ['request.taskId() / nodeId() / processInstanceId()', '当前待办、节点和流程实例，由 SLA 事件提供。', '"task-101" / "Task_Review" / "proc-101"'],
+    ['request.operatorId() / initiatorId()', 'operatorId 在此用途下表示事件执行时的当前办理人，initiatorId 来自流程发起变量。', '"user-102" / "user-101"'],
+    ['request.entityCode() / entityDataId()', '关联实体及记录标识，可用于读取本次业务数据。', '"work_order" / "order-101"'],
+    ['request.variables() / entityData()', '动作触发时的任务可见变量。entityData 读取同名变量，缺失时为空对象。', '{"region":"east"} / {}']
+  ],
+  slaTransfer: slaTargetParameters('SLA_TRANSFER',
+    ['request.extraParams().get("username")', '来自规则中的「转办用户名」。', '"alice"']),
+  slaAddSign: slaTargetParameters('SLA_ADD_SIGN',
+    ['request.extraParams().get("usernames")', '来自规则中的「加签用户名列表」。', '["alice","bob"]']),
   flowCondition: [
     ['request.extraParams().get("variableName")', '在连线条件接口的附加参数中指定要判断的变量名。', '"businessApproved"'],
     ['request.variables()', '本次条件计算时的流程变量。示例要求变量值为布尔 true。', '{"businessApproved":true}'],

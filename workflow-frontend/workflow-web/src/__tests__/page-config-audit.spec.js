@@ -2088,7 +2088,8 @@ for (const marker of [
   "import { processApi } from '@/api/process'",
   'processApi.getPublishedList()',
   "String(process.id || '') !== String(props.processId || '')",
-  'allow-create',
+  '<CalledProcessPicker',
+  ':allow-manual-key=',
   ':loading="subProcessesLoading"'
 ].forEach((marker) => {
   assert.ok(nodeConfigPanel.includes(marker), `调用活动缺少真实已发布子流程选择能力: ${marker}`)

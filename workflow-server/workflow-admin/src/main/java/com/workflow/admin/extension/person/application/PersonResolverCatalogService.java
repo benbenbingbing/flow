@@ -20,12 +20,14 @@ import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * 扫描并维护统一人员解析器目录。
@@ -51,18 +53,33 @@ public class PersonResolverCatalogService {
             String usage,
             String keyword,
             Integer limit) {
+        int max = limit == null ? 20 : Math.max(1, Math.min(limit, 100));
+        return selectable(usage, keyword).limit(max).toList();
+    }
+
+    /**
+     * 查询所有启用且支持当前用途的目录接口，供弹窗在过滤后计算分页总数。
+     *
+     * @param usage 人员接口用途，SLA 用途要求实现显式声明支持
+     * @param keyword 名称或编码关键字，可为空
+     * @return 匹配的可用人员接口
+     */
+    public List<PersonResolverOption> listSelectable(String usage, String keyword) {
+        return selectable(usage, keyword).toList();
+    }
+
+    private Stream<PersonResolverOption> selectable(String usage, String keyword) {
         String normalizedUsage = normalize(usage);
         String normalizedKeyword = normalize(keyword);
-        int max = limit == null ? 20 : Math.max(1, Math.min(limit, 100));
+        boolean explicit = Arrays.stream(PersonResolveUsage.values()).anyMatch(
+                value -> value.name().equals(normalizedUsage) && value.requiresExplicitSupport());
         return buildOptions(false).stream()
                 .filter(item -> Boolean.TRUE.equals(item.getAvailable()))
                 .filter(item -> Boolean.TRUE.equals(item.getEnabled()))
                 .filter(item -> !StringUtils.hasText(normalizedUsage)
-                        || item.getSupportedUsages().isEmpty()
+                        || (!explicit && item.getSupportedUsages().isEmpty())
                         || item.getSupportedUsages().contains(normalizedUsage))
-                .filter(item -> matchesKeyword(item, normalizedKeyword))
-                .limit(max)
-                .toList();
+                .filter(item -> matchesKeyword(item, normalizedKeyword));
     }
 
     /**

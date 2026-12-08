@@ -3,7 +3,7 @@
     <div class="page-header">
       <div>
         <h2>SLA 策略</h2>
-        <p>定义首次响应、办结时限以及受控提醒和升级动作。</p>
+        <p>定义首次响应、办结时限和计时规则。提醒与升级在流程的用户任务节点配置。</p>
       </div>
       <el-button type="primary" :icon="Plus" @click="openCreate">新建策略</el-button>
     </div>
@@ -130,89 +130,6 @@
           </el-form-item>
         </div>
 
-        <section class="editor-section">
-          <div class="section-header">
-            <div>
-              <h3>提醒与升级</h3>
-              <span>仅允许提醒、上级/关注人知会、转办和加签，不提供自动通过或驳回。</span>
-            </div>
-            <el-button :icon="Plus" @click="addStep">添加步骤</el-button>
-          </div>
-          <el-table :data="form.escalationSteps" border>
-            <el-table-column label="步骤名称" min-width="150">
-              <template #default="{ row }"><el-input v-model="row.stepName" /></template>
-            </el-table-column>
-            <el-table-column label="指标" width="120">
-              <template #default="{ row }">
-                <el-select v-model="row.metricType">
-                  <el-option label="首次响应" value="RESPONSE" />
-                  <el-option label="办结" value="COMPLETION" />
-                </el-select>
-              </template>
-            </el-table-column>
-            <el-table-column label="触发" width="130">
-              <template #default="{ row }">
-                <el-select v-model="row.triggerType">
-                  <el-option label="到期前" value="BEFORE_DUE" />
-                  <el-option label="到期时" value="AT_DUE" />
-                  <el-option label="到期后" value="AFTER_DUE" />
-                </el-select>
-              </template>
-            </el-table-column>
-            <el-table-column label="偏移分钟" width="120">
-              <template #default="{ row }"><el-input-number v-model="row.offsetMinutes" :min="0" /></template>
-            </el-table-column>
-            <el-table-column label="动作" width="150">
-              <template #default="{ row }">
-                <el-select v-model="row.actionType">
-                  <el-option label="提醒当前人" value="NOTIFY" />
-                  <el-option label="提醒上级" value="NOTIFY_MANAGER" />
-                  <el-option label="增加知会" value="ADD_CC" />
-                  <el-option label="自动转办" value="TRANSFER" />
-                  <el-option label="自动加签" value="ADD_SIGN" />
-                </el-select>
-              </template>
-            </el-table-column>
-            <el-table-column label="执行次数" width="110">
-              <template #default="{ row }"><el-input-number v-model="row.maxExecutions" :min="1" :max="20" /></template>
-            </el-table-column>
-            <el-table-column label="间隔分钟" width="120">
-              <template #default="{ row }"><el-input-number v-model="row.repeatIntervalMinutes" :min="1" /></template>
-            </el-table-column>
-            <el-table-column label="动作配置" min-width="210">
-              <template #default="{ row }">
-                <el-input
-                  v-model="row.targetConfigJson"
-                  type="textarea"
-                  :rows="2"
-                  placeholder='如 {"targetType":"MANAGER"}'
-                />
-              </template>
-            </el-table-column>
-            <el-table-column label="接收人配置" min-width="240">
-              <template #default="{ row }">
-                <el-input
-                  v-model="row.recipientConfigJson"
-                  type="textarea"
-                  :rows="2"
-                  placeholder='如 {"includeAssignee":true,"channels":["IN_APP"]}'
-                />
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" width="64" align="center" fixed="right">
-              <template #default="{ $index }">
-                <el-button
-                  text
-                  circle
-                  :icon="Delete"
-                  aria-label="删除升级步骤"
-                  title="删除升级步骤"
-                  @click="form.escalationSteps.splice($index, 1)"
-                />
-              </template>
-            </el-table-column>
-          </el-table>
-        </section>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
@@ -223,8 +140,8 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
-import { Delete, Plus } from '@element-plus/icons-vue'
+import { onMounted, reactive, ref } from 'vue'
+import { Plus } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import ConfigHelpLabel from '@/components/ConfigHelpLabel.vue'
 import { taskSlaPolicyApi } from '@/api/sla'
@@ -268,8 +185,7 @@ const emptyForm = () => ({
   completionTimeBasis: 'WORKING_TIME',
   allowManualPause: false,
   pauseOnProcessSuspend: true,
-  maxPauseMinutes: null,
-  escalationSteps: []
+  maxPauseMinutes: null
 })
 const form = reactive(emptyForm())
 
@@ -306,45 +222,16 @@ async function openEdit(row) {
     completionTimeBasis: policy.completionTimeBasis,
     allowManualPause: policy.allowManualPause,
     pauseOnProcessSuspend: policy.pauseOnProcessSuspend,
-    maxPauseMinutes: policy.maxPauseMinutes,
-    escalationSteps: (detail.snapshot.escalationSteps || []).map(item => ({
-      ...item,
-      recipientConfigJson: item.recipientConfigJson || '{}',
-      targetConfigJson: item.targetConfigJson || '{}'
-    }))
+    maxPauseMinutes: policy.maxPauseMinutes
   })
   editingId.value = row.id
   readonlyCode.value = true
   dialogVisible.value = true
 }
 
-function addStep() {
-  form.escalationSteps.push({
-    stepName: '',
-    metricType: 'COMPLETION',
-    triggerType: 'AT_DUE',
-    offsetMinutes: 0,
-    repeatIntervalMinutes: null,
-    maxExecutions: 1,
-    actionType: 'NOTIFY',
-    templateCode: '',
-    recipientConfigJson: '{"includeAssignee":true,"channels":["IN_APP"]}',
-    targetConfigJson: '{}'
-  })
-}
-
 async function save() {
   if (!form.policyCode || !form.policyName || !form.completionTargetMinutes) {
     ElMessage.warning('请填写策略编码、名称和办结目标')
-    return
-  }
-  try {
-    form.escalationSteps.forEach(step => {
-      JSON.parse(step.recipientConfigJson || '{}')
-      JSON.parse(step.targetConfigJson || '{}')
-    })
-  } catch {
-    ElMessage.warning('升级步骤的 JSON 配置格式不正确')
     return
   }
   saving.value = true
@@ -389,11 +276,8 @@ onMounted(load)
 .page { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
 .page-header h2 { margin: 0 0 6px; font-size: 24px; }
-.page-header p, .section-header span { margin: 0; color: #64748b; font-size: 13px; }
+.page-header p { margin: 0; color: #64748b; font-size: 13px; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }
-.editor-section { margin-top: 18px; }
-.section-header { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 10px; }
-.section-header h3 { margin: 0 0 4px; font-size: 16px; }
 @media (max-width: 760px) {
   .form-grid { grid-template-columns: 1fr; }
   .page-header { align-items: stretch; flex-direction: column; }

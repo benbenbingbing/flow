@@ -971,7 +971,8 @@ function slaActionText(action) {
     NOTIFY_MANAGER: '提醒上级',
     ADD_CC: '增加知会',
     TRANSFER: '自动转办',
-    ADD_SIGN: '自动加签'
+    ADD_SIGN: '自动加签',
+    CUSTOM_ACTION: '自定义动作'
   })[action] || action
 }
 

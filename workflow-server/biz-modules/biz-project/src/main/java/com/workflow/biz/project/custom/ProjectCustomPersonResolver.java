@@ -46,7 +46,8 @@ public class ProjectCustomPersonResolver
                     "按 userKeys 返回人员；未配置时可回退流程发起人。",
                     1,
                     1,
-                    Set.of(PersonResolveUsage.values()),
+                    Set.of(PersonResolveUsage.ASSIGNEE, PersonResolveUsage.CANDIDATE,
+                            PersonResolveUsage.MULTI_INSTANCE, PersonResolveUsage.CC),
                     Map.of(
                             "type", "object",
                             "properties", Map.of(

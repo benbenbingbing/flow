@@ -2,25 +2,30 @@ import { updateBpmnExtensionProperty } from './bpmnExtensionProperties.js'
 
 const registeredStacks = new WeakSet()
 
-/** 每次选中节点都建立独立表单，防止上一个调用节点的实体/参数配置串入当前节点。 */
+/** 为当前节点建立独立表单。实体绑定只从已保存配置恢复，供历史节点继续使用原记录。 */
 export function readCalledProcessConfig(businessObject, rawConfig) {
   const defaults = {
     calledElement: businessObject?.calledElement || '', callActivityType: 'bpmn',
-    inputParameters: '', outputParameters: '', businessKey: '',
-    entityBinding: rawConfig || businessObject?.calledElement ? '' : 'existing', entityRecordId: ''
+    inputParameters: '', outputParameters: '', businessKey: ''
   }
   return { ...defaults, ...(rawConfig ? JSON.parse(rawConfig) : {}) }
 }
 
-/** 与后端记录来源语法一致：只引用父流程变量或 Map 路径，不能执行方法。 */
+/** 识别旧案例配置，提示重新选择流程，避免把案例 Key 当成 BPMN 流程 Key 保存。 */
+export function isLegacyCaseCall(config) {
+  return String(config.callActivityType).toLowerCase() === 'cmmn'
+}
+
+/** 校验调用标识。历史实体绑定仍按后端约定校验，只接受父流程变量或 Map 路径。 */
 export function validateCalledProcessConfig(config) {
+  if (isLegacyCaseCall(config)) return '请重新选择已发布的 BPMN 流程'
   if (!config.calledElement?.trim()) return '请选择要调用的已有流程'
   if (config.entityBinding !== 'existing') return ''
   if (config.callActivityType !== 'bpmn') return '关联实体记录仅支持 BPMN 流程'
   let path = String(config.entityRecordId || '').trim()
   if (path.startsWith('${') && path.endsWith('}')) path = path.slice(2, -1).trim()
   if (!/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(path)) {
-    return '请选择记录 ID 来源字段，或填写 ${relatedRecordId} 形式的父流程参数'
+    return '历史子流程绑定的记录来源无效'
   }
   return ''
 }

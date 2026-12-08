@@ -2,6 +2,7 @@ package com.workflow.migration.application;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.workflow.contracts.process.assignment.model.PersonResolveUsage;
 import com.workflow.process.definition.application.BpmnExecutableContentValidator;
 import org.springframework.util.StringUtils;
 import org.w3c.dom.Attr;
@@ -98,7 +99,7 @@ final class ConfigMigrationAssignmentSupport {
                     for (int j = 0; j < properties.getLength(); j++) {
                         Element property = (Element) properties.item(j);
                         String name = property.getAttribute("name");
-                        if (!Set.of("assigneeConfig", "multiInstanceConfig").contains(name)) continue;
+                        if (!Set.of("assigneeConfig", "multiInstanceConfig", "slaConfig").contains(name)) continue;
                         String original = property.getAttribute("value");
                         Map<String, Object> config = read(original);
                         Map<String, Object> before = read(original);
@@ -163,7 +164,7 @@ final class ConfigMigrationAssignmentSupport {
     static String rewriteNodeConfig(String json, Map<String, Object> context, ReferenceMapper mapper) {
         if (!StringUtils.hasText(json)) return json;
         Map<String, Object> config = read(json);
-        for (String field : List.of("assigneeConfig", "multiInstanceConfig", "ccConfig", "nodeOperationPolicy")) {
+        for (String field : List.of("assigneeConfig", "multiInstanceConfig", "ccConfig", "nodeOperationPolicy", "slaConfig")) {
             Object nested = config.get(field);
             if (nested instanceof Map<?, ?> || nested instanceof String) {
                 Map<String, Object> assignment = nested instanceof String text ? read(text) : object(nested);
@@ -265,9 +266,51 @@ final class ConfigMigrationAssignmentSupport {
                 return operation;
             });
             if (config.containsKey("operations")) config.put("operations", operations);
+        } else if ("slaConfig".equals(name)) {
+            rewriteSlaActions(config, context, mapper);
         } else {
             rewriteAssignment(config, context, mapper);
         }
+    }
+
+    /** 节点动作随流程迁移。固定人员按用户 ID 映射，自定义参数仅按人员接口的契约处理。 */
+    private static void rewriteSlaActions(Map<String, Object> config,
+            Map<String, Object> context, ReferenceMapper mapper) {
+        if (!Boolean.TRUE.equals(config.get("enabled"))) return;
+        Map<String, Object> actionsOwner = config.containsKey("escalationSteps")
+                ? config : object(config.get("policySnapshot"));
+        if (!actionsOwner.containsKey("escalationSteps")) return;
+        List<Map<String, Object>> steps = maps(actionsOwner.get("escalationSteps"));
+        for (int i = 0; i < steps.size(); i++) {
+            Map<String, Object> step = steps.get(i);
+            for (String key : List.of("targetConfigJson", "recipientConfigJson")) {
+                if (!(step.get(key) instanceof String json) || !StringUtils.hasText(json)) continue;
+                Map<String, Object> location = at(context, "escalationSteps[" + i + "]." + key);
+                Map<String, Object> settings = read(json);
+                field(settings, "userId", "USER_ID", location, mapper);
+                field(settings, "userIds", "USER_ID", location, mapper);
+                if (settings.get("personResolver") instanceof Map<?, ?> source) {
+                    Map<String, Object> resolver = object(source);
+                    Map<String, Object> resolverContext = new LinkedHashMap<>(at(location, "personResolver"));
+                    PersonResolveUsage usage = "targetConfigJson".equals(key)
+                            ? switch (String.valueOf(step.get("actionType"))) {
+                                case "TRANSFER" -> PersonResolveUsage.SLA_TRANSFER;
+                                case "ADD_SIGN" -> PersonResolveUsage.SLA_ADD_SIGN;
+                                default -> PersonResolveUsage.SLA_RECIPIENT;
+                            }
+                            : PersonResolveUsage.SLA_RECIPIENT;
+                    resolverContext.put("usage", usage.name());
+                    resolverContext.put("assignmentMode", "DIRECT");
+                    resolverContext.put("multiInstance", false);
+                    resolverContext.put("extraParams", object(resolver.get("extraParams")));
+                    field(resolver, "resolverCode", "PERSON_RESOLVER", resolverContext, mapper);
+                    settings.put("personResolver", resolver);
+                }
+                if (!settings.equals(read(json))) step.put(key, write(settings));
+            }
+        }
+        actionsOwner.put("escalationSteps", steps);
+        if (actionsOwner != config) config.put("policySnapshot", actionsOwner);
     }
 
     /**

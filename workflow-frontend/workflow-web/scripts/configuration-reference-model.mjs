@@ -1229,7 +1229,6 @@ const KEY_GUIDANCE = Object.freeze({
   decisionRef: ['指定业务规则任务调用的 DMN 决策表键。', 'approvalLevelDecision', '运行到该节点时加载对应已部署决策定义。'],
   inputVariables: ['把流程变量映射为决策表输入名称。', '{"amount":"${amount}","dept":"${department}"}', '调用决策表前按映射构造输入上下文。'],
   mapDecisionResult: ['决定是否把决策结果中的字段展开为流程变量。', true, '开启后结果字段可被后续网关直接引用；关闭时只保留完整结果变量。'],
-  callActivityType: ['选择调用活动启动 BPMN 子流程还是 CMMN 案例。', 'bpmn', '引擎按类型解析被调用定义，类型与目标定义不匹配时发布或启动失败。'],
   inputParameters: ['配置父流程变量到被调用流程变量的输入映射。', '{"subProcessVar":"${parentVar}"}', '启动子流程时按映射初始化其变量。'],
   outputParameters: ['配置被调用流程结果回写父流程变量的映射。', '{"parentResult":"${subProcessResult}"}', '子流程结束后把结果写回父流程上下文。'],
   property: ['选择流程条件要读取的流程变量或实体字段。', 'amount', '网关流转时从该属性取值并与条件值比较。'],
@@ -1349,7 +1348,7 @@ const KEY_GUIDANCE = Object.freeze({
   businessFieldCode: ['选择用于解析业务归属部门或组织的实体字段编码。', 'applicant_dept_id', 'SLA 运行时从记录读取该字段，再匹配部门或组织日历。'],
   collectionResolverCode: ['选择运行时计算多实例办理人的受管理人员解析器。', 'projectApproverResolver', '创建多实例前调用该解析器生成去重后的人员集合。'],
   templateKey: ['选择发送任务使用的已注册消息模板键。', 'task_created_notice', '发送时加载模板并结合主题、正文或流程变量生成消息。'],
-  businessKey: ['设置调用活动传给子流程或案例的业务关联键表达式。', '${code}', '父子实例可通过解析后的业务键建立可追踪关联。'],
+  businessKey: ['设置调用活动传给子流程的业务关联键表达式。', '${code}', '父子实例可通过解析后的业务键建立可追踪关联。'],
   refListKey: ['选择实体引用控件打开的目标实体列表配置键。', 'project_picker', '点击选择时加载该列表的查询、权限、返回值和映射配置。'],
   targetEntityCode: ['选择列表按钮要打开的目标实体编码。', 'project', '运行时按该实体查找目标列表定义。'],
   targetListKey: ['选择列表按钮要打开的目标列表稳定键。', 'project_picker', '运行时加载该列表的已发布版本。'],
@@ -1389,7 +1388,7 @@ const KEY_GUIDANCE = Object.freeze({
 })
 
 const CONTROL_OVERRIDES = Object.freeze({
-  // 子流程来源会改变模型结构，实体绑定开关保存字符串枚举；不能套用通用开关说明或布尔示例。
+  // 子流程来源会改变模型结构，应用后才替换画布节点。
   'src/components/NodeConfigPanel.vue:subProcessSource': {
     label: '子流程来源',
     meaning: '选择保留当前内嵌节点，或将其转换为调用另一个已发布流程的调用活动。',
@@ -1397,22 +1396,6 @@ const CONTROL_OVERRIDES = Object.freeze({
     configureWhen: '需要复用独立发布的流程，并让父流程等待该流程结束后继续时选择调用已有流程。',
     skipWhen: '需要继续执行当前子流程内部节点时保留 embedded，无需配置被调用流程。',
     expectedEffect: '选择 existing 并应用到画布后，原内部节点被调用活动替代，节点 ID、外围连线和配置保留；转换可撤销，保存草稿后持久化。'
-  },
-  'src/components/NodeConfigPanel.vue:callForm.entityBinding': {
-    label: '关联实体记录',
-    meaning: '决定被调用的 BPMN 流程是否绑定其目标实体中一条尚未发起流程的已有记录；开启保存 existing，关闭保存空字符串。',
-    example: 'existing',
-    configureWhen: '父流程需要为另一条已有业务记录发起子流程，并使用该记录的表单、业务字段和状态规则时开启。',
-    skipWhen: '子流程只处理传入变量、不需要绑定业务记录时关闭；历史未开启的调用活动保持原行为。',
-    expectedEffect: '开启后要求目标流程唯一绑定一个实体，并按记录 ID 来源绑定已有记录；记录不存在或已有关联流程时当前流转事务回滚。'
-  },
-  'src/components/NodeConfigPanel.vue:callForm.entityRecordId': {
-    label: '记录 ID 来源',
-    meaning: '从父流程变量或 Map 路径读取目标实体记录的 ID，只支持字段路径，不执行方法或脚本。',
-    example: '${relatedRecordId}',
-    configureWhen: '开启关联实体记录后，选择存放目标记录 ID 的父实体字段，或填写父流程参数引用，如 ${relation.id}。',
-    skipWhen: '未开启关联实体记录时无需配置；开启后此项必填。',
-    expectedEffect: '启动子流程时解析该来源，并使用所选流程绑定的实体核验和绑定记录；非法来源在应用配置时被拦截，运行时无法解析或记录不合法则回滚。'
   },
   // 关系选择器保存完整路径，模板无法推导结构化示例；示例须与 V2 办理人解析契约一致。
   'src/components/NodeConfigPanel.vue:assigneeForm.entityUserReference': {

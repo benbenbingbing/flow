@@ -15,7 +15,7 @@ import java.util.List;
  * @param allowManualPause 人工暂停入口是否可用
  * @param pauseOnProcessSuspend 流程挂起时是否暂停任务计时
  * @param maxPauseMinutes 暂停上限；超过后从上限时刻继续累计剩余时间
- * @param escalationSteps 有序升级规则，后续由任务 SLA 运行时展开成独立事件
+ * @param escalationSteps 运行快照中的节点动作，旧版策略快照使用同一字段供兼容读取
  */
 public record TaskSlaPolicySnapshot(
         String policyCode,
@@ -29,6 +29,14 @@ public record TaskSlaPolicySnapshot(
         boolean pauseOnProcessSuspend,
         Integer maxPauseMinutes,
         List<EscalationStep> escalationSteps) {
+
+    /** 将节点规则和已选策略的计时口径合成运行快照，任务暂停恢复时仍可按同一规则重排。 */
+    public TaskSlaPolicySnapshot withEscalationSteps(List<EscalationStep> steps) {
+        return new TaskSlaPolicySnapshot(policyCode, policyName, version,
+                responseTargetMinutes, completionTargetMinutes, responseTimeBasis,
+                completionTimeBasis, allowManualPause, pauseOnProcessSuspend,
+                maxPauseMinutes, steps);
+    }
 
     /**
      * 一条升级步骤的发布配置。触发类型、偏移和重复次数决定事件时间，

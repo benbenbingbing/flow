@@ -1129,237 +1129,215 @@
             title="应用后使用所选流程替换内部节点，保留外部连线；可通过撤销恢复。" />
         </SettingsSection>
       </section>
-      <!-- 调用活动以调用流程为首组；内嵌子流程以子流程来源为首组，切换来源时仍将基本配置保留在第二位。 -->
-      <template v-for="group in isCallActivity ? ['call', 'basic'] : ['basic', 'call']" :key="group">
-        <!-- ========== 基本配置（所有节点都有） ========== -->
-        <section v-show="activeTab === 'basic'" v-if="group === 'basic'" class="config-section">
+      <!-- 内嵌子流程切换为调用活动后，父流程由引擎等待被调用流程结束再继续。 -->
+      <section v-if="(isCallActivity || (isSubProcess && subProcessSource === 'existing')) && activeTab === 'basic'" class="config-section">
+        <SettingsSection
+          title="调用流程"
+          description="调用另一个独立流程并配置参数映射"
+          :default-expanded="isCallActivity"
+          primary
+        >
+          <el-form :model="callForm" label-width="100px" size="small">
+          <el-form-item label="已有流程">
+            <template #label>
+              <ConfigHelpLabel label="已有流程" content="选择其他已发布流程，子流程结束后父流程继续执行。可调用绑定其他实体的流程。" />
+            </template>
+            <CalledProcessPicker
+              v-model="callForm.calledElement"
+              :processes="subProcesses"
+              :loading="subProcessesLoading"
+              :allow-manual-key="callForm.entityBinding !== 'existing' && !legacyCaseCall"
+              @update:model-value="callForm.callActivityType = 'bpmn'"
+            />
+          </el-form-item>
+
+          <el-alert v-if="legacyCaseCall" type="warning" :closable="false"
+            title="此节点保存了旧案例调用，请重新选择已发布的 BPMN 流程。" />
+
           <SettingsSection
-            title="基本配置"
-            description="查看节点标识，编辑画布名称和设计备注"
-            :default-expanded="!hasTypeSpecificCommonSection"
+            title="参数传递"
+            description="父流程与子流程之间的变量和业务键映射"
           >
-            <el-form :model="basicForm" label-width="100px" size="small">
-              <el-form-item label="节点ID">
-                <el-input v-model="basicForm.id" disabled />
-              </el-form-item>
+            <template #summary>
+              <el-tag size="small" type="info">
+                {{ callForm.inputParameters || callForm.outputParameters ? '已配置映射' : '未配置映射' }}
+              </el-tag>
+            </template>
 
-              <el-form-item label="节点名称">
-                <el-input v-model="basicForm.name" :placeholder="getNamePlaceholder()" />
-              </el-form-item>
-
-              <el-form-item v-if="supportsNodeCode" label="节点编码">
-                <template #label>
-                  <ConfigHelpLabel label="节点编码" content="供表单规则识别当前节点。同一流程内唯一，留空时表单读取空值。" />
-                </template>
-                <el-input v-model.trim="basicForm.code" placeholder="例如：finance_review" maxlength="64" clearable />
-              </el-form-item>
-
-              <template v-if="isUserTask">
-                <el-alert
-                  v-if="unresolvedNodeFormBinding"
-                  class="legacy-form-binding-alert"
-                  type="warning"
-                  :closable="false"
-                  show-icon
-                >
-                  <template #title>检测到无法识别的历史节点表单绑定</template>
-                  {{ unresolvedNodeFormBindingMessage }}。当前值将原样保留；只有主动选择“使用实体默认表单”或具体表单后才会清理。
-                </el-alert>
-
-                <el-form-item label="节点表单" class="node-form-item">
-                  <template #label>
-                    <ConfigHelpLabel label="节点表单" content="默认模式应用时绑定当前默认表单，发布时锁定其版本快照。自定义组件表单仍通过实体表单定义统一绑定。" />
-                  </template>
-                  <div class="node-form-controls">
-                    <el-select
-                      v-model="formConfig.entityFormId"
-                      placeholder="请选择节点表单"
-                      aria-label="节点表单"
-                      class="node-form-select"
-                      filterable
-                      :loading="nodeFormInitializing || entityFormsLoading"
-                      :disabled="!boundEntity"
-                      @change="onEntityFormChange"
-                    >
-                      <el-option :label="defaultEntityFormOptionLabel" :value="DEFAULT_NODE_FORM_VALUE">
-                        <div class="form-option">
-                          <span class="form-name">{{ defaultEntityFormOptionLabel }}</span>
-                          <el-tag v-if="defaultEntityForm?.customComponent" size="small" type="warning">
-                            自定义组件
-                          </el-tag>
-                        </div>
-                      </el-option>
-                      <el-option
-                        v-if="unresolvedNodeFormBinding"
-                        :label="unresolvedNodeFormBindingOptionLabel"
-                        :value="unresolvedNodeFormBinding.selectionValue"
-                        disabled
-                      />
-                      <el-option
-                        v-for="form in entityFormOptions"
-                        :key="form.id"
-                        :label="formatNodeFormOptionLabel(form)"
-                        :value="String(form.id)"
-                      >
-                        <div class="form-option">
-                          <span class="form-name">{{ formatNodeFormOptionLabel(form) }}</span>
-                          <el-tag v-if="form.customComponent" size="small" type="warning">自定义组件</el-tag>
-                          <el-tag v-if="Array.isArray(form.fields)" size="small" type="info">
-                            {{ form.fields.length }}个字段
-                          </el-tag>
-                        </div>
-                      </el-option>
-                    </el-select>
-                    <el-tooltip
-                      v-if="hasResolvedEntityFormSelection"
-                      content="开启后，本节点所有办理表单均不可编辑，并覆盖表单字段的“审批可编辑”配置。"
-                      :trigger="['hover', 'focus']"
-                      placement="top"
-                    >
-                      <el-switch
-                        v-model="formConfig.isReadonly"
-                        aria-label="强制只读"
-                        inline-prompt
-                        active-text="强制只读"
-                        inactive-text="强制只读"
-                        :width="72"
-                      />
-                    </el-tooltip>
-                  </div>
-                  <div
-                    v-if="boundEntity && !entityFormsLoading && entityFormOptions.length === 0"
-                    class="form-status"
-                  >
-                    暂无可用表单，请先
-                    <el-button type="primary" link size="small" @click="goToFormDesign">创建表单</el-button>
-                  </div>
-                  <div class="form-status" v-if="!boundEntity">
-                    当前流程未绑定实体，无法指定实体表单
-                  </div>
-                  <div v-if="selectedEntityForm?.customComponent" class="custom-component-form-status">
-                    <el-tag size="small" type="warning">自定义组件表单</el-tag>
-                    <span>
-                      渲染组件：{{ selectedEntityForm.customComponent }}
-                    </span>
-                  </div>
-                </el-form-item>
-              </template>
-
-              <el-form-item label="设计备注" class="doc-item">
-                <el-input
-                  v-model="basicForm.documentation"
-                  type="textarea"
-                  :rows="3"
-                  placeholder="记录节点设计说明..."
-                />
-              </el-form-item>
-            </el-form>
-          </SettingsSection>
-        </section>
-
-        <!-- 内嵌子流程切换为调用活动后，父流程由引擎等待被调用流程结束再继续。 -->
-        <section v-else-if="(isCallActivity || (isSubProcess && subProcessSource === 'existing')) && activeTab === 'basic'" class="config-section">
-          <SettingsSection
-            title="调用流程"
-            description="调用另一个独立流程并配置参数映射"
-            :default-expanded="isCallActivity"
-            primary
-          >
-            <el-form :model="callForm" label-width="100px" size="small">
-            <el-form-item label="子流程Key">
+            <el-form-item>
               <template #label>
-                <ConfigHelpLabel label="已有流程" content="选择其他已发布流程，子流程结束后父流程继续执行。可调用绑定其他实体的流程。" />
+                <JsonConfigLabel
+                  label="输入参数"
+                  help-key="process.callInputParameters"
+                />
               </template>
-              <el-select
-                v-model="callForm.calledElement"
-                placeholder="选择要调用的子流程"
-                filterable
-                :allow-create="callForm.entityBinding !== 'existing'"
-                default-first-option
-                :loading="subProcessesLoading"
-                style="width: 100%"
-              >
-                <el-option
-                  v-for="process in subProcesses"
-                  :key="process.key"
-                  :label="process.name"
-                  :value="process.key"
+              <el-input
+                v-model="callForm.inputParameters"
+                type="textarea"
+                :rows="3"
+                :aria-describedby="`${callParameterHelpId}-input`"
+                placeholder='{"subProcessVar": "${parentVar}"}'
+              />
+              <div :id="`${callParameterHelpId}-input`" class="call-parameter-help">
+                启动子流程时，从父流程读取值并写入子流程的流程变量。
+              </div>
+            </el-form-item>
+
+            <el-form-item>
+              <template #label>
+                <JsonConfigLabel
+                  label="输出参数"
+                  help-key="process.callOutputParameters"
                 />
-              </el-select>
-            </el-form-item>
-
-            <el-form-item label="关联实体记录">
-              <el-switch v-model="callForm.entityBinding" active-value="existing" inactive-value="" />
-            </el-form-item>
-            <el-form-item v-if="callForm.entityBinding === 'existing'" label="记录 ID 来源">
-              <el-select v-model="callForm.entityRecordId" filterable allow-create default-first-option
-                placeholder="选择父实体字段或输入 ${relatedRecordId}" style="width: 100%">
-                <el-option v-for="field in entityFields" :key="field.fieldCode"
-                  :label="`${field.fieldName || field.fieldCode} (${field.fieldCode})`"
-                  :value="'${' + field.fieldCode + '}'" />
-              </el-select>
-            </el-form-item>
-            <el-alert v-if="callForm.entityBinding === 'existing'" type="info" :closable="false"
-              title="使用所选流程绑定的实体及已有记录。记录 ID 从父流程字段或参数读取，如 ${relatedRecordId}；该记录须尚未发起流程。" />
-          
-            <el-form-item label="调用方式">
-              <el-radio-group v-model="callForm.callActivityType">
-                <el-radio value="bpmn">BPMN子流程</el-radio>
-                <el-radio value="cmmn" :disabled="callForm.entityBinding === 'existing'">CMMN案例</el-radio>
-              </el-radio-group>
-            </el-form-item>
-
-            <SettingsSection
-              title="参数传递"
-              description="父流程与子流程之间的变量和业务键映射"
-            >
-              <template #summary>
-                <el-tag size="small" type="info">
-                  {{ callForm.inputParameters || callForm.outputParameters ? '已配置映射' : '未配置映射' }}
-                </el-tag>
               </template>
+              <el-input
+                v-model="callForm.outputParameters"
+                type="textarea"
+                :rows="3"
+                :aria-describedby="`${callParameterHelpId}-output`"
+                placeholder='{"parentResult": "${subProcessResult}"}'
+              />
+              <div :id="`${callParameterHelpId}-output`" class="call-parameter-help">
+                子流程结束时，从子流程读取值并写入父流程的流程变量。
+              </div>
+            </el-form-item>
 
-              <el-form-item>
-                <template #label>
-                  <JsonConfigLabel
-                    label="输入参数"
-                    help-key="process.callInputParameters"
-                  />
-                </template>
-                <el-input
-                  v-model="callForm.inputParameters"
-                  type="textarea"
-                  :rows="3"
-                  placeholder='{"subProcessVar": "${parentVar}"}'
-                />
-              </el-form-item>
-
-              <el-form-item>
-                <template #label>
-                  <JsonConfigLabel
-                    label="输出参数"
-                    help-key="process.callOutputParameters"
-                  />
-                </template>
-                <el-input
-                  v-model="callForm.outputParameters"
-                  type="textarea"
-                  :rows="3"
-                  placeholder='{"parentResult": "${subProcessResult}"}'
-                />
-              </el-form-item>
-
-              <el-form-item label="业务Key">
-                <el-input
-                  v-model="callForm.businessKey"
-                  placeholder="子流程的业务Key"
-                />
-              </el-form-item>
-            </SettingsSection>
-            </el-form>
+            <el-form-item label="业务Key">
+              <el-input
+                v-model="callForm.businessKey"
+                placeholder="子流程的业务Key"
+              />
+            </el-form-item>
           </SettingsSection>
-        </section>
-      </template>
+          </el-form>
+        </SettingsSection>
+      </section>
+
+      <!-- ========== 基本配置（所有节点都有） ========== -->
+      <section v-show="activeTab === 'basic'" class="config-section">
+        <SettingsSection
+          title="基本配置"
+          description="查看节点标识，编辑画布名称和设计备注"
+          :default-expanded="!hasTypeSpecificCommonSection"
+        >
+          <el-form :model="basicForm" label-width="100px" size="small">
+            <el-form-item label="节点ID">
+              <el-input v-model="basicForm.id" disabled />
+            </el-form-item>
+
+            <el-form-item label="节点名称">
+              <el-input v-model="basicForm.name" :placeholder="getNamePlaceholder()" />
+            </el-form-item>
+
+            <el-form-item v-if="supportsNodeCode" label="节点编码">
+              <template #label>
+                <ConfigHelpLabel label="节点编码" content="供表单规则识别当前节点。同一流程内唯一，留空时表单读取空值。" />
+              </template>
+              <el-input v-model.trim="basicForm.code" placeholder="例如：finance_review" maxlength="64" clearable />
+            </el-form-item>
+
+            <template v-if="isUserTask">
+              <el-alert
+                v-if="unresolvedNodeFormBinding"
+                class="legacy-form-binding-alert"
+                type="warning"
+                :closable="false"
+                show-icon
+              >
+                <template #title>检测到无法识别的历史节点表单绑定</template>
+                {{ unresolvedNodeFormBindingMessage }}。当前值将原样保留；只有主动选择“使用实体默认表单”或具体表单后才会清理。
+              </el-alert>
+
+              <el-form-item label="节点表单" class="node-form-item">
+                <template #label>
+                  <ConfigHelpLabel label="节点表单" content="默认模式应用时绑定当前默认表单，发布时锁定其版本快照。自定义组件表单仍通过实体表单定义统一绑定。" />
+                </template>
+                <div class="node-form-controls">
+                  <el-select
+                    v-model="formConfig.entityFormId"
+                    placeholder="请选择节点表单"
+                    aria-label="节点表单"
+                    class="node-form-select"
+                    filterable
+                    :loading="nodeFormInitializing || entityFormsLoading"
+                    :disabled="!boundEntity"
+                    @change="onEntityFormChange"
+                  >
+                    <el-option :label="defaultEntityFormOptionLabel" :value="DEFAULT_NODE_FORM_VALUE">
+                      <div class="form-option">
+                        <span class="form-name">{{ defaultEntityFormOptionLabel }}</span>
+                        <el-tag v-if="defaultEntityForm?.customComponent" size="small" type="warning">
+                          自定义组件
+                        </el-tag>
+                      </div>
+                    </el-option>
+                    <el-option
+                      v-if="unresolvedNodeFormBinding"
+                      :label="unresolvedNodeFormBindingOptionLabel"
+                      :value="unresolvedNodeFormBinding.selectionValue"
+                      disabled
+                    />
+                    <el-option
+                      v-for="form in entityFormOptions"
+                      :key="form.id"
+                      :label="formatNodeFormOptionLabel(form)"
+                      :value="String(form.id)"
+                    >
+                      <div class="form-option">
+                        <span class="form-name">{{ formatNodeFormOptionLabel(form) }}</span>
+                        <el-tag v-if="form.customComponent" size="small" type="warning">自定义组件</el-tag>
+                        <el-tag v-if="Array.isArray(form.fields)" size="small" type="info">
+                          {{ form.fields.length }}个字段
+                        </el-tag>
+                      </div>
+                    </el-option>
+                  </el-select>
+                  <el-tooltip
+                    v-if="hasResolvedEntityFormSelection"
+                    content="开启后，本节点所有办理表单均不可编辑，并覆盖表单字段的“审批可编辑”配置。"
+                    :trigger="['hover', 'focus']"
+                    placement="top"
+                  >
+                    <el-switch
+                      v-model="formConfig.isReadonly"
+                      aria-label="强制只读"
+                      inline-prompt
+                      active-text="强制只读"
+                      inactive-text="强制只读"
+                      :width="72"
+                    />
+                  </el-tooltip>
+                </div>
+                <div
+                  v-if="boundEntity && !entityFormsLoading && entityFormOptions.length === 0"
+                  class="form-status"
+                >
+                  暂无可用表单，请先
+                  <el-button type="primary" link size="small" @click="goToFormDesign">创建表单</el-button>
+                </div>
+                <div class="form-status" v-if="!boundEntity">
+                  当前流程未绑定实体，无法指定实体表单
+                </div>
+                <div v-if="selectedEntityForm?.customComponent" class="custom-component-form-status">
+                  <el-tag size="small" type="warning">自定义组件表单</el-tag>
+                  <span>
+                    渲染组件：{{ selectedEntityForm.customComponent }}
+                  </span>
+                </div>
+              </el-form-item>
+            </template>
+
+            <el-form-item label="设计备注" class="doc-item">
+              <el-input
+                v-model="basicForm.documentation"
+                type="textarea"
+                :rows="3"
+                placeholder="记录节点设计说明..."
+              />
+            </el-form-item>
+          </el-form>
+        </SettingsSection>
+      </section>
 
       <!-- Historical script nodes are read-only and cannot be published. -->
       <section v-if="isScriptTask && activeTab === 'basic'" class="config-section">
@@ -1725,6 +1703,7 @@
           </SettingsSection>
 
           <NodeSlaEditor v-model="slaForm"
+            :process-config-id="props.processId"
             :sla-policy-options="slaPolicyOptions" :work-calendar-options="workCalendarOptions"
             :entity-fields="entityFields" />
 
@@ -1749,6 +1728,7 @@
 import OrganizationSelector from '@/components/OrganizationSelector.vue'
 import EntityUserRelationPathSelector from "./EntityUserRelationPathSelector.vue"
 import NodeSlaEditor from "./node-config/NodeSlaEditor.vue"
+import { withoutSlaManager } from './node-config/slaActions.js'
 import {
   TASK_RETURN_PROPERTY, TASK_RETURN_DEFAULT_PROPERTY, readTaskReturnConfiguration, supportsTaskReturnSource,
   taskReturnNodeOptions, taskReturnProperty, validateTaskReturnConfiguration
@@ -1759,13 +1739,14 @@ import { loadProcessConditionFieldOptions } from './node-config/processCondition
 import { getItemTreeByDictCode } from '@/api/system/dict'
 
 import EmptyAssigneePolicyEditor from "./EmptyAssigneePolicyEditor.vue"
-import { ref, computed, watch, onMounted, onBeforeUnmount, toRaw } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, toRaw, useId } from 'vue'
 import { useRouter } from 'vue-router'
 import { Plus, Delete, View } from '@element-plus/icons-vue'
 import { getEntityStatusList } from '@/api/entityStatus'
 import { deleteStatusMappings, getStatusMappings, saveStatusMappings } from '@/api/entityFlowStatus'
 import { processApi } from '@/api/process'
-import { readCalledProcessConfig, validateCalledProcessConfig, replaceWithCalledProcess } from './node-config/calledProcessConfig'
+import CalledProcessPicker from './node-config/CalledProcessPicker.vue'
+import { isLegacyCaseCall, readCalledProcessConfig, validateCalledProcessConfig, replaceWithCalledProcess } from './node-config/calledProcessConfig'
 import request from '@/utils/request'
 import { createApprovalConfig } from '@/utils/userTaskDefaults'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -2136,14 +2117,10 @@ const manualForm = ref({ description: '', completionCriteria: '', responsible: '
 const ruleForm = ref({ decisionRef: '', inputVariables: '', resultVariable: '', mapDecisionResult: true })
 
 const callForm = ref(readCalledProcessConfig())
+const legacyCaseCall = computed(() => isLegacyCaseCall(callForm.value))
+const callParameterHelpId = useId()
 const subProcessSource = ref('embedded')
 
-watch(subProcessSource, source => {
-  if (source === 'existing' && isSubProcess.value) {
-    callForm.value.entityBinding = 'existing'
-    callForm.value.callActivityType = 'bpmn'
-  }
-})
 const conditionForm = ref({ type: '', expression: '' })
 const conditionInterfaceForm = ref({ providerCode: '', extraParamsText: '{}' })
 const conditionRoot = ref(createFlowConditionGroup())
@@ -2227,7 +2204,8 @@ function onTaskReturnModeChange(mode) {
   if (mode !== 'FIXED') taskReturnForm.value.targetNodeIds = []
   markTaskReturnEdited()
 }
-const slaForm = ref({
+const createSlaForm = () => ({
+  escalationSteps: [],
   enabled: false,
   policyCode: '',
   calendarSource: 'SYSTEM_DEFAULT',
@@ -2235,6 +2213,7 @@ const slaForm = ref({
   processCalendarCode: '',
   businessFieldCode: ''
 })
+const slaForm = ref(createSlaForm())
 const slaPolicyOptions = ref([])
 const workCalendarOptions = ref([])
 
@@ -2691,7 +2670,7 @@ async function loadSubProcesses() {
       .filter(process => String(process.id || '') !== String(props.processId || ''))
       .map(process => ({
         key: process.processKey,
-        name: `${process.processName} (${process.processKey})`
+        name: process.processName || process.processKey
       }))
       .filter(process => process.key)
   } catch (error) {
@@ -2872,23 +2851,22 @@ watch([() => props.element, () => props.processId], async ([newElement]) => {
             }))
           : approvalDefaults.options
       }
+      slaForm.value = createSlaForm()
       if (extProps.slaConfig) {
         try {
+          const saved = JSON.parse(extProps.slaConfig)
+          const snapshot = saved.policySnapshot
           slaForm.value = {
-            ...slaForm.value,
-            ...JSON.parse(extProps.slaConfig)
+            ...createSlaForm(),
+            ...saved,
+            // 缺少动作表示旧草稿，需要从原策略复制。显式空列表表示节点只计时。
+            escalationSteps: Array.isArray(saved.escalationSteps) ? withoutSlaManager(saved.escalationSteps)
+              : snapshot?.policyCode === saved.policyCode && Array.isArray(snapshot?.escalationSteps)
+                ? withoutSlaManager(snapshot.escalationSteps)
+                : saved.policyCode ? null : []
           }
         } catch (error) {
           console.error('解析 slaConfig 失败:', error)
-        }
-      } else {
-        slaForm.value = {
-          enabled: false,
-          policyCode: '',
-          calendarSource: 'SYSTEM_DEFAULT',
-          calendarCode: '',
-          processCalendarCode: '',
-          businessFieldCode: ''
         }
       }
     }
@@ -3543,8 +3521,11 @@ async function loadSlaOptions() {
 }
 
 function updateSlaConfig() {
-  if (!slaForm.value.enabled) {
-    updateExtensionProperty('slaConfig', JSON.stringify({ enabled: false }))
+  const { policySnapshot, calendarSnapshot, calendarResolutionSnapshot, snapshotVersion, ...config } = slaForm.value
+  // 发布快照由后端生成。旧策略动作加载失败时保留缺省字段，由发布器完成转换。
+  if (config.escalationSteps == null) delete config.escalationSteps
+  if (!config.enabled) {
+    updateExtensionProperty('slaConfig', JSON.stringify(config))
     return true
   }
   if (!slaForm.value.policyCode) {
@@ -3563,7 +3544,7 @@ function updateSlaConfig() {
     ElMessage.warning('请选择业务归属部门字段')
     return false
   }
-  updateExtensionProperty('slaConfig', JSON.stringify(slaForm.value))
+  updateExtensionProperty('slaConfig', JSON.stringify(config))
   return true
 }
 
@@ -4760,6 +4741,13 @@ async function saveStatusConfig() {
 
 .config-section--actions {
   min-height: 100%;
+}
+.call-parameter-help {
+  width: 100%;
+  margin-top: 4px;
+  color: var(--el-text-color-regular);
+  font-size: 12px;
+  line-height: 1.5;
 }
 .form-status { font-size: 12px; color: #909399; margin-top: 5px; }
 .legacy-form-binding-alert { margin-bottom: 12px; }

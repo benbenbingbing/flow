@@ -3,8 +3,12 @@ package com.workflow.process.definition.application;
 import com.workflow.process.assignment.domain.AllEnabledUserAssignment;
 import com.workflow.process.assignment.application.RelativePositionPredecessor;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.workflow.port.system.SysOrganizationPort;
 import com.workflow.process.sla.calendar.application.model.WorkCalendarResolutionSnapshot;
@@ -12,6 +16,8 @@ import com.workflow.process.sla.calendar.application.WorkCalendarService;
 import com.workflow.process.sla.calendar.application.model.WorkCalendarSnapshot;
 import com.workflow.process.sla.policy.application.TaskSlaPolicyService;
 import com.workflow.process.sla.policy.application.model.TaskSlaPolicySnapshot;
+import com.workflow.process.sla.policy.api.request.TaskSlaPolicySaveRequest.EscalationStepRequest;
+import com.workflow.process.sla.runtime.application.TaskSlaCustomActionService;
 import com.workflow.contracts.process.assignment.model.PersonResolveUsage;
 import com.workflow.contracts.process.assignment.model.PersonResolverConfigurationValidationRequest;
 import com.workflow.contracts.process.assignment.spi.PersonResolverConfigurationValidationProvider;
@@ -42,6 +48,7 @@ import javax.xml.transform.Transformer;
 import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
+import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.util.ArrayList;
@@ -76,6 +83,9 @@ public class ProcessBpmnPublishSanitizer {
 
     @Autowired
     private PersonResolverRuntimeService personResolverRuntimeService;
+
+    @Autowired
+    private TaskSlaCustomActionService taskSlaCustomActionService;
 
     @Autowired
     private SysOrganizationPort organizationDirectory;
@@ -177,7 +187,7 @@ public class ProcessBpmnPublishSanitizer {
         result = fixConfiguredBusinessRuleTasks(result);
         result = fixConfiguredCallActivities(result, processKey);
         result = fixConfiguredReceiveTasks(result);
-        result = fixConfiguredUserTaskSlas(result);
+        result = fixConfiguredUserTaskSlas(result, processConfigId);
         if (entityUserPathBpmnCompiler != null) {
             try {
                 Document document = parseXml(result);
@@ -2061,13 +2071,56 @@ public class ProcessBpmnPublishSanitizer {
     }
 
     /**
-     * 生成{@code fix}已配置用户任务{@code slas}文本，供后续匹配或展示。
-     *
-     * @param bpmnXml BPMNXML，作为 {@code rewriteConfiguredElements} 的输入影响后续处理
-     * @return 处理后的{@code fix}已配置用户任务{@code slas}文本，供调用方比较或展示
-     * @throws IllegalArgumentException 输入参数或目标数据不满足方法前置条件时抛出
+     * 发布时把历史策略动作写入节点设计稿，并清除节点规则里的已退役人员来源。
+     * 显式空数组表示只计时。转换结果随版本历史和配置包保存，后续发布只读取节点规则。
      */
-    private String fixConfiguredUserTaskSlas(String bpmnXml) {
+    public String materializeLegacySlaActions(String bpmnXml) {
+        if (!StringUtils.hasText(bpmnXml) || !bpmnXml.contains("slaConfig")) {
+            return bpmnXml;
+        }
+        try {
+            Document document = parseXml(bpmnXml);
+            Map<String, TaskSlaPolicySnapshot> policies = new LinkedHashMap<>();
+            boolean changed = false;
+            for (String namespace : List.of(FLOWABLE_NAMESPACE, "http://camunda.org/schema/1.0/bpmn")) {
+                NodeList properties = document.getElementsByTagNameNS(namespace, "property");
+                for (int i = 0; i < properties.getLength(); i++) {
+                    Element property = (Element) properties.item(i);
+                    // 只处理 UserTask 的 extensionElements，其他同名属性不属于任务 SLA。
+                    if (!"slaConfig".equals(property.getAttribute("name"))
+                            || !(property.getParentNode().getParentNode() instanceof Element extensions)
+                            || !"extensionElements".equals(extensions.getLocalName())
+                            || !(extensions.getParentNode() instanceof Element owner)
+                            || !"userTask".equals(owner.getLocalName())) {
+                        continue;
+                    }
+                    JsonNode config = objectMapper.readTree(property.getAttribute("value"));
+                    if (!(config instanceof ObjectNode nodeConfig) || !config.path("enabled").asBoolean()) {
+                        continue;
+                    }
+                    JsonNode configuredSteps = config.get("escalationSteps");
+                    JsonNode steps = configuredSteps;
+                    if (steps == null) {
+                        String code = config.path("policyCode").asText().trim();
+                        TaskSlaPolicySnapshot policy = policies.computeIfAbsent(code,
+                                requireTaskSlaPolicyService()::publishedSnapshot);
+                        steps = legacySlaActions(config, policy);
+                    }
+                    JsonNode currentSteps = withoutSlaManager(steps);
+                    if (currentSteps.equals(configuredSteps)) continue;
+                    nodeConfig.set("escalationSteps", currentSteps);
+                    property.setAttribute("value", writeJson(nodeConfig));
+                    changed = true;
+                }
+            }
+            return changed ? writeXml(document) : bpmnXml;
+        } catch (Exception exception) {
+            throw new IllegalArgumentException("旧版节点 SLA 动作转换失败: " + exception.getMessage(), exception);
+        }
+    }
+
+    /** 按节点固定计时和动作快照，运行时的到期、暂停与重试继续使用同一套 SLA 调度。 */
+    private String fixConfiguredUserTaskSlas(String bpmnXml, String processConfigId) {
         return rewriteConfiguredElements(
                 bpmnXml,
                 "userTask",
@@ -2106,6 +2159,15 @@ public class ProcessBpmnPublishSanitizer {
 
                     ObjectNode published =
                             config.deepCopy();
+                    JsonNode steps = config.has("escalationSteps")
+                            ? config.path("escalationSteps") : legacySlaActions(config, policy);
+                    try {
+                        policy = policy.withEscalationSteps(compileSlaActions(
+                                withoutSlaManager(steps), element.id(), processConfigId));
+                    } catch (IOException exception) {
+                        throw new IllegalArgumentException("节点 " + element.id() + " 的 SLA 动作格式无效", exception);
+                    }
+                    published.remove("escalationSteps");
                     published.put("calendarSource", source);
                     published.set(
                             "policySnapshot",
@@ -2147,13 +2209,164 @@ public class ProcessBpmnPublishSanitizer {
                                 objectMapper.valueToTree(resolution));
                         published.remove("calendarSnapshot");
                     }
-                    published.put("snapshotVersion", 1);
+                    published.put("snapshotVersion", 2);
                     return element.withContent(
                             replacePropertyValue(
                                     element.content(),
                                     "slaConfig",
                                     writeJson(published)));
                 });
+    }
+
+    /** 已有发布快照优先使用原动作，旧草稿再读取所选策略的历史动作。 */
+    private JsonNode legacySlaActions(JsonNode config, TaskSlaPolicySnapshot policy) {
+        JsonNode snapshot = config.path("policySnapshot");
+        if (policy.policyCode().equals(snapshot.path("policyCode").asText())
+                && snapshot.path("escalationSteps").isArray()) {
+            return snapshot.path("escalationSteps");
+        }
+        return objectMapper.valueToTree(policy.escalationSteps() == null ? List.of() : policy.escalationSteps());
+    }
+
+    /**
+     * 清除旧规则中的上级动作与人员来源。只有上级作为目标的规则直接移除，
+     * 避免换成办理人或任意用户。仅用于新发布，已部署或已排队的快照保留原规则。
+     */
+    private JsonNode withoutSlaManager(JsonNode steps) throws JsonProcessingException {
+        if (!steps.isArray()) return steps;
+        ArrayNode result = objectMapper.createArrayNode();
+        for (JsonNode step : steps) {
+            String action = step.path("actionType").asText();
+            if ("NOTIFY_MANAGER".equals(action)) continue;
+            if (!(step instanceof ObjectNode rule)) {
+                result.add(step);
+                continue;
+            }
+            ObjectNode recipient = slaActionConfig(rule.path("recipientConfigJson").asText(null));
+            ObjectNode target = slaActionConfig(rule.path("targetConfigJson").asText(null));
+            JsonNode managerRecipient = recipient.remove("includeManager");
+            boolean managerTarget = "MANAGER".equalsIgnoreCase(target.path("targetType").asText());
+            if (managerTarget && !hasSlaUserIds(target)
+                    && ("ADD_SIGN".equals(action) || ("TRANSFER".equals(action)
+                    && !StringUtils.hasText(target.path("userId").asText())))) {
+                continue;
+            }
+            if (managerRecipient != null && Boolean.parseBoolean(managerRecipient.asText())
+                    && Set.of("NOTIFY", "ADD_CC").contains(action)
+                    && !Boolean.parseBoolean(recipient.path("includeAssignee").asText(
+                            Boolean.toString("NOTIFY".equals(action))))
+                    && !Boolean.parseBoolean(recipient.path("includeFollowers").asText())
+                    && !hasSlaUserIds(recipient) && !hasSlaUserIds(target)
+                    && !StringUtils.hasText(recipient.path("personResolver").path("resolverCode").asText())) {
+                continue;
+            }
+
+            ObjectNode current = rule.deepCopy();
+            if (managerRecipient != null) current.put("recipientConfigJson", writeJson(recipient));
+            if (managerTarget) {
+                target.remove("targetType");
+                current.put("targetConfigJson", writeJson(target));
+            }
+            result.add(current);
+        }
+        return result;
+    }
+
+    private boolean hasSlaUserIds(JsonNode config) {
+        JsonNode ids = config.path("userIds");
+        if (!ids.isArray()) return false;
+        for (JsonNode id : ids) {
+            if (StringUtils.hasText(id.asText(null))) return true;
+        }
+        return false;
+    }
+
+    /** 校验节点动作并按顺序生成事件标识。标识只在同一任务快照内使用，避免重复调度。 */
+    private List<TaskSlaPolicySnapshot.EscalationStep> compileSlaActions(
+            JsonNode steps, String nodeId, String processConfigId) throws IOException {
+        if (!steps.isArray()) {
+            throw new IllegalArgumentException("节点 " + nodeId + " 的 SLA 动作必须为列表");
+        }
+        List<TaskSlaPolicySnapshot.EscalationStep> result = new ArrayList<>();
+        for (JsonNode entry : steps) {
+            int order = result.size();
+            // 旧策略快照附带 id 和 sortOrder，节点发布仅采用动作字段并重新编号。
+            EscalationStepRequest step = objectMapper.readerFor(EscalationStepRequest.class)
+                    .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                    .readValue(entry);
+            if (step == null || !StringUtils.hasText(step.stepName())
+                    || !Set.of("RESPONSE", "COMPLETION").contains(entry.path("metricType").asText())
+                    || !Set.of("BEFORE_DUE", "AT_DUE", "AFTER_DUE").contains(entry.path("triggerType").asText())
+                    || !Set.of("NOTIFY", "ADD_CC", "TRANSFER", "ADD_SIGN", TaskSlaCustomActionService.ACTION_TYPE)
+                            .contains(entry.path("actionType").asText())
+                    || (step.offsetMinutes() != null && step.offsetMinutes() < 0)
+                    || (step.maxExecutions() != null && step.maxExecutions() < 1)) {
+                throw new IllegalArgumentException("节点 " + nodeId + " 的第 " + (order + 1) + " 条 SLA 动作配置无效");
+            }
+            // 旧动作可能引用已取消的响应考核，调度原本会跳过这类规则；迁移后继续允许保留。
+            JsonNode recipients = slaActionConfig(step.recipientConfigJson());
+            ObjectNode target = slaActionConfig(step.targetConfigJson());
+            String targetConfigJson = step.targetConfigJson();
+            if (recipients.has("personResolver")) {
+                if (!Set.of("NOTIFY", "ADD_CC").contains(step.actionType())) {
+                    throw new IllegalArgumentException("节点 " + nodeId + " 的 SLA 接收人接口配置无效");
+                }
+                validateSlaPersonResolver(recipients.path("personResolver"), nodeId, processConfigId,
+                        PersonResolveUsage.SLA_RECIPIENT, "SLA 接收人接口");
+            }
+            if (target.has("personResolver")) {
+                // 动态目标与固定名单互斥，避免运行时在两套人员来源之间隐式切换。
+                if (StringUtils.hasText(target.path("userId").asText())
+                        || hasSlaUserIds(target)
+                        || "MANAGER".equalsIgnoreCase(target.path("targetType").asText())) {
+                    throw new IllegalArgumentException("节点 " + nodeId + " 的 SLA 人员来源只能选择固定人员或自定义人员接口");
+                }
+                switch (step.actionType()) {
+                    case "TRANSFER" -> validateSlaPersonResolver(target.path("personResolver"), nodeId, processConfigId,
+                            PersonResolveUsage.SLA_TRANSFER, "SLA 转办人员接口");
+                    case "ADD_SIGN" -> validateSlaPersonResolver(target.path("personResolver"), nodeId, processConfigId,
+                            PersonResolveUsage.SLA_ADD_SIGN, "SLA 加签人员接口");
+                    default -> throw new IllegalArgumentException("节点 " + nodeId + " 的 SLA 动作不支持配置目标人员接口");
+                }
+            }
+            if (TaskSlaCustomActionService.ACTION_TYPE.equals(step.actionType())) {
+                try {
+                    targetConfigJson = taskSlaCustomActionService.compile(processConfigId, target);
+                } catch (RuntimeException exception) {
+                    throw new IllegalArgumentException(
+                            "节点 " + nodeId + " 的 SLA 自定义动作「" + step.stepName() + "」：" + exception.getMessage(),
+                            exception);
+                }
+            }
+            result.add(new TaskSlaPolicySnapshot.EscalationStep(
+                    "node-" + (order + 1), step.stepName().trim(), step.metricType(), step.triggerType(),
+                    step.offsetMinutes() == null ? 0 : step.offsetMinutes(), step.repeatIntervalMinutes(),
+                    step.maxExecutions() == null ? 1 : step.maxExecutions(), step.actionType(), step.templateCode(),
+                    step.recipientConfigJson(), targetConfigJson, order));
+        }
+        return List.copyOf(result);
+    }
+
+    /** 发布时校验人员接口启用状态、动作对应的用途以及实现声明的附加参数。 */
+    private void validateSlaPersonResolver(
+            JsonNode resolver, String nodeId, String processConfigId, PersonResolveUsage usage, String label) {
+        if (!resolver.isObject()
+                || !resolver.path("resolverCode").isTextual()
+                || (resolver.has("extraParams") && !resolver.path("extraParams").isObject())) {
+            throw new IllegalArgumentException("节点 " + nodeId + " 的 " + label + "配置无效");
+        }
+        String code = resolver.path("resolverCode").asText();
+        validateConfiguredResolver(nodeId, code, usage, label);
+        validateResolverConfiguration(nodeId, code, usage, "DIRECT", false, processConfigId,
+                objectMapper.convertValue(resolver.get("extraParams"), new TypeReference<Map<String, Object>>() {}));
+    }
+
+    private ObjectNode slaActionConfig(String json) throws JsonProcessingException {
+        JsonNode config = StringUtils.hasText(json) ? objectMapper.readTree(json) : objectMapper.createObjectNode();
+        if (!(config instanceof ObjectNode object)) {
+            throw new IllegalArgumentException("SLA 接收人和动作目标必须为 JSON 对象");
+        }
+        return object;
     }
 
     /**
@@ -2421,22 +2634,23 @@ public class ProcessBpmnPublishSanitizer {
     }
 
     /**
-     * 改写配置化的调用活动：设置子流程Key、调用类型、业务Key及输入输出参数映射。
+     * 改写 BPMN 调用活动，设置子流程 Key、业务 Key 及输入输出参数映射。
      *
      * @param bpmnXml BPMNXML，作为 {@code rewriteConfiguredElements} 的输入影响后续处理
      * @return 处理后的{@code fix}已配置{@code call}{@code activities}文本，供调用方比较或展示
      */
     private String fixConfiguredCallActivities(String bpmnXml, String processKey) {
         return rewriteConfiguredElements(bpmnXml, "callActivity", "callConfig", (element, config) -> {
+            // Flowable 的调用活动按 Key 或 ID 查找 BPMN 定义。旧案例配置必须重新选择目标，避免误调同名流程。
+            if ("cmmn".equalsIgnoreCase(config.path("callActivityType").asText())) {
+                throw new IllegalArgumentException("调用活动仅支持 BPMN 子流程，请重新选择已发布的流程: " + element.id());
+            }
             String calledElement = config.path("calledElement").asText("");
             if (calledElement.isBlank()) {
                 throw new IllegalArgumentException("调用活动必须配置子流程Key: " + element.id());
             }
             String startTag = setAttribute(element.startTag(), "calledElement", calledElement);
-            String callActivityType = config.path("callActivityType").asText("bpmn");
-            startTag = "cmmn".equalsIgnoreCase(callActivityType)
-                    ? setQualifiedAttribute(startTag, "calledElementType", "cmmn")
-                    : removeAttributes(startTag, "calledElementType");
+            startTag = removeAttributes(startTag, "calledElementType");
             String businessKey = config.path("businessKey").asText("");
             startTag = businessKey.isBlank()
                     ? removeAttributes(startTag, "businessKey")
