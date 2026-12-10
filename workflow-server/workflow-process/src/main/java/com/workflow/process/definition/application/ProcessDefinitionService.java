@@ -526,6 +526,28 @@ public class ProcessDefinitionService {
     }
 
     /**
+     * 记录并发分支写不同业务状态的告警日志。
+     *
+     * <p>发布预检已把该类冲突降级为提示，正式部署不再拦截；此处不改变发布结果，
+     * 只保证不经过预检的发布入口（如迁移发布）仍能在日志里留下证据。</p>
+     *
+     * @param processId 流程配置 ID
+     * @param bpmnXml 实际部署的 BPMN XML
+     */
+    private void warnEntityStateWriteConflicts(String processId, String bpmnXml) {
+        try {
+            for (EntityTransitionStateValidator.SplitWrite conflict
+                    : EntityTransitionStateValidator.inspect(bpmnXml)) {
+                log.warn("流程发布存在连线状态并发写入: processId={}, element={}, message={}",
+                        processId, conflict.elementId(), EntityStateWriteIssueText.message(conflict));
+            }
+        } catch (RuntimeException exception) {
+            log.warn("流程发布连线状态检查失败，已跳过日志留痕: processId={}, reason={}",
+                    processId, exception.getMessage());
+        }
+    }
+
+    /**
      * 在调用方已经锁定流程配置后执行实际部署。
      *
      * @param config 配置内容，决定后续已锁定的处理规则
@@ -563,6 +585,9 @@ public class ProcessDefinitionService {
                 designBpmnXml,
                 config.getProcessKey(),
                 config.getId());
+        // 状态并发写入已降级为预检提示，但迁移发布等入口可能不经过预检，这里补一条日志留痕，
+        // 便于事后确认“某次发布是否带着状态竞争上线”，不改变任何发布行为。
+        warnEntityStateWriteConflicts(id, runtimeBpmnXml);
 
         // 清理历史版本中平台注入的顺序流动作监听器；运行时已由统一事件监听器接管
         runtimeBpmnXml = flowActionDesignPort.prepareBpmnForPublish(id, runtimeBpmnXml);

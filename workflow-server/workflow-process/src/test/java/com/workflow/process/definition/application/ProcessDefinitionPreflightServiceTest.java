@@ -112,6 +112,28 @@ class ProcessDefinitionPreflightServiceTest {
                 .validate(process.getBpmnXml());
     }
 
+    /** 连线状态并发写入只作提醒：预检通过、可发布，且提示能定位到分叉节点与具体出线。 */
+    @Test
+    void entityStateWriteConflictIsWarningWithoutBlockingPublish() {
+        process.setBpmnXml(parallelStatusSplitXml());
+
+        ProcessPublishPreviewDTO preview = service.preview(process);
+
+        assertTrue(preview.publishable());
+        assertEquals(0, preview.blockerCount());
+        assertTrue(preview.issues().stream().noneMatch(value -> value.blocking()));
+        var issue = preview.issues().stream()
+                .filter(value -> "ENTITY_STATE_WRITE_CONFLICT".equals(value.code()))
+                .findFirst()
+                .orElseThrow();
+        assertFalse(issue.blocking());
+        assertEquals("Split", issue.elementId());
+        assertEquals("parallelGateway", issue.elementType());
+        assertTrue(issue.message().contains("「通过结束」写「已通过」"), issue.message());
+        assertTrue(issue.message().contains("「驳回结束」写「已驳回」"), issue.message());
+        assertEquals("/process/design/process-1?elementId=Split", issue.fixRoute());
+    }
+
     @Test
     void rejectsInvalidAndDuplicateNodeCodesAtPublishPreflight() {
         String extension = """
@@ -606,6 +628,36 @@ class ProcessDefinitionPreflightServiceTest {
                     <bpmn:endEvent id="End"/>
                     <bpmn:sequenceFlow id="Flow1" sourceRef="Start" targetRef="ApproveTask"/>
                     <bpmn:sequenceFlow id="Flow2" sourceRef="ApproveTask" targetRef="End"/>
+                  </bpmn:process>
+                </bpmn:definitions>
+                """;
+    }
+
+    /** 并行分叉两条出线各写不同状态，用于验证状态并发写入只提示不阻断。 */
+    private String parallelStatusSplitXml() {
+        return """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                                  xmlns:flowable="http://flowable.org/bpmn"
+                                  targetNamespace="http://workflow.test/process">
+                  <bpmn:process id="expense_flow" isExecutable="true">
+                    <bpmn:startEvent id="Start"/>
+                    <bpmn:parallelGateway id="Split" name="审批分流"/>
+                    <bpmn:endEvent id="ApprovedEnd" name="通过结束"/>
+                    <bpmn:endEvent id="RejectedEnd" name="驳回结束"/>
+                    <bpmn:sequenceFlow id="FlowStart" sourceRef="Start" targetRef="Split"/>
+                    <bpmn:sequenceFlow id="FlowApprove" sourceRef="Split" targetRef="ApprovedEnd">
+                      <bpmn:extensionElements><flowable:properties>
+                        <flowable:property name="entityStatusCode" value="APPROVED"/>
+                        <flowable:property name="entityStatusName" value="已通过"/>
+                      </flowable:properties></bpmn:extensionElements>
+                    </bpmn:sequenceFlow>
+                    <bpmn:sequenceFlow id="FlowReject" sourceRef="Split" targetRef="RejectedEnd">
+                      <bpmn:extensionElements><flowable:properties>
+                        <flowable:property name="entityStatusCode" value="REJECTED"/>
+                        <flowable:property name="entityStatusName" value="已驳回"/>
+                      </flowable:properties></bpmn:extensionElements>
+                    </bpmn:sequenceFlow>
                   </bpmn:process>
                 </bpmn:definitions>
                 """;

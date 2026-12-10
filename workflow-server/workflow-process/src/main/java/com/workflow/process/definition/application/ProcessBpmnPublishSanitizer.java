@@ -215,7 +215,7 @@ public class ProcessBpmnPublishSanitizer {
         result = installEntryDynamicResolverCollectionHandlers(result);
         result = fixScriptTasks(result);
         validateProtectedMultiInstanceVariables(result);
-        validateParallelEntityStates(result);
+        // 连线状态并发写入降级为发布预检提示，净化链路不再抛异常，避免正常互斥配置无法发布。
         BpmnExecutableContentValidator.validate(result);
 
         return result;
@@ -539,21 +539,6 @@ public class ProcessBpmnPublishSanitizer {
                 "flowable:delegateExpression",
                 "${relativeOrgPositionCollectionHandler}");
         extensionElements.appendChild(handler);
-    }
-
-    /**
-     * 拒绝可能竞争写不同业务状态的并发分支，避免实体最终状态由执行先后决定。
-     *
-     * @param xml XML，作为 {@code EntityTransitionStateValidator.validate} 的输入影响后续处理
-     */
-    private void validateParallelEntityStates(String xml) {
-        try {
-            EntityTransitionStateValidator.validate(parseXml(xml));
-        } catch (IllegalArgumentException exception) {
-            throw exception;
-        } catch (Exception exception) {
-            throw new IllegalArgumentException("无法校验流程连线状态", exception);
-        }
     }
 
     /**

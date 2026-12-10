@@ -22,6 +22,7 @@ import com.workflow.process.definition.infrastructure.persistence.mapper.Process
 import com.workflow.process.definition.infrastructure.persistence.record.ProcessDefinitionConfig;
 import com.workflow.process.definition.infrastructure.persistence.record.ProcessVersionHistory;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.flowable.engine.RuntimeService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -62,6 +63,7 @@ import java.util.TreeMap;
  * BPMN 元素的稳定问题码。预检与正式发布共用本服务，避免前端检查与服务端发布规则漂移。</p>
  */
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class ProcessDefinitionPreflightService {
 
@@ -181,6 +183,8 @@ public class ProcessDefinitionPreflightService {
                             config.getProcessKey(),
                             config.getId());
                     if (historyReturnPolicy != null) historyReturnPolicy.validate(sanitizedBpmn);
+                    // 状态并发写入是否真的发生取决于连线条件，静态无法证明互斥，因此只提示不阻断。
+                    addEntityStateWriteWarnings(issues, sanitizedBpmn, config.getId());
                 } catch (RuntimeException exception) {
                     addIssue(issues, stableCode(exception, "BPMN_EXECUTABLE_INVALID"),
                             Severity.BLOCKER, elementIdFrom(exception), null,
@@ -1159,16 +1163,46 @@ public class ProcessDefinitionPreflightService {
     }
 
     /**
-     * 添加签发；结果供后续流程传递或持久化。
+     * 把并发分支写不同业务状态的冲突转成非阻断提示。
      *
-     * @param issues {@code issues}，供本方法添加签发时使用
-     * @param code 编码，后续用于添加签发时定位或关联目标
-     * @param severity {@code severity}，作为 {@code issues.add} 的输入影响后续处理
-     * @param elementId 元素ID，后续用于添加签发时定位或关联目标
-     * @param elementType 元素类型标识，决定后续签发采用的处理分支
-     * @param message 消息，作为 {@code issues.add} 的输入影响后续处理
-     * @param suggestion {@code suggestion}，作为 {@code issues.add} 的输入影响后续处理
-     * @param processId 流程ID，后续用于添加签发时定位或关联目标
+     * <p>该冲突在运行期是否真的发生取决于连线条件，条件里还可以嵌业务接口调用，
+     * 服务端无法证明互斥，因此只提示、不阻断发布；提示本身必须能定位到分叉节点和具体出线，
+     * 否则管理员无法判断是否需要修改。</p>
+     *
+     * @param issues 预检问题列表，方法会把提示追加进去
+     * @param bpmnXml 净化后的部署 XML，作为冲突检查的输入
+     * @param processId 流程配置 ID，用于生成修复入口
+     */
+    private void addEntityStateWriteWarnings(
+            List<ProcessValidationIssueDTO> issues, String bpmnXml, String processId) {
+        List<EntityTransitionStateValidator.SplitWrite> conflicts;
+        try {
+            conflicts = EntityTransitionStateValidator.inspect(bpmnXml);
+        } catch (RuntimeException exception) {
+            // 检查器自身故障不能伪装成流程错误：这里只记录技术日志，让发布按其他预检结论继续。
+            log.warn("流程连线状态写入检查失败，已跳过提示: processId={}, reason={}",
+                    processId, safeMessage(exception));
+            return;
+        }
+        for (EntityTransitionStateValidator.SplitWrite conflict : conflicts) {
+            addIssue(issues, EntityStateWriteIssueText.CODE, Severity.WARNING,
+                    conflict.elementId(), conflict.elementType(),
+                    EntityStateWriteIssueText.message(conflict),
+                    EntityStateWriteIssueText.suggestion(), processId);
+        }
+    }
+
+    /**
+     * 追加一条预检问题；同一问题码和同一元素只保留第一次出现，避免重复刷屏。
+     *
+     * @param issues 问题列表，作为 {@code issues.add} 的输入影响后续处理
+     * @param code 稳定问题码，后续用于前端分类与确认
+     * @param severity 严重级别，决定是否阻断发布
+     * @param elementId 元素 ID，后续用于在设计器中定位
+     * @param elementType 元素类型标识
+     * @param message 面向管理员的问题说明
+     * @param suggestion 修复建议
+     * @param processId 流程配置 ID，用于生成修复入口
      */
     private void addIssue(
             List<ProcessValidationIssueDTO> issues,
