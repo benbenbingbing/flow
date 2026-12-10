@@ -17,7 +17,7 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-/** 使用真实配置校验器验证发布边界，包括草稿外部导入和并行写入竞争。 */
+/** 使用真实配置校验器验证发布边界：逐条动作配置仍校验，并行分支写入竞争不再阻断发布。 */
 class EntityFieldAssignmentPublishTest {
     final ObjectMapper json = new ObjectMapper();
     final EntityPublishedSnapshotService snapshots = mock(EntityPublishedSnapshotService.class);
@@ -40,7 +40,7 @@ class EntityFieldAssignmentPublishTest {
         context.getBeanFactory().registerSingleton(EntityFieldAssignmentFlowActionHandler.BEAN_NAME, handler);
         validator = new FlowActionConfigurationValidator(configs, context, new FlowActionTimingCatalog(List.of()), json,
                 mock(FlowActionFailureStrategyCatalog.class));
-        publisher = new FlowActionPublishValidator(actions, validator, handler, configs, json);
+        publisher = new FlowActionPublishValidator(actions, validator);
         when(configs.selectById("process")).thenReturn(config);
         config.setBpmnXml(graph("parallelGateway"));
     }
@@ -55,12 +55,16 @@ class EntityFieldAssignmentPublishTest {
         assertThrows(IllegalArgumentException.class, () -> publisher.validate("process"));
     }
 
-    @Test void rejectsDifferentValuesAndClearVersusValueInParallelBranches() {
+    /**
+     * 并行分支写同一字段的不同值不再阻断发布：分叉是否为真并发取决于连线条件，
+     * 静态比较必然误伤互斥配置。这里锁定“发布放行”，避免以后又被加回阻断。
+     */
+    @Test void allowsDifferentValuesAndClearVersusValueInParallelBranches() {
         when(actions.findDraftActions("process")).thenReturn(List.of(action("left", "flag", "true"), action("right", "flag", "false")));
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> publisher.validate("process")).getMessage().contains("flag"));
+        assertDoesNotThrow(() -> publisher.validate("process"));
         var clear = action("right", "flag", "false"); clear.setParamsJson(EntityFieldAssignmentFlowActionHandlerTest.clear("flag"));
         when(actions.findDraftActions("process")).thenReturn(List.of(action("left", "flag", "true"), clear));
-        assertThrows(IllegalArgumentException.class, () -> publisher.validate("process"));
+        assertDoesNotThrow(() -> publisher.validate("process"));
     }
 
     @Test void allowsSameValueDifferentFieldsAndWritesAfterJoin() {
@@ -71,7 +75,8 @@ class EntityFieldAssignmentPublishTest {
         assertDoesNotThrow(() -> publisher.validate("process"));
     }
 
-    @Test void parallelVariableWritesConflictEvenWhenTheyReferenceTheSameName() {
+    /** 变量赋值同样不再比较：两条并行分支引用同名变量此前会被判冲突，现已放行。 */
+    @Test void allowsParallelVariableWritesEvenWhenTheyReferenceTheSameName() {
         var left = action("left", "flag", "true");
         var right = action("right", "flag", "true");
         String variable = """
@@ -79,10 +84,8 @@ class EntityFieldAssignmentPublishTest {
                 """;
         left.setParamsJson(variable);
         when(actions.findDraftActions("process")).thenReturn(List.of(left, right));
-        assertThrows(IllegalArgumentException.class, () -> publisher.validate("process"));
+        assertDoesNotThrow(() -> publisher.validate("process"));
         right.setParamsJson(variable);
-        assertThrows(IllegalArgumentException.class, () -> publisher.validate("process"));
-        right.setElementId("after");
         assertDoesNotThrow(() -> publisher.validate("process"));
     }
 

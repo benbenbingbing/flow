@@ -1,21 +1,14 @@
 package com.workflow.process.definition.application;
 
 import org.junit.jupiter.api.Test;
-import org.w3c.dom.Document;
 
-import javax.xml.parsers.DocumentBuilderFactory;
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** 连线状态并发写入检查：只提示不阻断，字段赋值仍阻断。 */
+/** 连线状态并发写入检查：只提示不阻断；字段赋值的并行校验已移除，见发布校验测试。 */
 class EntityTransitionStateWarningTest {
 
     @Test
@@ -125,25 +118,6 @@ class EntityTransitionStateWarningTest {
         assertTrue(message.contains("→「退回修改」的下游连线"), message);
     }
 
-    @Test
-    void keepsFieldAssignmentConflictBlocking() throws Exception {
-        Document document = parse(wrap("""
-                <bpmn:parallelGateway id="Split" name="审批分流"/>
-                <bpmn:endEvent id="FirstEnd"/>
-                <bpmn:endEvent id="SecondEnd"/>
-                <bpmn:sequenceFlow id="FlowA" sourceRef="Split" targetRef="FirstEnd"/>
-                <bpmn:sequenceFlow id="FlowB" sourceRef="Split" targetRef="SecondEnd"/>
-                """));
-
-        Map<String, Map<String, Set<EntityTransitionStateValidator.FieldWrite>>> writes = Map.of(
-                "FlowA", Map.of("amount", Set.of(new EntityTransitionStateValidator.FieldWrite("100", false))),
-                "FlowB", Map.of("amount", Set.of(new EntityTransitionStateValidator.FieldWrite("200", false))));
-
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> EntityTransitionStateValidator.validateFieldAssignments(document, writes));
-        assertTrue(exception.getMessage().contains("并行分支字段赋值冲突（amount）"), exception.getMessage());
-    }
-
     private String status(String code, String name) {
         return "<bpmn:extensionElements><flowable:properties>"
                 + "<flowable:property name=\"entityStatusCode\" value=\"" + code + "\"/>"
@@ -171,12 +145,5 @@ class EntityTransitionStateWarningTest {
         int index = elements.indexOf("id=\"");
         int end = elements.indexOf('"', index + 4);
         return elements.substring(index + 4, end);
-    }
-
-    private Document parse(String xml) throws Exception {
-        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-        factory.setNamespaceAware(true);
-        return factory.newDocumentBuilder()
-                .parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
     }
 }

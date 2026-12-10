@@ -15,17 +15,17 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
-import java.util.function.BiPredicate;
-import java.util.function.Function;
 
 /**
- * 发布时检查并发分支写实体状态和字段。
+ * 发布时检查并发分支写实体状态。
  *
  * <p>状态冲突只作为发布提示输出，不再阻断发布：分叉是否真的并发取决于连线条件，
  * 而条件里可以嵌业务接口调用，静态分析无法证明条件互斥，一律阻断会让正常的互斥配置
- * 永远发不出去。字段赋值仍按原规则抛出，因为同一字段被两条并行分支写入不同值是确定的数据错误。</p>
+ * 永远发不出去。</p>
+ *
+ * <p>分支上的字段赋值竞争已不再参与发布校验：它和状态一样受条件制约，静态判定必然误伤
+ * 互斥配置；是否需要规避由流程配置方自行确认。</p>
  */
 public final class EntityTransitionStateValidator {
     private static final String BPMN = "http://www.omg.org/spec/BPMN/20100524/MODEL";
@@ -52,9 +52,6 @@ public final class EntityTransitionStateValidator {
                          Map<String, Element> flows,
                          Map<String, List<Edge<String>>> outgoing,
                          Map<String, Integer> incoming) { }
-
-    /** 固定值用规范化 JSON 比较（含清空的 null）；动态写入由每条分支触发时的上下文决定。 */
-    public record FieldWrite(String fixedValue, boolean dynamic) { }
 
     /**
      * 一条分叉出线会造成的状态写入；用于把冲突定位到具体连线。
@@ -139,83 +136,6 @@ public final class EntityTransitionStateValidator {
                     name(split, entry.getKey()), branches));
         }
         return findings;
-    }
-
-    /**
-     * 按字段分别比较并发分支上的写入；相同固定值可并行，不同字段互不冲突。
-     * 同一字段涉及动态赋值时无法保证各分支取值一致，需移至汇合后。
-     *
-     * <p>字段赋值是确定的数据错误，因此保持抛出异常的阻断语义。</p>
-     */
-    public static void validateFieldAssignments(Document document, Map<String, Map<String, Set<FieldWrite>>> writes) {
-        Set<String> fields = new HashSet<>();
-        writes.values().forEach(values -> fields.addAll(values.keySet()));
-        for (String field : fields) validate(document,
-                flow -> writes.getOrDefault(flow.getAttribute("id"), Map.of()).getOrDefault(field, Set.of()),
-                (left, right) -> left.dynamic() || right.dynamic() || !Objects.equals(left.fixedValue(), right.fixedValue()),
-                "并行分支字段赋值冲突（" + field + "）");
-    }
-
-    private static <T> void validate(Document document, Function<Element, Set<T>> values,
-                                     BiPredicate<T, T> conflicts, String conflictMessage) {
-        Map<String, Element> nodes = new HashMap<>();
-        Map<String, List<Edge<T>>> outgoing = new HashMap<>();
-        Map<String, Integer> incoming = new HashMap<>();
-        NodeList all = document.getElementsByTagNameNS(BPMN, "*");
-        for (int i = 0; i < all.getLength(); i++) {
-            Element element = (Element) all.item(i);
-            String id = element.getAttribute("id");
-            nodes.put(id, element);
-            if ("sequenceFlow".equals(element.getLocalName())) {
-                String target = element.getAttribute("targetRef");
-                outgoing.computeIfAbsent(element.getAttribute("sourceRef"), k -> new ArrayList<>())
-                        .add(new Edge<>(id, target, values.apply(element)));
-                incoming.merge(target, 1, Integer::sum);
-            }
-        }
-        for (var entry : outgoing.entrySet()) {
-            Element split = nodes.get(entry.getKey());
-            if (entry.getValue().size() < 2 || split == null
-                    || "exclusiveGateway".equals(split.getLocalName())) continue;
-            // 连到所有分支共同可达的同步网关后，状态写入已回到顺序区域。
-            // 不能遇到任意 join 就停，否则嵌套并行中会漏检外层竞争。
-            Set<String> common = null;
-            for (Edge<T> edge : entry.getValue()) {
-                Set<String> reachable = reachable(edge.target(), outgoing, Set.of());
-                if (common == null) common = reachable; else common.retainAll(reachable);
-            }
-            Set<String> joins = new HashSet<>();
-            if (common != null) for (String id : common) {
-                Element node = nodes.get(id);
-                if (node != null && incoming.getOrDefault(id, 0) > 1
-                        && Set.of("parallelGateway", "inclusiveGateway").contains(node.getLocalName())) joins.add(id);
-            }
-            List<Set<T>> branchStates = new ArrayList<>();
-            for (Edge<T> edge : entry.getValue()) {
-                Set<T> states = new HashSet<>();
-                states.addAll(edge.values());
-                for (String id : reachable(edge.target(), outgoing, joins)) {
-                    if (joins.contains(id)) continue;
-                    Element node = nodes.get(id);
-                    if (node != null && "subProcess".equals(node.getLocalName())) {
-                        NodeList innerFlows = node.getElementsByTagNameNS(BPMN, "sequenceFlow");
-                        for (int inner = 0; inner < innerFlows.getLength(); inner++) {
-                            states.addAll(values.apply((Element) innerFlows.item(inner)));
-                        }
-                    }
-                    for (Edge<T> downstream : outgoing.getOrDefault(id, List.of())) {
-                        states.addAll(downstream.values());
-                    }
-                }
-                branchStates.add(states);
-            }
-            for (int i = 0; i < branchStates.size(); i++) for (int j = i + 1; j < branchStates.size(); j++) {
-                for (T left : branchStates.get(i)) for (T right : branchStates.get(j)) {
-                    if (conflicts.test(left, right)) throw new IllegalArgumentException(
-                            conflictMessage + ": " + entry.getKey() + "，请把冲突回写移至汇合后的连线");
-                }
-            }
-        }
     }
 
     /**
