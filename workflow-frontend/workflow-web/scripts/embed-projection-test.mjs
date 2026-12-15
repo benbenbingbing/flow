@@ -324,6 +324,12 @@ assert.equal(projectEmbedPage({
   pageSize: 20,
   total: 1
 }, totalSchema).total, 1)
+assert.throws(() => projectEmbedPage({
+  items: Array.from({ length: 101 }, () => ({ id: 'record-1', values: {} })),
+  hasMore: true,
+  pageNum: 1,
+  pageSize: 100
+}, totalSchema), /最多返回 100 条记录/)
 
 const timeOnlySchema = normalizeEmbedExternalSchema({
   view: { key: 'time-view', surfaceType: 'LIST', revision: 1 },

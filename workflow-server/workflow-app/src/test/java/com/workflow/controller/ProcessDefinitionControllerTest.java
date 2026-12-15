@@ -82,19 +82,48 @@ public class ProcessDefinitionControllerTest {
         verify(processService, times(1)).findPage(any(ProcessDefinitionQueryDTO.class));
     }
 
-    /** 测试查询已发布流程定义接口，断言返回 200 且状态为 PUBLISHED */
+    /** 测试已发布流程分页接口，断言查询参数透传且返回分页结构 */
     @Test
     void testListPublished() throws Exception {
         testProcess.setStatus(ProcessDefinitionConfig.ProcessStatus.PUBLISHED);
-        List<ProcessDefinitionDTO> processList = Arrays.asList(testProcess);
-        when(processService.findByStatus(any(ProcessDefinitionConfig.ProcessStatus.class))).thenReturn(processList);
+        PageResult<ProcessDefinitionDTO> pageResult = new PageResult<>(
+                Arrays.asList(testProcess), 21L, 2L, 5L);
+        when(processService.findPublishedPage("请假", "9", 2, 5)).thenReturn(pageResult);
 
-        mockMvc.perform(get("/api/process/published"))
+        mockMvc.perform(get("/api/process/published")
+                        .param("keyword", "请假")
+                        .param("excludeProcessId", "9")
+                        .param("pageNum", "2")
+                        .param("pageSize", "5"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
-                .andExpect(jsonPath("$.data[0].status").value("PUBLISHED"));
+                .andExpect(jsonPath("$.data.records[0].status").value("PUBLISHED"))
+                .andExpect(jsonPath("$.data.total").value(21))
+                .andExpect(jsonPath("$.data.pageNum").value(2))
+                .andExpect(jsonPath("$.data.pageSize").value(5));
 
-        verify(processService, times(1)).findByStatus(any(ProcessDefinitionConfig.ProcessStatus.class));
+        verify(processService, times(1)).findPublishedPage("请假", "9", 2, 5);
+    }
+
+    /** 测试可绑定流程分页接口，断言 currentProcessId 与分页关键字参数一并透传 */
+    @Test
+    void testListBindable() throws Exception {
+        testProcess.setStatus(ProcessDefinitionConfig.ProcessStatus.PUBLISHED);
+        PageResult<ProcessDefinitionDTO> pageResult = new PageResult<>(
+                Arrays.asList(testProcess), 1L, 1L, 20L);
+        when(processService.findBindablePage("p1", "请假", 1, 20)).thenReturn(pageResult);
+
+        mockMvc.perform(get("/api/process/bindable")
+                        .param("currentProcessId", "p1")
+                        .param("keyword", "请假")
+                        .param("pageNum", "1")
+                        .param("pageSize", "20"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.records[0].processKey").value("leave_process"))
+                .andExpect(jsonPath("$.data.total").value(1));
+
+        verify(processService, times(1)).findBindablePage("p1", "请假", 1, 20);
     }
 
     /** 测试按 ID 查询流程定义接口，断言返回 200 且流程 Key 正确 */

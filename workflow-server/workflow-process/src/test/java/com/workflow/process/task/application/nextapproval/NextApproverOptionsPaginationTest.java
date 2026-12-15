@@ -4,6 +4,7 @@ import com.workflow.process.task.application.nextapproval.model.NextApprovalReso
 import com.workflow.process.task.application.nextapproval.model.NextApprovalTarget;
 import com.workflow.process.task.application.nextapproval.model.NextApproverSelectionPolicy;
 
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.workflow.admin.authorization.role.infrastructure.persistence.mapper.SysRoleMapper;
 import com.workflow.admin.identity.group.infrastructure.persistence.mapper.SysGroupMapper;
 import com.workflow.admin.identity.group.infrastructure.persistence.mapper.SysUserGroupMapper;
@@ -25,14 +26,17 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class NextApproverOptionsPaginationTest {
 
     @Test
-    void sortsByUsernameAndUserIdBeforePaging() {
+    void delegatesScopeFilteringAndPagingToDatabaseQuery() {
         NextApprovalRouteService routeService =
                 mock(NextApprovalRouteService.class);
         SysUserMapper userMapper = mock(SysUserMapper.class);
@@ -76,10 +80,27 @@ class NextApproverOptionsPaginationTest {
                 Map.of());
         when(routeService.resolve(eq("task-1"), any()))
                 .thenReturn(resolution);
-        when(userMapper.selectList(any())).thenReturn(List.of(
-                user("3", "zoe"),
-                user("2", "bob"),
-                user("1", "alice")));
+        when(userMapper.selectCandidatePage(
+                any(Page.class),
+                eq(true),
+                anyCollection(),
+                anyCollection(),
+                anyCollection(),
+                anyCollection(),
+                anyCollection(),
+                isNull()))
+                .thenAnswer(call -> {
+                    Page<SysUser> requested = call.getArgument(0);
+                    assertEquals(1L, requested.getCurrent());
+                    assertEquals(2L, requested.getSize());
+                    Page<SysUser> result =
+                            new Page<>(requested.getCurrent(), requested.getSize(), true);
+                    result.setTotal(3L);
+                    result.setRecords(List.of(
+                            user("1", "alice"),
+                            user("2", "bob")));
+                    return result;
+                });
         NextApproverOptionsRequest request =
                 new NextApproverOptionsRequest();
         request.setTargetNodeId("next-review");
@@ -94,7 +115,16 @@ class NextApproverOptionsPaginationTest {
                 page.getRecords().stream()
                         .map(NextApproverCandidateDTO::getUsername)
                         .toList());
-        assertEquals(3, page.getTotal());
+        assertEquals(3L, page.getTotal());
+        verify(userMapper).selectCandidatePage(
+                any(Page.class),
+                eq(true),
+                anyCollection(),
+                anyCollection(),
+                anyCollection(),
+                anyCollection(),
+                anyCollection(),
+                isNull());
     }
 
     private SysUser user(String id, String username) {

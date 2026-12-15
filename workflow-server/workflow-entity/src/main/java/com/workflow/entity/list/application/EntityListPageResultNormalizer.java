@@ -1,6 +1,8 @@
 package com.workflow.entity.list.application;
 
 import com.workflow.core.result.PageResult;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -11,6 +13,11 @@ import java.util.Map;
  */
 @Component
 public class EntityListPageResultNormalizer {
+
+    private static final Logger log = LoggerFactory.getLogger(EntityListPageResultNormalizer.class);
+
+    /** 裸 List 返回内存切页的告警阈值：超过说明接口未分页，大表会拖慢列表、导出与嵌入。 */
+    static final int LIST_MEMORY_PAGE_WARN_THRESHOLD = 1000;
 
     /**
      * 规范化输入值，确保后续比较和持久化使用一致格式。
@@ -25,6 +32,25 @@ public class EntityListPageResultNormalizer {
             Object value,
             long requestedPageNum,
             long requestedPageSize) {
+        return normalize(value, requestedPageNum, requestedPageSize, null);
+    }
+
+    /**
+     * 规范化输入值；source 用于裸 List 内存切页告警时定位列表配置。
+     * 接口返回裸 List 时平台只能内存切页，超过阈值记 warn 引导接口方改分页契约。
+     *
+     * @param value 待规范化实体列表分页结果{@code normalizer}的原始输入，结果供调用方继续使用
+     * @param requestedPageNum 请求页码，后续归一化并换算为数据库查询偏移
+     * @param requestedPageSize 请求页大小，后续限制单次查询和返回数量
+     * @param source 列表配置标识（实体编码与列表编码），可为空
+     * @return 规范化后的实体列表分页结果{@code normalizer}结果，供调用方继续处理
+     * @throws IllegalArgumentException 输入参数或目标数据不满足方法前置条件时抛出
+     */
+    public PageResult<?> normalize(
+            Object value,
+            long requestedPageNum,
+            long requestedPageSize,
+            String source) {
         long pageNum = Math.max(1, requestedPageNum);
         int pageSize = (int) Math.max(
                 1,
@@ -41,6 +67,11 @@ public class EntityListPageResultNormalizer {
                     positive(page.getPageSize(), pageSize));
         }
         if (value instanceof List<?> rows) {
+            if (rows.size() > LIST_MEMORY_PAGE_WARN_THRESHOLD) {
+                log.warn("列表接口返回裸数组且超过 {} 条，平台仅在内存切页，" +
+                                "大数据量请改返回分页对象由接口侧分页: source={}, rows={}, requestedPage={}",
+                        LIST_MEMORY_PAGE_WARN_THRESHOLD, source, rows.size(), pageNum);
+            }
             int start = (int) Math.min(
                     Math.max(0, (pageNum - 1) * pageSize),
                     rows.size());

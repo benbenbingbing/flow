@@ -211,17 +211,61 @@
       </template>
     </el-dialog>
     <!-- 绑定流程对话框 -->
-    <el-dialog v-model="bindDialogVisible" title="绑定流程" width="500px">
+    <el-dialog v-model="bindDialogVisible" title="绑定流程" width="680px">
       <el-form label-width="100px">
         <el-form-item label="选择流程">
-          <el-select v-model="selectedProcessId" placeholder="请选择要绑定的流程" style="width: 100%">
-            <el-option
-              v-for="process in processList"
-              :key="process.id"
-              :label="process.processName"
-              :value="process.id"
+          <div class="bind-process-picker">
+            <el-input
+              v-model="processKeyword"
+              placeholder="搜索流程名称或编码"
+              clearable
+              :prefix-icon="Search"
+              @input="handleProcessKeywordInput"
             />
-          </el-select>
+            <el-alert
+              v-if="processError"
+              :title="processError"
+              type="error"
+              :closable="false"
+            />
+            <el-table
+              v-loading="processLoading"
+              :data="processList"
+              row-key="id"
+              border
+              max-height="360"
+              :empty-text="processKeyword.trim() ? '未找到匹配的流程' : '暂无可绑定的流程'"
+              @row-click="selectBindProcess"
+            >
+              <el-table-column label="选择" width="64" align="center">
+                <template #default="{ row }">
+                  <el-radio
+                    v-model="selectedProcessId"
+                    :value="row.id"
+                    :aria-label="`选择流程 ${row.processName || row.processKey || row.id}`"
+                    @click.stop
+                    @change="selectBindProcess(row)"
+                  ><span /></el-radio>
+                </template>
+              </el-table-column>
+              <el-table-column prop="processName" label="流程名称" min-width="180" show-overflow-tooltip />
+              <el-table-column prop="processKey" label="流程编码" min-width="160" show-overflow-tooltip />
+            </el-table>
+            <div class="bind-process-selection" aria-live="polite">
+              已选流程：{{ selectedProcessId ? (selectedProcessName || selectedProcessId) : '尚未选择' }}
+            </div>
+            <el-pagination
+              v-model:current-page="processPageNum"
+              v-model:page-size="processPageSize"
+              :page-sizes="[10, 20, 50]"
+              :total="processTotal"
+              :disabled="processLoading"
+              layout="total, sizes, prev, pager, next"
+              small
+              @current-change="handleProcessPageChange"
+              @size-change="handleProcessSizeChange"
+            />
+          </div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -648,7 +692,7 @@ import { showRequestError } from '@/shared/request'
 
 import { useEntityPublication } from './entity-list/useEntityPublication.js'
 
-import { ref, onMounted, nextTick } from 'vue'
+import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Rank, View, ArrowRight, ArrowDown, Search, MoreFilled } from '@element-plus/icons-vue'
@@ -682,6 +726,15 @@ const queryParams = ref({
   pageSize: 10
 })
 const processList = ref([])
+const processTotal = ref(0)
+const processPageNum = ref(1)
+const processPageSize = ref(10)
+const processKeyword = ref('')
+const processLoading = ref(false)
+const processError = ref('')
+const selectedProcessName = ref('')
+let processSearchTimer = null
+let processRequestGeneration = 0
 const dialogVisible = ref(false)
 const bindDialogVisible = ref(false)
 const dialogTitle = ref('')
@@ -758,14 +811,55 @@ const handleCurrentChange = (val) => {
   queryParams.value.pageNum = val
   fetchData()
 }
+// 绑定流程候选改为服务端关键字过滤与分页，避免一次性拉取全部可绑定流程。
 const fetchProcessList = async (currentProcessId = null) => {
+  const generation = ++processRequestGeneration
+  processLoading.value = true
+  processError.value = ''
   try {
-    // 获取所有可用于绑定的流程（包括当前已绑定的和未绑定的）
-    processList.value = await processApi.getBindableList(currentProcessId)
+    const res = await processApi.getBindableList(currentProcessId, {
+      keyword: processKeyword.value.trim() || undefined,
+      pageNum: processPageNum.value,
+      pageSize: processPageSize.value,
+      // 失败只展示弹窗内错误条，不再叠加全局 toast。
+      silentError: true
+    })
+    if (generation !== processRequestGeneration) return
+    const records = Array.isArray(res) ? res : (res?.records || [])
+    processList.value = records
+    processTotal.value = Number(Array.isArray(res) ? records.length : res?.total ?? records.length) || 0
+    const current = records.find(item => item.id === selectedProcessId.value)
+    if (current) selectedProcessName.value = current.processName || current.processKey || ''
   } catch (error) {
+    if (generation !== processRequestGeneration) return
+    processList.value = []
+    processTotal.value = 0
     console.error(error)
-    showRequestError(error, '获取流程列表失败')
+    processError.value = error?.message || '获取流程列表失败'
+  } finally {
+    if (generation === processRequestGeneration) processLoading.value = false
   }
+}
+const handleProcessKeywordInput = () => {
+  processPageNum.value = 1
+  if (processSearchTimer) clearTimeout(processSearchTimer)
+  processSearchTimer = setTimeout(() => {
+    processSearchTimer = null
+    fetchProcessList(currentEntity.value?.processDefinitionId || null)
+  }, 250)
+}
+const handleProcessPageChange = (page) => {
+  processPageNum.value = page
+  fetchProcessList(currentEntity.value?.processDefinitionId || null)
+}
+const handleProcessSizeChange = (size) => {
+  processPageSize.value = size
+  processPageNum.value = 1
+  fetchProcessList(currentEntity.value?.processDefinitionId || null)
+}
+const selectBindProcess = (row) => {
+  selectedProcessId.value = row.id
+  selectedProcessName.value = row.processName || row.processKey || ''
 }
 const getStatusType = (status) => {
   const types = { 'DRAFT': 'info', 'PUBLISHED': 'success', 'DISABLED': 'danger' }
@@ -857,6 +951,13 @@ const handleBindWorkflow = (row) => {
   currentEntity.value = row
   // 如果已绑定流程，默认显示当前绑定的流程ID
   selectedProcessId.value = row.processDefinitionId || ''
+  selectedProcessName.value = row.processDefinitionId ? (row.processName || '') : ''
+  processKeyword.value = ''
+  processPageNum.value = 1
+  processPageSize.value = 10
+  processError.value = ''
+  processList.value = []
+  processTotal.value = 0
   // 获取可绑定的流程列表，包括当前已绑定的
   fetchProcessList(row.processDefinitionId)
   bindDialogVisible.value = true
@@ -1245,6 +1346,9 @@ const handleDelete = async (row) => {
 onMounted(() => {
   fetchData()
 })
+onBeforeUnmount(() => {
+  if (processSearchTimer) clearTimeout(processSearchTimer)
+})
 </script>
 <style scoped>
 .entity-list {
@@ -1518,6 +1622,17 @@ onMounted(() => {
 .field-help {
   margin-top: 4px;
   color: #909399;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.bind-process-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+.bind-process-selection {
+  color: var(--el-text-color-secondary);
   font-size: 12px;
   line-height: 1.5;
 }

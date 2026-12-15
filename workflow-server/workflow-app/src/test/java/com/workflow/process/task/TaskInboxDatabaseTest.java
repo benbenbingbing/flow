@@ -139,7 +139,7 @@ class TaskInboxDatabaseTest {
         beans.registerSingleton("projection", projection);
         summaryRefresh = new EntityTaskSummaryRefresh(beans.getBeanProvider(ProcessTaskSummaryPort.class));
         engine.getRuntimeService().addEventListener(new TaskInboxProjectionListener(beans.getBeanProvider(TaskInboxProjectionService.class)));
-        queries = transactional(new TaskInboxQueryService(inbox, mock(EntityStatusService.class)));
+        queries = transactional(new TaskInboxQueryService(inbox, mock(EntityStatusService.class), projection));
         engine.getRepositoryService().createDeployment().addString("inbox.bpmn20.xml", """
                 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:flowable="http://flowable.org/bpmn" targetNamespace="test">
                 <process id="inbox" isExecutable="true"><startEvent id="start"/><sequenceFlow id="a" sourceRef="start" targetRef="review"/>

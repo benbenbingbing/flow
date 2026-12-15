@@ -2,7 +2,6 @@ package com.workflow.process.task.application;
 
 import com.workflow.process.task.application.model.TaskInboxQuery;
 
-import com.workflow.admin.security.context.UserContext;
 import com.workflow.core.result.PageResult;
 import com.workflow.core.result.PageRequest;
 import com.workflow.process.task.api.response.TaskVO;
@@ -15,12 +14,10 @@ import org.flowable.engine.RuntimeService;
 import org.flowable.engine.history.HistoricProcessInstance;
 import org.flowable.engine.repository.ProcessDefinition;
 import org.flowable.task.api.Task;
-import org.flowable.task.api.TaskQuery;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Date;
 import java.util.List;
@@ -38,7 +35,6 @@ import java.util.HashMap;
 @Service
 @RequiredArgsConstructor
 public class TaskListQueryService {
-    private final org.flowable.engine.TaskService flowableTaskService;
     private final HistoryService historyService;
     private final RuntimeService runtimeService;
     private final RepositoryService repositoryService;
@@ -52,50 +48,19 @@ public class TaskListQueryService {
     public PageResult<TaskVO> findInbox(String userId, String status, Integer pageNum, Integer pageSize,
                                        String keyword, String startUserName, String priority,
                                        LocalDate startDate, LocalDate endDate) {
-        var page = taskInboxQueryService.findPage(new TaskInboxQuery(userId, status, pageNum, pageSize,
-                keyword, startUserName, priority, startDate, endDate));
+        var query = new TaskInboxQuery(userId, status, pageNum, pageSize,
+                keyword, startUserName, priority, startDate, endDate);
+        var page = taskInboxQueryService.findPage(query);
         if (page.isPresent()) return page.get();
+        if (taskInboxQueryService.backfillPending(query)) {
+            page = taskInboxQueryService.findPage(query);
+            if (page.isPresent()) return page.get();
+        }
         List<ProcessTask> tasks = "todo".equals(status)
                 ? processTaskService.getTodoList(userId) : processTaskService.getDoneList(userId);
         Map<String, Map<String, String>> statusNames = new HashMap<>();
         var views = tasks.stream().map(task -> liveMirrorView(task, statusNames)).toList();
         return page(TaskListFilter.filter(views, keyword, startUserName, priority, startDate, endDate), pageNum, pageSize);
-    }
-
-    /** 旧待办接口：办理/候选范围来自统一授权查询，名称条件先于分页。 */
-    public PageResult<TaskVO> findLegacyTodo(Integer pageNum, Integer pageSize, String processName, String taskName, String timeRange) {
-        PageRequest page = PageRequest.normalize(pageNum, pageSize, 10, 100);
-        List<ProcessTask> visibleTasks = processTaskService.getTodoList(UserContext.requireUsernameOrId());
-        if (visibleTasks.isEmpty()) {
-            return new PageResult<>(List.of(), 0L, page.pageNumber(), page.pageSize());
-        }
-        List<String> engineTaskIds = visibleTasks.stream()
-                .filter(task -> !"ADD_SIGN".equals(task.getNodeType()))
-                .map(ProcessTask::getTaskId).toList();
-        List<TaskVO> visible = new java.util.ArrayList<>();
-        if (!engineTaskIds.isEmpty()) {
-            TaskQuery query = flowableTaskService.createTaskQuery()
-                    .taskIds(engineTaskIds)
-                    .active()
-                    .orderByTaskCreateTime()
-                    .desc();
-            query.list().stream().map(this::convertToTodoVO).forEach(visible::add);
-        }
-        // ADD_SIGN 仅有本地任务，已由统一待办 SQL 校验编排和办理人；不能再要求子引擎任务存在。
-        visibleTasks.stream().filter(task -> "ADD_SIGN".equals(task.getNodeType()))
-                .map(this::convertAddSignToTodoVO).forEach(visible::add);
-        Date startDate = StringUtils.hasText(timeRange) ? getStartDateByRange(timeRange) : null;
-        List<TaskVO> matching = visible.stream()
-                .filter(vo -> startDate == null || vo.getCreateTime() != null && vo.getCreateTime().after(startDate))
-                .filter(vo -> !StringUtils.hasText(processName)
-                        || vo.getProcessName() != null && vo.getProcessName().contains(processName))
-                .filter(vo -> !StringUtils.hasText(taskName)
-                        || vo.getTaskName() != null && vo.getTaskName().contains(taskName))
-                .sorted(java.util.Comparator.comparing(TaskVO::getCreateTime,
-                        java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())))
-                .toList();
-        List<TaskVO> records = matching.stream().skip(page.offset()).limit(page.pageSize()).toList();
-        return new PageResult<>(records, (long) matching.size(), page.pageNumber(), page.pageSize());
     }
 
     /** 供旧待办和任务详情共用，保留引擎身份、实时业务摘要及 SLA 的既有展示语义。 */
@@ -120,33 +85,6 @@ public class TaskListQueryService {
         return vo;
     }
 
-    /** 本地加签没有独立引擎任务；保留专用类型，办理人已确定且不能再认领。 */
-    private TaskVO convertAddSignToTodoVO(ProcessTask task) {
-        TaskVO vo = new TaskVO();
-        vo.setTaskId(task.getTaskId());
-        vo.setTaskName(task.getNodeName());
-        vo.setNodeType("ADD_SIGN");
-        vo.setProcessInstanceId(task.getProcessInstanceId());
-        vo.setProcessDefinitionId(task.getProcessDefinitionId());
-        vo.setProcessName(task.getProcessName());
-        vo.setBusinessKey(task.getBusinessKey());
-        LocalDateTime created = task.getStartTime() != null ? task.getStartTime() : task.getCreateTime();
-        vo.setCreateTime(created == null ? null : Date.from(created.atZone(ZoneId.systemDefault()).toInstant()));
-        vo.setPriority(task.getPriority());
-        vo.setAssignee(task.getAssigneeId());
-        vo.setAssigneeName(task.getAssigneeName());
-        vo.setAssigneeType("user");
-        vo.setClaimRequired(false);
-        vo.setCanClaim(false);
-        vo.setEntityCode(task.getEntityCode());
-        vo.setEntityDataId(task.getEntityDataId());
-        vo.setFormKey(task.getFormKey());
-        vo.setSlaStatus(task.getSlaStatus());
-        vo.setResponseDueTime(toDate(task.getResponseDueTime()));
-        vo.setDueTime(toDate(task.getDueTime()));
-        return vo;
-    }
-
     private void applySlaSummary(TaskVO vo, String taskId) {
         ProcessTask local = processTaskService.getTaskByTaskId(taskId);
         if (local == null) {
@@ -161,20 +99,6 @@ public class TaskListQueryService {
         return value == null
                 ? null
                 : Date.from(value.toInstant(ZoneOffset.UTC));
-    }
-
-    private Date getStartDateByRange(String range) {
-        java.time.LocalDateTime now = java.time.LocalDateTime.now();
-        switch (range) {
-            case "week":
-                return Date.from(now.minusWeeks(1).atZone(ZoneId.systemDefault()).toInstant());
-            case "month":
-                return Date.from(now.minusMonths(1).atZone(ZoneId.systemDefault()).toInstant());
-            case "year":
-                return Date.from(now.minusYears(1).atZone(ZoneId.systemDefault()).toInstant());
-            default:
-                return null;
-        }
     }
 
     /** 回退路径读取当前业务数据和真实发起人，状态名称缓存限定在单次请求内。 */

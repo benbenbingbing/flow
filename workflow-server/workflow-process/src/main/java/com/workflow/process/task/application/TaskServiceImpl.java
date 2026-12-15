@@ -2,7 +2,6 @@ package com.workflow.process.task.application;
 
 import com.workflow.core.logging.LogValue;
 import com.workflow.admin.security.context.UserContext;
-import com.workflow.core.result.PageResult;
 import com.workflow.port.platform.model.audit.AuditAction;
 import com.workflow.port.platform.model.audit.AuditModule;
 import com.workflow.port.platform.model.audit.AuditRiskLevel;
@@ -97,24 +96,6 @@ public class TaskServiceImpl implements com.workflow.process.task.application.Ta
         }
         
         return statistics;
-    }
-
-    /**
-     * 按当前用户的真实办理/候选范围查询待办，先过滤再分页以保证总数准确。
-     *
-     * <p>业务用户组和角色由 ProcessTaskService 统一匹配，不能使用未同步成员
-     * 关系的 Flowable IDM，也不能让旧版接口查询其他用户的全部活跃任务。</p>
-     *
-     * @param pageNum 分页数量参数，用于限制后续查询范围和返回数量
-     * @param pageSize 分页大小参数，用于限制后续查询范围和返回数量
-     * @param processName 流程名称，后续用于读取待办列表时匹配或展示
-     * @param taskName 任务名称，后续用于读取待办列表时匹配或展示
-     * @param timeRange 时间范围，供本方法读取待办列表时使用
-     * @return 符合条件的任务结果，供调用方继续处理
-     */
-    @Override
-    public PageResult<TaskVO> getTodoList(Integer pageNum, Integer pageSize, String processName, String taskName, String timeRange) {
-        return taskListQueryService.findLegacyTodo(pageNum, pageSize, processName, taskName, timeRange);
     }
 
     /**

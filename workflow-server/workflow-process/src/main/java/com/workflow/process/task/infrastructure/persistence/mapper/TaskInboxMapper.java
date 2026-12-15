@@ -18,4 +18,7 @@ public interface TaskInboxMapper {
 
     @SelectProvider(type = TaskInboxSqlProvider.class, method = "countUnready")
     long countUnready(@Param("q") TaskInboxQuery query);
+
+    @SelectProvider(type = TaskInboxSqlProvider.class, method = "unreadyIds")
+    List<Long> unreadyIds(@Param("q") TaskInboxQuery query, @Param("limit") int limit);
 }

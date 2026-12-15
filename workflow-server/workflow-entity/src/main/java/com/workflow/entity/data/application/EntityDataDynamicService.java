@@ -7,6 +7,7 @@ import com.workflow.admin.identity.user.infrastructure.persistence.record.SysUse
 import com.workflow.admin.security.context.UserContext;
 import com.workflow.contracts.entity.list.model.DataScopePlan;
 import com.workflow.core.error.ForbiddenException;
+import com.workflow.core.result.PageRequest;
 import com.workflow.core.result.PageResult;
 import com.workflow.core.logging.LogValue;
 import com.workflow.entity.data.api.response.EntityDataDTO;
@@ -135,6 +136,58 @@ public class EntityDataDynamicService implements com.workflow.port.entity.Entity
                 tableName,
                 permission.getSqlCondition(),
                             permission.getSqlParameters());
+    }
+
+    /**
+     * 选择器专用分页：按名称或编号任一包含关键字筛选，过滤、排序、分页均在数据库完成。
+     * 与旧实现保持相同的字段输出与数据权限范围，避免整表读入内存后筛选。
+     *
+     * @param entityCode 实体编码
+     * @param keyword 搜索关键字，匹配名称或编号
+     * @param pageNum 页码
+     * @param pageSize 每页数量
+     * @return 当前页数据行与总数
+     */
+    @Transactional(readOnly = true)
+    public PageResult<Map<String, Object>> findSelectorPage(
+            String entityCode,
+            String keyword,
+            Integer pageNum,
+            Integer pageSize) {
+        PageRequest page = PageRequest.normalize(pageNum, pageSize, 10, 100);
+        DataPermissionResult permission = getDataPermission(entityCode, null);
+        if (!permission.isHasPermission()) {
+            return new PageResult<>(List.of(), 0, page.pageNumber(), page.pageSize());
+        }
+        String tableName = dynamicTableService.getTableName(entityCode);
+        String permissionSql = permission.isNeedFilter() ? permission.getSqlCondition() : null;
+        Map<String, Object> permissionParameters = permission.isNeedFilter()
+                ? permission.getSqlParameters() : null;
+        String keywordPattern = selectorPattern(keyword);
+        long total = dynamicMapper.countSelectorRows(
+                tableName, keywordPattern, permissionSql, permissionParameters);
+        if (page.offset() >= total) {
+            return new PageResult<>(List.of(), total, page.pageNumber(), page.pageSize());
+        }
+        List<Map<String, Object>> rows = dynamicMapper.selectSelectorRows(
+                new com.workflow.core.database.mybatis.OffsetPage<>(page.offset(), page.pageSize()),
+                tableName,
+                keywordPattern,
+                permissionSql,
+                permissionParameters);
+        return new PageResult<>(rows, total, page.pageNumber(), page.pageSize());
+    }
+
+    /** 转义 LIKE 通配符并统一小写，保持与旧 Java contains 一致的字面包含语义。 */
+    private static String selectorPattern(String keyword) {
+        if (keyword == null || keyword.isBlank()) {
+            return null;
+        }
+        String normalized = keyword.trim().toLowerCase(java.util.Locale.ROOT)
+                .replace("!", "!!")
+                .replace("%", "!%")
+                .replace("_", "!_");
+        return "%" + normalized + "%";
     }
 
     /**

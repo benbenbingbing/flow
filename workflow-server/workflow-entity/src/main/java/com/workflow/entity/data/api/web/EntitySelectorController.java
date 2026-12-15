@@ -273,46 +273,25 @@ public class EntitySelectorController {
      * @param pageSize 分页大小参数，用于限制后续查询范围和返回数量
      * @return 查询后的自定义实体结果，供调用方继续处理
      */
-    private Result<Map<String, Object>> selectCustomEntity(String entityCode, String keyword, 
+    private Result<Map<String, Object>> selectCustomEntity(String entityCode, String keyword,
                                                            Integer pageNum, Integer pageSize) {
         if (!dynamicTableService.tableExists(entityCode)) {
             return Result.error("实体数据表不存在: " + entityCode);
         }
-        
-        // 查询数据
-        List<Map<String, Object>> list = entityDataDynamicService.findByEntityCodeSimple(entityCode);
-        
-        // 如果有搜索关键词，进行过滤
-        if (keyword != null && !keyword.trim().isEmpty()) {
-            String lowerKeyword = keyword.toLowerCase();
-            list = list.stream()
-                    .filter(data -> {
-                        String name = getStringValue(data, "name");
-                        String code = getStringValue(data, "code");
-                        return (name != null && name.toLowerCase().contains(lowerKeyword)) ||
-                               (code != null && code.toLowerCase().contains(lowerKeyword));
-                    })
-                    .collect(Collectors.toList());
-        }
-        
-        // 手动分页
-        int total = list.size();
-        PageRequest page = PageRequest.normalize(pageNum, pageSize, 10, 100);
-        int start = page.startIndex(total);
-        int end = Math.min(start + page.pageSize(), total);
-        List<Map<String, Object>> records = list.subList(start, end);
-        
-        // 只保留关键字段
-        List<Map<String, Object>> simplified = records.stream()
+
+        PageResult<Map<String, Object>> page =
+                entityDataDynamicService.findSelectorPage(
+                        entityCode, keyword, pageNum, pageSize);
+        List<Map<String, Object>> simplified = page.getRecords().stream()
                 .map(this::simplifyEntityData)
                 .collect(Collectors.toList());
-        
+
         Map<String, Object> result = new HashMap<>();
         result.put("records", simplified);
-        result.put("total", total);
-        result.put("pageNum", page.pageNumber());
-        result.put("pageSize", page.pageSize());
-        
+        result.put("total", page.getTotal());
+        result.put("pageNum", page.getPageNum());
+        result.put("pageSize", page.getPageSize());
+
         return Result.success(result);
     }
 

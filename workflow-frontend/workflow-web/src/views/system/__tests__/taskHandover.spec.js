@@ -142,9 +142,15 @@ test('人员弹窗保留异常来源及所选姓名，接收人过滤正常状�
     { ...normalUser, username: 'receiver', nickname: '接收人' }
   ]
   const calls = []
+  // 模拟服务端：targetOnly 过滤状态，excludeUserId 在数据库内排除，total 与返回条数一致。
   const api = { users: async params => {
     calls.push(params)
-    return users.filter(user => !params.keyword || user.username.includes(params.keyword))
+    let matched = users
+      .filter(user => !params.targetOnly || (user.status === '0' && !user.deleted))
+      .filter(user => !params.excludeUserId || user.id !== params.excludeUserId)
+      .filter(user => !params.keyword || user.username.includes(params.keyword))
+    const start = (params.pageNum - 1) * params.pageSize
+    return { records: matched.slice(start, start + params.pageSize), total: matched.length }
   } }
   const source = createHandoverUserDataSource(api)
   const first = await source.list({ pageNum: 1, pageSize: 1 })
@@ -155,9 +161,13 @@ test('人员弹窗保留异常来源及所选姓名，接收人过滤正常状�
   await source.list({ keyword: ' receiver ' })
   assert.equal((await source.batch(['former']))[0].name, '离职人员', '搜索其他人员后仍回显已删除来源')
   assert.equal(calls.at(-1).keyword, 'receiver')
+  assert.equal(calls.at(-1).pageNum, 1)
+  assert.equal(calls.at(-1).pageSize, 10)
   const target = createHandoverUserDataSource(api, { targetOnly: true, getSourceUserId: () => 'source' })
   const result = await target.list({})
   assert.equal(calls.at(-1).targetOnly, true)
+  assert.equal(calls.at(-1).excludeUserId, 'source', '来源人应传给后端在查询内排除')
   assert.deepEqual(result.records.map(user => user.id), ['target'])
+  assert.equal(result.total, 1, '排除来源人后 total 与实际条数一致')
   assert.equal((await target.batch(['target']))[0].username, 'receiver')
 })

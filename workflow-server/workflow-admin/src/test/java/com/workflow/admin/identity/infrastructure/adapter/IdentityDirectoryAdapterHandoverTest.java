@@ -38,17 +38,22 @@ class IdentityDirectoryAdapterHandoverTest {
     void boundsSearchAndPreservesSourceOrTargetSelection() {
         doAnswer(invocation -> {
             Page<SysUser> page = invocation.getArgument(0);
-            assertEquals(1, page.getCurrent());
-            assertEquals(200, page.getSize());
-            assertFalse(page.searchCount());
-            return page.setRecords(List.of(user("active-id", "0", 0)));
-        }).when(userMapper).selectHandoverUsers(any(), eq("alice"), eq(true));
+            assertEquals(2, page.getCurrent());
+            assertEquals(10, page.getSize());
+            assertTrue(page.searchCount());
+            page.setRecords(List.of(user("active-id", "0", 0)));
+            page.setTotal(25);
+            return page;
+        }).when(userMapper).selectHandoverUsers(any(), eq("alice"), eq(true), eq("source-id"));
 
-        var found = adapter.searchHandoverUsers("  alice  ", true);
+        var found = adapter.searchHandoverUsers("  alice  ", true, " source-id ", 2, 10);
 
-        assertEquals(1, found.size());
-        assertFalse(found.get(0).deleted());
-        verify(userMapper).selectHandoverUsers(any(), eq("alice"), eq(true));
+        assertEquals(1, found.records().size());
+        assertFalse(found.records().get(0).deleted());
+        assertEquals(25, found.total());
+        assertEquals(2, found.pageNum());
+        assertEquals(10, found.pageSize());
+        verify(userMapper).selectHandoverUsers(any(), eq("alice"), eq(true), eq("source-id"));
     }
 
     @Test

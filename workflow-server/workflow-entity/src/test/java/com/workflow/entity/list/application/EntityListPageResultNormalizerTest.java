@@ -37,7 +37,6 @@ class EntityListPageResultNormalizerTest {
                 List.of("a", "b", "c"),
                 2,
                 2);
-
         assertEquals(List.of("c"), result.getRecords());
         assertEquals(3, result.getTotal());
         assertEquals(2, result.getPageNum());
@@ -56,5 +55,19 @@ class EntityListPageResultNormalizerTest {
         assertEquals(
                 "列表查询结果缺少 records、list 或 rows 数组",
                 exception.getMessage());
+    }
+
+    @Test
+    void oversizedLegacyArrayStillPaginatesWithSourceOverload() {
+        List<String> rows = java.util.stream.IntStream.range(0, 1001)
+                .mapToObj(index -> "row-" + index)
+                .toList();
+        // 请求 500 会被规范化到上限 200：第 2 页取第 201～400 条。
+        PageResult<?> result = normalizer.normalize(rows, 2, 500, "purchase:default");
+
+        assertEquals(200, result.getRecords().size());
+        assertEquals(1001, result.getTotal());
+        assertEquals(2, result.getPageNum());
+        assertEquals(200, result.getPageSize());
     }
 }

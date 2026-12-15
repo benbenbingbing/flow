@@ -2,6 +2,7 @@ package com.workflow.process.definition.infrastructure.persistence.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.workflow.process.definition.infrastructure.persistence.record.ProcessDefinitionConfig;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -85,18 +86,6 @@ public interface ProcessDefinitionConfigMapper extends BaseMapper<ProcessDefinit
     }
 
     /**
-     * 根据状态查询（排除已删除）
-     *
-     * @param status 状态标识，决定后续状态采用的处理分支
-     * @return 流程定义配置集合，供调用方遍历或展示
-     */
-    default List<ProcessDefinitionConfig> findByStatus(String status) {
-        return selectList(Wrappers.<ProcessDefinitionConfig>lambdaQuery()
-                .eq(ProcessDefinitionConfig::getStatus, status)
-                .eq(ProcessDefinitionConfig::getDeleted, 0));
-    }
-
-    /**
      * 按指定流程编码读取发布配置；空集合表示没有可选流程，不能省略范围条件。
      *
      * @param processKeys 流程键集合，供本方法查询已发布键集合时使用
@@ -124,26 +113,67 @@ public interface ProcessDefinitionConfigMapper extends BaseMapper<ProcessDefinit
     }
 
     /**
-     * 查询所有流程（排除已删除）
+     * 分页查询已发布流程，供子流程选择器按关键字在数据库内过滤和分页。
      *
-     * @return 流程定义配置集合，供调用方遍历或展示
+     * @param page 分页参数（页码、页大小与总数统计）
+     * @param excludeProcessId 需要排除的当前流程 ID，可为空
+     * @param keywordPattern 已转义 LIKE 通配符并转小写的关键字模式，可为空
+     * @return 当前页流程配置与总数
      */
-    default List<ProcessDefinitionConfig> findAllActive() {
-        return selectList(Wrappers.<ProcessDefinitionConfig>lambdaQuery()
-                .eq(ProcessDefinitionConfig::getDeleted, 0)
-                .orderByDesc(ProcessDefinitionConfig::getUpdatedAt));
-    }
+    @Select("""
+            <script>
+            SELECT p.* FROM process_definition_config p
+            WHERE p.deleted = 0 AND p.status = 'PUBLISHED'
+            <if test="excludeProcessId != null and excludeProcessId != ''">
+              AND p.id != #{excludeProcessId,jdbcType=VARCHAR}
+            </if>
+            <if test="keywordPattern != null">
+              AND (LOWER(p.process_name) LIKE #{keywordPattern,jdbcType=VARCHAR} ESCAPE '!'
+                OR LOWER(p.process_key) LIKE #{keywordPattern,jdbcType=VARCHAR} ESCAPE '!')
+            </if>
+            ORDER BY p.update_time DESC, p.id DESC
+            </script>
+            """)
+    Page<ProcessDefinitionConfig> findPublishedPage(
+            Page<ProcessDefinitionConfig> page,
+            @Param("excludeProcessId") String excludeProcessId,
+            @Param("keywordPattern") String keywordPattern);
 
     /**
-     * 查询所有未被实体绑定的流程（排除已删除）
-     * 用于实体绑定流程时选择
+     * 分页查询可用于绑定的流程：未绑定流程加上当前流程（若提供）。
+     * 当前流程通过 SQL 条件与排序保留在首条，不依赖查询后内存插入。
      *
-     * @return 流程定义配置集合，供调用方遍历或展示
+     * @param page 分页参数（页码、页大小与总数统计）
+     * @param currentProcessId 当前已绑定流程 ID，可为空
+     * @param keywordPattern 已转义 LIKE 通配符并转小写的关键字模式，可为空
+     * @return 当前页可绑定流程配置与总数
      */
-    @Select("SELECT p.* FROM process_definition_config p " +
-            "WHERE p.deleted = 0 " +
-            "AND NOT EXISTS (SELECT 1 FROM entity_definition e " +
-            "WHERE e.active_process_definition_key = p.id) " +
-            "ORDER BY p.update_time DESC")
-    List<ProcessDefinitionConfig> findAllUnbound();
+    @Select("""
+            <script>
+            SELECT p.* FROM process_definition_config p
+            WHERE p.deleted = 0
+              AND (NOT EXISTS (SELECT 1 FROM entity_definition e
+                    WHERE e.active_process_definition_key = p.id)
+                <if test="currentProcessId != null and currentProcessId != ''">
+                  OR p.id = #{currentProcessId,jdbcType=VARCHAR}
+                </if>)
+            <if test="keywordPattern != null">
+              AND (LOWER(p.process_name) LIKE #{keywordPattern,jdbcType=VARCHAR} ESCAPE '!'
+                OR LOWER(p.process_key) LIKE #{keywordPattern,jdbcType=VARCHAR} ESCAPE '!')
+            </if>
+            <choose>
+              <when test="currentProcessId != null and currentProcessId != ''">
+                ORDER BY CASE WHEN p.id = #{currentProcessId,jdbcType=VARCHAR} THEN 0 ELSE 1 END,
+                  p.update_time DESC, p.id DESC
+              </when>
+              <otherwise>
+                ORDER BY p.update_time DESC, p.id DESC
+              </otherwise>
+            </choose>
+            </script>
+            """)
+    Page<ProcessDefinitionConfig> findBindablePage(
+            Page<ProcessDefinitionConfig> page,
+            @Param("currentProcessId") String currentProcessId,
+            @Param("keywordPattern") String keywordPattern);
 }

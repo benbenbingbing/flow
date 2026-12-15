@@ -11,7 +11,9 @@ import com.workflow.port.entity.EntityCodeCatalogPort;
 import com.workflow.process.definition.infrastructure.persistence.mapper.ProcessDefinitionConfigMapper;
 import com.workflow.process.definition.infrastructure.persistence.mapper.ProcessVersionHistoryMapper;
 
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.workflow.core.result.PageResult;
 import com.workflow.process.definition.api.response.ProcessDefinitionDTO;
 import com.workflow.process.definition.api.response.ProcessVersionHistoryDTO;
 import com.workflow.process.definition.infrastructure.persistence.record.ProcessDefinitionConfig;
@@ -28,8 +30,6 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -102,33 +102,44 @@ public class ProcessDefinitionServiceTest {
     }
 
     /**
-     * 测试查询全部活跃流程定义：验证返回结果非空、数量正确并按预期调用 Mapper。
+     * 测试已发布流程分页：关键字与分页参数下发到 Mapper，返回记录映射为 DTO 且保留分页元数据。
      */
     @Test
-    void testFindAll() {
-        when(processMapper.findAllActive()).thenReturn(Arrays.asList(testProcess));
+    void testFindPublishedPage() {
+        testProcess.setStatus(ProcessDefinitionConfig.ProcessStatus.PUBLISHED);
+        Page<ProcessDefinitionConfig> dbPage = new Page<>(1, 10, true);
+        dbPage.setRecords(List.of(testProcess));
+        dbPage.setTotal(1L);
+        when(processMapper.findPublishedPage(any(Page.class), eq("9"), eq("%请假%"))).thenReturn(dbPage);
 
-        List<ProcessDefinitionDTO> result = processService.findAll();
+        PageResult<ProcessDefinitionDTO> result = processService.findPublishedPage(" 请假 ", " 9 ", 1, 10);
 
         assertNotNull(result);
-        assertEquals(1, result.size());
-        assertEquals("leave_process", result.get(0).getProcessKey());
-        verify(processMapper, times(1)).findAllActive();
+        assertEquals(1L, result.getTotal());
+        assertEquals(1L, result.getPageNum());
+        assertEquals(10L, result.getPageSize());
+        assertEquals(1, result.getRecords().size());
+        assertEquals("leave_process", result.getRecords().get(0).getProcessKey());
+        verify(processMapper, times(1)).findPublishedPage(any(Page.class), eq("9"), eq("%请假%"));
     }
 
     /**
-     * 测试按状态查询流程定义：验证能正确筛选出已发布状态的流程。
+     * 测试可绑定流程分页：非空 currentProcessId 原样传给 Mapper，关键字转义 LIKE 通配符后小写匹配。
      */
     @Test
-    void testFindByStatus() {
-        testProcess.setStatus(ProcessDefinitionConfig.ProcessStatus.PUBLISHED);
-        when(processMapper.findByStatus("PUBLISHED")).thenReturn(Arrays.asList(testProcess));
+    void testFindBindablePageEscapesKeywordAndKeepsCurrentProcess() {
+        Page<ProcessDefinitionConfig> dbPage = new Page<>(2, 20, true);
+        dbPage.setRecords(List.of(testProcess));
+        dbPage.setTotal(21L);
+        when(processMapper.findBindablePage(any(Page.class), eq("p1"), eq("%a!%b!_c!!%"))).thenReturn(dbPage);
 
-        List<ProcessDefinitionDTO> result = processService.findByStatus(ProcessDefinitionConfig.ProcessStatus.PUBLISHED);
+        PageResult<ProcessDefinitionDTO> result = processService.findBindablePage(" p1 ", " A%B_C! ", 2, 20);
 
-        assertNotNull(result);
-        assertEquals(1, result.size());
-        assertEquals(ProcessDefinitionConfig.ProcessStatus.PUBLISHED, result.get(0).getStatus());
+        assertEquals(21L, result.getTotal());
+        assertEquals(2L, result.getPageNum());
+        assertEquals(20L, result.getPageSize());
+        assertEquals(1, result.getRecords().size());
+        verify(processMapper, times(1)).findBindablePage(any(Page.class), eq("p1"), eq("%a!%b!_c!!%"));
     }
 
     /**

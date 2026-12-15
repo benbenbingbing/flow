@@ -1144,8 +1144,7 @@
             </template>
             <CalledProcessPicker
               v-model="callForm.calledElement"
-              :processes="subProcesses"
-              :loading="subProcessesLoading"
+              :exclude-process-id="processId"
               :allow-manual-key="callForm.entityBinding !== 'existing' && !legacyCaseCall"
               @update:model-value="callForm.callActivityType = 'bpmn'"
             />
@@ -1744,7 +1743,6 @@ import { useRouter } from 'vue-router'
 import { Plus, Delete, View } from '@element-plus/icons-vue'
 import { getEntityStatusList } from '@/api/entityStatus'
 import { deleteStatusMappings, getStatusMappings, saveStatusMappings } from '@/api/entityFlowStatus'
-import { processApi } from '@/api/process'
 import CalledProcessPicker from './node-config/CalledProcessPicker.vue'
 import { isLegacyCaseCall, readCalledProcessConfig, validateCalledProcessConfig, replaceWithCalledProcess } from './node-config/calledProcessConfig'
 import request from '@/utils/request'
@@ -2639,14 +2637,10 @@ async function loadEntityForms() {
   }
 }
 
-const subProcesses = ref([])
-const subProcessesLoading = ref(false)
-
 // 在组件挂载时加载数据
 onMounted(() => {
   loadOrganizationBusinessLevels()
   loadEntityFields()
-  loadSubProcesses()
   loadSlaOptions()
 })
 
@@ -2658,28 +2652,8 @@ watch(() => props.processId, (newProcessId) => {
   if (newProcessId) {
     console.log('processId 变化，重新加载实体表单:', newProcessId)
     loadEntityForms()
-    loadSubProcesses()
   }
 }, { immediate: true })
-
-async function loadSubProcesses() {
-  subProcessesLoading.value = true
-  try {
-    const processes = await processApi.getPublishedList()
-    subProcesses.value = (Array.isArray(processes) ? processes : [])
-      .filter(process => String(process.id || '') !== String(props.processId || ''))
-      .map(process => ({
-        key: process.processKey,
-        name: process.processName || process.processKey
-      }))
-      .filter(process => process.key)
-  } catch (error) {
-    console.error('加载已发布子流程失败:', error)
-    subProcesses.value = []
-  } finally {
-    subProcessesLoading.value = false
-  }
-}
 
 // ========== 监听和初始化 ==========
 watch(() => props.element, (newElement) => {

@@ -266,7 +266,7 @@ class ProcessTaskControllerTest {
         var tasks = mock(ProcessTaskService.class);
         when(tasks.getTodoList("alice")).thenReturn(List.of(task, task));
         when(tasks.getDoneList("alice")).thenReturn(List.of(task, task));
-        var lists = new TaskListQueryService(mock(org.flowable.engine.TaskService.class), history,
+        var lists = new TaskListQueryService(history,
                 mock(org.flowable.engine.RuntimeService.class), mock(org.flowable.engine.RepositoryService.class),
                 tasks, records, users, statuses, mock(TaskInboxQueryService.class));
         var controller = new ProcessTaskController(tasks, mock(TaskDetailService.class), mock(TaskActionService.class),

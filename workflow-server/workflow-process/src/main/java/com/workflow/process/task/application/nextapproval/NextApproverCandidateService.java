@@ -6,6 +6,7 @@ import com.workflow.process.task.application.nextapproval.model.NextApproverSele
 import com.workflow.process.task.application.nextapproval.model.RelativeOrganizationScope;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.workflow.admin.authorization.role.infrastructure.persistence.mapper.SysRoleMapper;
 import com.workflow.admin.authorization.role.infrastructure.persistence.record.SysRole;
 import com.workflow.admin.identity.group.infrastructure.persistence.mapper.SysGroupMapper;
@@ -124,9 +125,21 @@ public class NextApproverCandidateService {
             throw new IllegalArgumentException(
                     "目标节点不允许人工选择下一审批人");
         }
+        String keyword = normalizeKeyword(request.getKeyword());
+        int pageNum = request.getPageNum() == null
+                ? 1 : Math.max(1, request.getPageNum());
+        int pageSize = request.getPageSize() == null
+                ? 20 : Math.max(1, Math.min(100, request.getPageSize()));
+        if (policy.sourceType()
+                != NextApproverSelectionPolicy.SourceType.NODE_ASSIGNMENT) {
+            // 改选范围与解析器来源在数据库内完成范围过滤、关键字匹配、排序与分页，
+            // 不再把允许的全部候选用户读入内存后逐页筛选。
+            return optionsPage(resolution, target, policy, keyword, pageNum, pageSize);
+        }
+        // 复用目标节点自身办理人配置时仍需按节点分配规则展开完整允许集合，
+        // 继承原有校验语义后再在内存中筛选当前页。
         List<SysUser> users = resolveAllowed(
                 resolution, target, PersonResolveUsage.CANDIDATE);
-        String keyword = normalizeKeyword(request.getKeyword());
         List<NextApproverCandidateDTO> candidates = users.stream()
                 .map(this::toDto)
                 .filter(item -> matches(item, keyword))
@@ -134,10 +147,6 @@ public class NextApproverCandidateService {
                         .comparing(NextApproverCandidateDTO::getUsername)
                         .thenComparing(NextApproverCandidateDTO::getUserId))
                 .toList();
-        int pageNum = request.getPageNum() == null
-                ? 1 : Math.max(1, request.getPageNum());
-        int pageSize = request.getPageSize() == null
-                ? 20 : Math.max(1, Math.min(100, request.getPageSize()));
         long requestedOffset = ((long) pageNum - 1L) * pageSize;
         int from = (int) Math.min(candidates.size(), requestedOffset);
         int to = Math.min(candidates.size(), from + pageSize);
@@ -146,6 +155,226 @@ public class NextApproverCandidateService {
                 candidates.size(),
                 pageNum,
                 pageSize);
+    }
+
+    /**
+     * 数据库分页查询改选候选人：允许范围与关键字都下发到用户查询，只返回当前页。
+     */
+    private PageResult<NextApproverCandidateDTO> optionsPage(
+            NextApprovalResolution resolution,
+            NextApprovalTarget target,
+            NextApproverSelectionPolicy policy,
+            String keyword,
+            int pageNum,
+            int pageSize) {
+        CandidateScopeKeys keys;
+        if (policy.sourceType() == NextApproverSelectionPolicy.SourceType.RESOLVER) {
+            resolverRuntimeService.requireConfigured(
+                    policy.resolverCode(), PersonResolveUsage.CANDIDATE);
+            keys = CandidateScopeKeys.ofUsernames(
+                    resolverRuntimeService.resolveUsernames(
+                            policy.resolverCode(),
+                            resolverRequest(
+                                    resolution,
+                                    target,
+                                    PersonResolveUsage.CANDIDATE,
+                                    policy.extraParams())));
+        } else if (policy.sourceType() == NextApproverSelectionPolicy.SourceType.SCOPE) {
+            keys = resolveScopeKeys(resolution, policy);
+        } else {
+            throw new IllegalArgumentException("目标节点未配置可选择的人员数据源");
+        }
+        if (keys.empty()) {
+            return new PageResult<>(List.of(), 0L, pageNum, pageSize);
+        }
+        Page<SysUser> page = userMapper.selectCandidatePage(
+                new Page<>(pageNum, pageSize, true),
+                keys.all(),
+                keys.userKeys(),
+                keys.roleIds(),
+                keys.groupIds(),
+                keys.usernames(),
+                keys.orgIds(),
+                keywordPattern(keyword));
+        List<NextApproverCandidateDTO> records = page.getRecords() == null
+                ? List.of()
+                : page.getRecords().stream()
+                        .filter(this::enabled)
+                        .map(this::toDto)
+                        .toList();
+        return new PageResult<>(records, page.getTotal(), pageNum, pageSize);
+    }
+
+    /** 把独立人员范围规则解析为数据库查询条件，不加载候选用户实体。 */
+    private CandidateScopeKeys resolveScopeKeys(
+            NextApprovalResolution resolution,
+            NextApproverSelectionPolicy policy) {
+        boolean all = false;
+        Set<String> userKeys = new LinkedHashSet<>();
+        Set<String> roleIds = new LinkedHashSet<>();
+        Set<String> groupIds = new LinkedHashSet<>();
+        Set<String> orgIds = new LinkedHashSet<>();
+        RelativeOrganizationUnavailable unavailable = null;
+        for (NextApproverSelectionPolicy.Scope scope : policy.scopes()) {
+            switch (scope.type()) {
+                case ALL_USERS -> all = true;
+                case USER -> addTrimmed(scope.values(), userKeys);
+                case ROLE -> resolveEnabledRoles(scope.values())
+                        .stream().map(SysRole::getId).forEach(roleIds::add);
+                case GROUP -> resolveEnabledGroups(scope.values())
+                        .stream().map(SysGroup::getId).forEach(groupIds::add);
+                case ORGANIZATION -> orgIds.addAll(
+                        resolveOrganizationIds(scope.values(), scope.includeChildren()));
+                case RELATIVE_ORGANIZATION -> {
+                    try {
+                        SysOrganization organization = resolveRelativeOrganization(
+                                resolution, scope, null);
+                        collectOrganizationIds(
+                                organization, scope.includeChildren(), orgIds);
+                    } catch (RelativeOrganizationUnavailable exception) {
+                        if (unavailable == null) unavailable = exception;
+                    }
+                }
+            }
+        }
+        CandidateScopeKeys keys = new CandidateScopeKeys(
+                all, userKeys, roleIds, groupIds, Set.of(), orgIds);
+        if (keys.empty() && unavailable != null) {
+            throw unavailable;
+        }
+        return keys;
+    }
+
+    private static void addTrimmed(Collection<String> values, Set<String> target) {
+        if (values == null) {
+            return;
+        }
+        values.stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .forEach(target::add);
+    }
+
+    /** 解析启用角色并保留原有按 ID 或角色编码匹配的口径。 */
+    private List<SysRole> resolveEnabledRoles(Collection<String> keys) {
+        List<SysRole> result = new ArrayList<>();
+        if (keys == null) {
+            return result;
+        }
+        for (String raw : keys) {
+            String key = raw != null && raw.startsWith("ROLE_")
+                    ? raw.substring(5) : raw;
+            if (!StringUtils.hasText(key)) {
+                continue;
+            }
+            List<SysRole> roles = roleMapper.selectList(
+                    new LambdaQueryWrapper<SysRole>()
+                            .and(wrapper -> wrapper
+                                    .eq(SysRole::getId, key)
+                                    .or()
+                                    .eq(SysRole::getRoleCode, key))
+                            .eq(SysRole::getStatus,
+                                    SysRole.Status.ENABLED.getValue())
+                            .eq(SysRole::getDeleted, 0));
+            for (SysRole role : roles) {
+                if (role == null
+                        || !SysRole.Status.ENABLED.getValue()
+                        .equals(role.getStatus())
+                        || Integer.valueOf(1).equals(role.getDeleted())) {
+                    continue;
+                }
+                result.add(role);
+            }
+        }
+        return result;
+    }
+
+    /** 解析启用用户组并保留原有按 ID 或组编码匹配的口径。 */
+    private List<SysGroup> resolveEnabledGroups(Collection<String> keys) {
+        List<SysGroup> result = new ArrayList<>();
+        if (keys == null) {
+            return result;
+        }
+        for (String key : keys) {
+            if (!StringUtils.hasText(key)) {
+                continue;
+            }
+            List<SysGroup> groups = groupMapper.selectList(
+                    new LambdaQueryWrapper<SysGroup>()
+                            .and(wrapper -> wrapper
+                                    .eq(SysGroup::getId, key)
+                                    .or()
+                                    .eq(SysGroup::getGroupCode, key))
+                            .eq(SysGroup::getStatus,
+                                    SysGroup.Status.ENABLED.getValue())
+                            .eq(SysGroup::getDeleted, 0));
+            for (SysGroup group : groups) {
+                if (group == null
+                        || !SysGroup.Status.ENABLED.getValue()
+                        .equals(group.getStatus())
+                        || Integer.valueOf(1).equals(group.getDeleted())) {
+                    continue;
+                }
+                result.add(group);
+            }
+        }
+        return result;
+    }
+
+    /** 只收集在用的组织单元 ID，成员匹配交给用户分页查询完成。 */
+    private Set<String> resolveOrganizationIds(Collection<String> keys, boolean includeChildren) {
+        Set<String> organizationIds = new LinkedHashSet<>();
+        if (keys == null) {
+            return organizationIds;
+        }
+        for (String key : keys) {
+            SysOrganization organization = organizationMapper.selectById(key);
+            if (organization == null) {
+                organization = organizationMapper.selectByCode(key);
+            }
+            if (organization == null
+                    || !"0".equals(organization.getStatus())) {
+                continue;
+            }
+            collectOrganizationIds(organization, includeChildren, organizationIds);
+        }
+        return organizationIds;
+    }
+
+    /** 将已解析关键字转换为 LIKE 模式，转义通配符保持字面包含语义。 */
+    private static String keywordPattern(String keyword) {
+        if (!StringUtils.hasText(keyword)) {
+            return null;
+        }
+        String normalized = keyword.trim().toLowerCase(Locale.ROOT)
+                .replace("!", "!!")
+                .replace("%", "!%")
+                .replace("_", "!_");
+        return "%" + normalized + "%";
+    }
+
+    /** 允许范围条件集合；all 为真时表示全部启用用户。 */
+    private record CandidateScopeKeys(
+            boolean all,
+            Set<String> userKeys,
+            Set<String> roleIds,
+            Set<String> groupIds,
+            Set<String> usernames,
+            Set<String> orgIds) {
+        static CandidateScopeKeys ofUsernames(Collection<String> names) {
+            Set<String> usernames = new LinkedHashSet<>();
+            addTrimmed(names, usernames);
+            return new CandidateScopeKeys(false, Set.of(), Set.of(), Set.of(), usernames, Set.of());
+        }
+
+        boolean empty() {
+            return !all
+                    && userKeys.isEmpty()
+                    && roleIds.isEmpty()
+                    && groupIds.isEmpty()
+                    && usernames.isEmpty()
+                    && orgIds.isEmpty();
+        }
     }
 
     /**

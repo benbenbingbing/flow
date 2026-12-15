@@ -22,13 +22,18 @@ public class TaskHandoverController {
     private final SysUserHandoverPort directory;
     private final TaskHandoverService service;
 
-    /** 来源允许所有状态；targetOnly 只筛选可接收任务的正常人员，不返回账号敏感字段。 */
+    /** 来源允许所有状态；targetOnly 只筛选可接收任务的正常人员，excludeUserId 排除来源人保证 total 一致。 */
     @GetMapping("/users")
     @RequiresPermission("system:task-handover:view")
-    public ApiResponse<List<IdentityHandoverUser>> users(
+    public ApiResponse<PageResult<IdentityHandoverUser>> users(
             @RequestParam(required = false) String keyword,
-            @RequestParam(defaultValue = "false") boolean targetOnly) {
-        return ApiResponse.success(directory.searchHandoverUsers(keyword, targetOnly));
+            @RequestParam(defaultValue = "false") boolean targetOnly,
+            @RequestParam(required = false) String excludeUserId,
+            @RequestParam(defaultValue = "1") long pageNum,
+            @RequestParam(defaultValue = "20") long pageSize) {
+        var page = directory.searchHandoverUsers(keyword, targetOnly, excludeUserId, pageNum, pageSize);
+        return ApiResponse.success(new PageResult<>(
+                page.records(), page.total(), page.pageNum(), page.pageSize()));
     }
 
     /** 按来源人员分页读取当前待办，不使用登录人的个人待办范围。 */

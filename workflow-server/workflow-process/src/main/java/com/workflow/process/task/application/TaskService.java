@@ -1,6 +1,5 @@
 package com.workflow.process.task.application;
 
-import com.workflow.core.result.PageResult;
 import com.workflow.process.workbench.api.response.TaskStatisticsVO;
 import com.workflow.process.task.api.response.TaskVO;
 
@@ -18,18 +17,6 @@ public interface TaskService {
      * @return 任务统计信息
      */
     TaskStatisticsVO getStatistics();
-    
-    /**
-     * 分页获取待办任务列表。
-     *
-     * @param pageNum     页码
-     * @param pageSize    每页大小
-     * @param processName 流程名称筛选（可选）
-     * @param taskName    任务名称筛选（可选）
-     * @param timeRange   时间范围筛选（week/month/year，可选）
-     * @return 待办任务分页结果
-     */
-    PageResult<TaskVO> getTodoList(Integer pageNum, Integer pageSize, String processName, String taskName, String timeRange);
     
     /**
      * 完成任务审批（通过/驳回/转办/自定义操作）。

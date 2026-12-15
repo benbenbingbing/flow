@@ -647,8 +647,14 @@ export function projectEmbedPage(rawPage, schema) {
     1,
     schema?.list?.pagination?.maxPageSize || 100
   )
-  const items = asArray(page.items)
-    .slice(0, MAX_RECORDS_PER_PAGE)
+  const rawItems = asArray(page.items)
+  if (rawItems.length > MAX_RECORDS_PER_PAGE) {
+    throw new EmbedSchemaError(
+      `列表分页最多返回 ${MAX_RECORDS_PER_PAGE} 条记录`,
+      'EMBED_PAGE_TOO_LARGE'
+    )
+  }
+  const items = rawItems
     .map(record => projectEmbedRecord(record, schema))
     .filter(Boolean)
   const result = {

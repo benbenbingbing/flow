@@ -3,6 +3,7 @@ package com.workflow.process.task.application.nextapproval;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.AbstractWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workflow.admin.authorization.role.infrastructure.persistence.mapper.SysRoleMapper;
 import com.workflow.admin.identity.group.infrastructure.persistence.mapper.SysGroupMapper;
@@ -50,6 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -131,6 +133,15 @@ class NextApproverRelativeOrganizationTest {
             if (ids.equals(Set.of("area-a"))) return List.of(oldMember);
             assertEquals(Set.of("area-b"), ids);
             return List.of(newMember);
+        });
+        when(users.selectCandidatePage(any(Page.class), eq(false), anyCollection(), anyCollection(),
+                anyCollection(), anyCollection(), anyCollection(), any())).thenAnswer(call -> {
+            Page<SysUser> requested = call.getArgument(0);
+            Set<String> ids = new java.util.HashSet<>(call.getArgument(6));
+            Page<SysUser> page = new Page<>(requested.getCurrent(), requested.getSize(), true);
+            page.setTotal(1L);
+            page.setRecords(List.of(ids.equals(Set.of("area-a")) ? oldMember : newMember));
+            return page;
         });
         NextApprovalTarget target = target("default", scope(
                 Subject.APPROVAL_OPERATOR, Anchor.DEPARTMENT, Lookup.PARENT, "", false));

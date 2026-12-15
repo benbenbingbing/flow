@@ -2,7 +2,6 @@ package com.workflow.process.task.api.web;
 
 import com.workflow.core.security.AuthenticatedApi;
 
-import com.workflow.core.result.PageResult;
 import com.workflow.core.result.Result;
 import com.workflow.admin.security.context.UserContext;
 import com.workflow.process.task.application.TaskActionService;
@@ -47,26 +46,6 @@ public class TaskController {
     @GetMapping("/statistics")
     public Result<TaskStatisticsVO> getStatistics() {
         return Result.success(taskService.getStatistics());
-    }
-
-    /**
-     * 获取待办任务列表
-     *
-     * @param pageNum 分页数量参数，用于限制后续查询范围和返回数量
-     * @param pageSize 分页大小参数，用于限制后续查询范围和返回数量
-     * @param processName 流程名称，后续用于读取待办列表时匹配或展示
-     * @param taskName 任务名称，后续用于读取待办列表时匹配或展示
-     * @param timeRange 时间范围，作为 {@code Result.success} 的输入影响后续处理
-     * @return 符合条件的任务结果，供调用方继续处理
-     */
-    @GetMapping("/todo")
-    public Result<PageResult<TaskVO>> getTodoList(
-            @RequestParam(defaultValue = "1") Integer pageNum,
-            @RequestParam(defaultValue = "10") Integer pageSize,
-            @RequestParam(required = false) String processName,
-            @RequestParam(required = false) String taskName,
-            @RequestParam(required = false) String timeRange) {
-        return Result.success(taskService.getTodoList(pageNum, pageSize, processName, taskName, timeRange));
     }
 
     /**

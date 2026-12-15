@@ -51,37 +51,42 @@ public class ProcessDefinitionController {
     }
 
     /**
-     * 获取已发布的流程定义列表
-     * 
-     * @return 已发布的流程定义列表
+     * 分页查询已发布流程定义，供子流程选择器按关键字远程搜索与翻页。
+     *
+     * @param keyword 关键字，可为空；匹配流程名称或流程标识
+     * @param excludeProcessId 需要排除的当前流程 ID，可为空
+     * @param pageNum 页码，默认 1
+     * @param pageSize 每页大小，默认 20，上限 100
+     * @return 已发布流程定义分页结果
      */
     @GetMapping("/published")
-    public ApiResponse<List<ProcessDefinitionDTO>> listPublished() {
-        return ApiResponse.success(processService.findByStatus(com.workflow.process.definition.infrastructure.persistence.record.ProcessDefinitionConfig.ProcessStatus.PUBLISHED));
+    public ApiResponse<PageResult<ProcessDefinitionDTO>> listPublished(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String excludeProcessId,
+            @RequestParam(required = false) Integer pageNum,
+            @RequestParam(required = false) Integer pageSize) {
+        return ApiResponse.success(
+                processService.findPublishedPage(keyword, excludeProcessId, pageNum, pageSize));
     }
 
     /**
-     * 获取所有未被实体绑定的流程定义列表
-     * 用于实体绑定流程时选择，不限于已发布状态
-     * 
-     * @return 未被绑定的流程定义列表
-     */
-    @GetMapping("/unbound")
-    public ApiResponse<List<ProcessDefinitionDTO>> listUnbound() {
-        return ApiResponse.success(processService.findAllUnbound());
-    }
-    
-    /**
-     * 获取所有可用于绑定的流程定义列表
-     * 包括当前已绑定的流程和未绑定的流程
-     * 
-     * @param currentProcessId 当前绑定的流程ID（可选）
-     * @return 可用于绑定的流程定义列表
+     * 分页查询可用于绑定的流程定义，包括当前已绑定流程和未绑定流程。
+     * 传入 currentProcessId 时当前流程会纳入结果并排在首页首条，避免绑定后换绑时看不到当前流程。
+     *
+     * @param currentProcessId 当前绑定的流程 ID（可选）
+     * @param keyword 关键字，可为空；匹配流程名称或流程标识
+     * @param pageNum 页码，默认 1
+     * @param pageSize 每页大小，默认 20，上限 100
+     * @return 可用于绑定的流程定义分页结果
      */
     @GetMapping("/bindable")
-    public ApiResponse<List<ProcessDefinitionDTO>> listBindable(
-            @RequestParam(required = false) String currentProcessId) {
-        return ApiResponse.success(processService.findAllBindable(currentProcessId));
+    public ApiResponse<PageResult<ProcessDefinitionDTO>> listBindable(
+            @RequestParam(required = false) String currentProcessId,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Integer pageNum,
+            @RequestParam(required = false) Integer pageSize) {
+        return ApiResponse.success(
+                processService.findBindablePage(currentProcessId, keyword, pageNum, pageSize));
     }
 
     /**

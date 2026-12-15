@@ -229,7 +229,8 @@ export default {
       ['pageSize', 'integer', '每页条数。']
     ],
     example: { records: [{ id: 'r-101' }], total: 1, pageNum: 1, pageSize: 20 },
-    empty: { records: [], total: 0, pageNum: 1, pageSize: 20 }
+    empty: { records: [], total: 0, pageNum: 1, pageSize: 20 },
+    emptyNote: '直接返回数组也能被平台接受，但平台只在内存切页；返回超过 1000 条会记录告警日志，数据量大时必须改返回分页对象由接口侧分页。'
   })],
   listDataEvents,
   listExport: [result({

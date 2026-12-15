@@ -50,6 +50,23 @@ class EntityDataSqlProviderPageSortTest {
                 () -> provider.selectPage(params, context));
     }
 
+    @Test
+    void selectorKeywordFilterAndPermissionRunInDatabaseQuery() {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("tableName", "d_project");
+        params.put("permissionSql", "owner_id = #{permissionParameters.userId}");
+        params.put("keywordPattern", "%a!_b%");
+
+        String count = provider.countSelectorRows(params, context);
+        String page = provider.selectSelectorRows(params, context);
+
+        assertTrue(count.startsWith(
+                "SELECT COUNT(*) FROM `d_project` WHERE deleted = 0 AND (owner_id = #{permissionParameters.userId})"));
+        assertTrue(count.contains("AND (CAST(LOWER(name) AS BINARY) LIKE #{keywordPattern} ESCAPE '!'"
+                + " OR CAST(LOWER(code) AS BINARY) LIKE #{keywordPattern} ESCAPE '!')"), count);
+        assertTrue(page.endsWith("ORDER BY create_time DESC, id DESC"), page);
+    }
+
     private static ProviderContext mysqlContext() {
         try {
             var constructor = ProviderContext.class.getDeclaredConstructor(

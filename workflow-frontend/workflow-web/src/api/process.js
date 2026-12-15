@@ -6,23 +6,22 @@ export const processApi = {
     return request.get('/process', { params })
   },
   
-  // 获取已发布的流程列表
-  getPublishedList() {
-    return request.get('/process/published')
+  // 获取已发布的流程列表（服务端分页，支持 keyword/pageNum/pageSize、excludeProcessId 与 silentError）
+  getPublishedList(params = {}) {
+    const { silentError, ...query } = params
+    return request.get('/process/published', { params: query, silentError })
   },
 
-  // 获取未被实体绑定的流程列表（用于绑定流程）
-  getUnboundList() {
-    return request.get('/process/unbound')
+  // 获取所有可用于绑定的流程列表（服务端分页；currentProcessId 会排在最前以便回显当前绑定）
+  getBindableList(currentProcessId = null, params = {}) {
+    const { silentError, ...query } = params
+    if (currentProcessId && currentProcessId.trim() !== '') query.currentProcessId = currentProcessId
+    return request.get('/process/bindable', { params: query, silentError })
   },
-  
-  // 获取所有可用于绑定的流程列表（包括当前已绑定的和未绑定的）
-  getBindableList(currentProcessId = null) {
-    // 只传递非空的 currentProcessId
-    const params = (currentProcessId && currentProcessId.trim() !== '') 
-      ? { currentProcessId } 
-      : {}
-    return request.get('/process/bindable', { params })
+
+  // 按流程 Key 查询流程定义详情，用于选择器回显已选流程名称；旧表达式可能查不到，静默失败由调用方兜底
+  getByKey(processKey) {
+    return request.get(`/process/key/${encodeURIComponent(processKey)}`, { silentError: true })
   },
   
   // 获取流程详情

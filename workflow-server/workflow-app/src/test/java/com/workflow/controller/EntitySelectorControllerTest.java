@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -234,6 +235,33 @@ class EntitySelectorControllerTest {
         verify(tableService, never()).tableExists("sys_user");
         verify(dynamicService, never()).findAccessibleById(
                 "sys_user", "user-1", null);
+    }
+
+    @Test
+    void customSelectorListUsesDatabasePagedKeywordQuery() {
+        when(tableService.tableExists("project")).thenReturn(true);
+        when(dynamicService.findSelectorPage("project", "alpha", 2, 10))
+                .thenReturn(new PageResult<>(
+                        List.of(Map.of("id", "project-2", "name", "Alpha 项目",
+                                "code", "PRJ-002", "status", "APPROVED")),
+                        21L, 2, 10));
+
+        Result<Map<String, Object>> result = controller.selectList(
+                "CUSTOM", "project", null, "alpha", 2, 10, false);
+
+        assertEquals(200, result.getCode());
+        assertEquals(21L, result.getData().get("total"));
+        assertEquals(2L, result.getData().get("pageNum"));
+        assertEquals(10L, result.getData().get("pageSize"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> records =
+                (List<Map<String, Object>>) result.getData().get("records");
+        assertEquals(1, records.size());
+        assertEquals("project-2", records.get(0).get("id"));
+        assertEquals("Alpha 项目", records.get(0).get("name"));
+        assertEquals("PRJ-002", records.get(0).get("code"));
+        verify(dynamicService).findSelectorPage("project", "alpha", 2, 10);
+        verify(dynamicService, never()).findByEntityCodeSimple(any(String.class));
     }
 
     private EntityDefinitionDTO systemDefinition() {

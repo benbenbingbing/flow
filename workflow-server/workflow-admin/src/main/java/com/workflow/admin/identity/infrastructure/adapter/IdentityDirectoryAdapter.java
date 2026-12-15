@@ -67,12 +67,21 @@ public class IdentityDirectoryAdapter implements SysUserLookupPort, SysUserHando
                 : Optional.empty();
     }
 
-    /** 限制选择器单次最多 200 条，空关键字可列出来源，目标查询必须显式过滤正常状态。 */
+    /** 数据库分页查询交接候选人，空关键字可列出来源，目标查询必须显式过滤正常状态。 */
     @Override
-    public List<IdentityHandoverUser> searchHandoverUsers(String keyword, boolean targetOnly) {
+    public com.workflow.port.system.model.identity.IdentityHandoverUserPage searchHandoverUsers(
+            String keyword, boolean targetOnly, String excludeUserId, long pageNum, long pageSize) {
         String normalizedKeyword = StringUtils.hasText(keyword) ? keyword.trim() : null;
-        return userMapper.selectHandoverUsers(new Page<>(1, 200, false), normalizedKeyword, targetOnly)
-                .getRecords().stream().map(this::toHandoverUser).toList();
+        String normalizedExclude = StringUtils.hasText(excludeUserId) ? excludeUserId.trim() : null;
+        long safePageNum = Math.max(1L, pageNum);
+        long safePageSize = Math.max(1L, Math.min(100L, pageSize));
+        Page<SysUser> page = userMapper.selectHandoverUsers(
+                new Page<>(safePageNum, safePageSize, true), normalizedKeyword, targetOnly, normalizedExclude);
+        return new com.workflow.port.system.model.identity.IdentityHandoverUserPage(
+                page.getRecords().stream().map(this::toHandoverUser).toList(),
+                page.getTotal(),
+                safePageNum,
+                safePageSize);
     }
 
     /** 必须加入调用方交接事务，避免查询返回后立即释放锁而失去并发状态校验保障。 */

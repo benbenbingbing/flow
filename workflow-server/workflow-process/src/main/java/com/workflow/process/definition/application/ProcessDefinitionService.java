@@ -34,9 +34,12 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.StringUtils;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.workflow.core.result.PageRequest;
 import com.workflow.core.result.PageResult;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -66,18 +69,6 @@ public class ProcessDefinitionService {
     private final EntityCodeCatalogPort entityCodeCatalogPort;
     private final NodeHistoryReturnPolicy historyReturnPolicy;
     
-    /**
-     * 查询所有启用的流程定义。
-     *
-     * @return 流程定义列表
-     */
-    @Transactional(readOnly = true)
-    public List<ProcessDefinitionDTO> findAll() {
-        return processMapper.findAllActive().stream()
-                .map(this::convertToDTO)
-                .collect(Collectors.toList());
-    }
-
     /**
      * 分页查询流程定义（支持按状态、分类、关键词筛选）。
      *
@@ -116,67 +107,82 @@ public class ProcessDefinitionService {
     }
     
     /**
-     * 按状态查询流程定义。
+     * 分页查询已发布流程，供子流程选择器按关键字搜索与翻页。
+     * 关键字匹配流程名称或流程标识，过滤、排序与计数全部在数据库完成。
      *
-     * @param status 流程状态
-     * @return 流程定义列表
+     * @param keyword 关键字，可为空；不区分大小写按字面包含匹配流程名称或标识
+     * @param excludeProcessId 需要排除的当前流程 ID，可为空
+     * @param pageNum 页码，空或小于 1 时取 1
+     * @param pageSize 每页大小，限制在 1 到 100 之间，默认 20
+     * @return 当前页流程定义与总数
      */
     @Transactional(readOnly = true)
-    public List<ProcessDefinitionDTO> findByStatus(ProcessDefinitionConfig.ProcessStatus status) {
-        return processMapper.findByStatus(status.name()).stream()
-                .map(this::convertToDTO)
-                .collect(Collectors.toList());
+    public PageResult<ProcessDefinitionDTO> findPublishedPage(
+            String keyword, String excludeProcessId, Integer pageNum, Integer pageSize) {
+        PageRequest request = PageRequest.normalize(pageNum, pageSize, 20, 100);
+        Page<ProcessDefinitionConfig> queryPage = new Page<>(request.pageNumber(), request.pageSize(), true);
+        Page<ProcessDefinitionConfig> resultPage = processMapper.findPublishedPage(
+                queryPage, trimToNull(excludeProcessId), keywordPattern(keyword));
+        return toPageResult(resultPage, request);
     }
 
     /**
-     * 查询所有未被实体绑定的流程
-     * 用于实体绑定流程时选择
+     * 分页查询可用于绑定的流程：未绑定流程加上当前已绑定流程。
+     * 当前流程通过数据库查询条件纳入并排序到首条，避免全量读取后再在内存插入。
      *
-     * @return 流程定义集合，供调用方遍历或展示
+     * @param currentProcessId 当前绑定流程 ID，可为空
+     * @param keyword 关键字，可为空；按流程名称或标识不区分大小写包含匹配
+     * @param pageNum 页码，空或小于 1 时取 1
+     * @param pageSize 每页大小，限制在 1 到 100 之间，默认 20
+     * @return 当前页可绑定流程定义与总数
      */
     @Transactional(readOnly = true)
-    public List<ProcessDefinitionDTO> findAllUnbound() {
-        List<ProcessDefinitionConfig> unbound = processMapper.findAllUnbound();
-        if (unbound == null) {
-            return new java.util.ArrayList<>();
-        }
-        return unbound.stream()
-                .map(this::convertToDTO)
-                .collect(Collectors.toList());
+    public PageResult<ProcessDefinitionDTO> findBindablePage(
+            String currentProcessId, String keyword, Integer pageNum, Integer pageSize) {
+        PageRequest request = PageRequest.normalize(pageNum, pageSize, 20, 100);
+        Page<ProcessDefinitionConfig> queryPage = new Page<>(request.pageNumber(), request.pageSize(), true);
+        Page<ProcessDefinitionConfig> resultPage = processMapper.findBindablePage(
+                queryPage, trimToNull(currentProcessId), keywordPattern(keyword));
+        return toPageResult(resultPage, request);
     }
-    
+
     /**
-     * 查询所有可用于绑定的流程（包括当前已绑定的）
-     * 用于实体绑定流程时选择，包括当前已绑定的流程和未绑定的流程
-     * @param currentProcessId 当前绑定的流程ID（可为空）
-     * @return 可用于绑定的流程列表
+     * 将 Mapper 分页结果转换为 API 分页结果，并保留归一化后的页码与页大小。
      */
-    @Transactional(readOnly = true)
-    public List<ProcessDefinitionDTO> findAllBindable(String currentProcessId) {
-        // 获取所有未绑定的流程
-        List<ProcessDefinitionConfig> unbound = processMapper.findAllUnbound();
-        
-        // 如果返回null，使用空列表
-        if (unbound == null) {
-            unbound = new java.util.ArrayList<>();
-        }
-        
-        // 如果指定了当前流程ID，需要将其加入列表
-        if (currentProcessId != null && !currentProcessId.trim().isEmpty()) {
-            ProcessDefinitionConfig current = processMapper.selectById(currentProcessId);
-            if (current != null) {
-                // 检查是否已经在未绑定列表中（理论上不应该在，但为了安全）
-                boolean exists = unbound.stream()
-                        .anyMatch(p -> p.getId().equals(currentProcessId));
-                if (!exists) {
-                    unbound.add(0, current); // 添加到列表开头
-                }
-            }
-        }
-        
-        return unbound.stream()
+    private PageResult<ProcessDefinitionDTO> toPageResult(
+            Page<ProcessDefinitionConfig> resultPage, PageRequest request) {
+        List<ProcessDefinitionConfig> configs = resultPage == null || resultPage.getRecords() == null
+                ? new ArrayList<>()
+                : resultPage.getRecords();
+        List<ProcessDefinitionDTO> records = configs.stream()
                 .map(this::convertToDTO)
                 .collect(Collectors.toList());
+        long total = resultPage == null ? 0L : resultPage.getTotal();
+        return new PageResult<>(records, total, request.pageNumber(), request.pageSize());
+    }
+
+    /**
+     * 归一化关键字为 SQL LIKE 模式：转小写并把通配符转义为 ESCAPE '!' 形式。
+     * 保持“按字面包含、不区分大小写”的选择器语义，避免用户输入的 % 或 _ 变成通配符。
+     */
+    private static String keywordPattern(String keyword) {
+        if (keyword == null || keyword.trim().isEmpty()) {
+            return null;
+        }
+        String normalized = keyword.trim().toLowerCase(Locale.ROOT)
+                .replace("!", "!!")
+                .replace("%", "!%")
+                .replace("_", "!_");
+        return "%" + normalized + "%";
+    }
+
+    /** 去掉首尾空白，空串按未提供处理，避免生成无意义的排除或排序条件。 */
+    private static String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
     
     /**

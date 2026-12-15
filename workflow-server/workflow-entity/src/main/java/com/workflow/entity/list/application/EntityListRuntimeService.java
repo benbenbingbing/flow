@@ -478,7 +478,8 @@ public class EntityListRuntimeService {
         PageResult<?> normalizedResult = pageResultNormalizer.normalize(
                 result,
                 Math.max(1, safeRequest.getPageNum()),
-                Math.max(1, Math.min(200, safeRequest.getPageSize())));
+                Math.max(1, Math.min(200, safeRequest.getPageSize())),
+                entityCode + ":" + listKey);
         boolean systemEntity = systemEntityReadService.isSystemEntity(
                 entityCode);
         if (systemEntity) {

@@ -24,7 +24,7 @@ class TaskListQueryServiceTest {
     private final TaskInboxQueryService inbox = mock(TaskInboxQueryService.class);
     private final EntityDataDynamicService records = mock(EntityDataDynamicService.class);
     private final HistoryService history = mock(HistoryService.class);
-    private final TaskListQueryService lists = new TaskListQueryService(mock(org.flowable.engine.TaskService.class), history,
+    private final TaskListQueryService lists = new TaskListQueryService(history,
             mock(RuntimeService.class), mock(RepositoryService.class), tasks, records, mock(SysUserService.class),
             mock(EntityStatusService.class), inbox);
 
@@ -55,6 +55,19 @@ class TaskListQueryServiceTest {
         assertEquals(1L, page.getTotal()); assertEquals("matching", page.getRecords().get(0).getTaskId());
         if ("todo".equals(status)) verify(tasks, never()).getDoneList(any());
         else verify(tasks, never()).getTodoList(any());
+    }
+
+    @Test
+    void unreadyFallbackFirstAttemptsReadModelBackfillAndRetry() {
+        PageResult<TaskVO> expected = new PageResult<>(List.of(), 0L, 1, 10);
+        when(inbox.findPage(any())).thenReturn(Optional.empty(), Optional.of(expected));
+        when(inbox.backfillPending(any())).thenReturn(true);
+
+        assertSame(expected, lists.findInbox("alice", "todo", 1, 10, null, null, null, null, null));
+
+        verify(inbox, times(2)).findPage(any());
+        verify(inbox).backfillPending(any());
+        verifyNoInteractions(tasks, records, history);
     }
 
     @Test

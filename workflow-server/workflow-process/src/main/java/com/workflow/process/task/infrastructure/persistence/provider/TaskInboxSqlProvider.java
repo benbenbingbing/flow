@@ -99,6 +99,14 @@ public class TaskInboxSqlProvider {
                 + " AND COALESCE(pt.inbox_summary_ready,0)=0";
     }
 
+    /** 按当前用户范围取出少量未就绪任务的本地主键，供请求内同步回填后重试数据库分页。 */
+    public String unreadyIds(Map<String, Object> params, ProviderContext context) {
+        TaskInboxQuery query = (TaskInboxQuery) params.get("q");
+        return "SELECT pt.id " + from(query, false) + scope(query)
+                + " AND COALESCE(pt.inbox_summary_ready,0)=0 ORDER BY pt.id"
+                + DatabaseQuerySql.page(context.getDatabaseId(), "0", "limit");
+    }
+
     /** 统计/选主键只关联筛选必需的表；已办不需要运行任务，未按发起人筛选时不读取用户目录。 */
     private String from(TaskInboxQuery query, boolean filterStarter) {
         return " FROM process_task pt " + ("todo".equals(query.getStatus()) ? ENGINE_JOIN : "")

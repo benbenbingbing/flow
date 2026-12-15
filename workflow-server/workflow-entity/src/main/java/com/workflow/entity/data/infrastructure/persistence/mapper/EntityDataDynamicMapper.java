@@ -341,6 +341,41 @@ public interface EntityDataDynamicMapper {
             @Param("sortDirection") String sortDirection);
 
     /**
+     * 选择器专用：在数据库内按名称或编号过滤并计数，避免整表读入内存后再筛选分页。
+     *
+     * @param tableName 目标物理表名
+     * @param keywordPattern 已转小写并转义通配符的包含匹配模式，可为空
+     * @param permissionSql 数据权限 SQL 片段
+     * @param permissionParameters 权限参数集合
+     * @return 符合条件的记录总数
+     */
+    @SelectProvider(type = com.workflow.entity.data.infrastructure.persistence.provider.EntityDataSqlProvider.class, method = "countSelectorRows")
+    @Options(statementType = StatementType.PREPARED)
+    long countSelectorRows(@Param("tableName") String tableName,
+                           @Param("keywordPattern") String keywordPattern,
+                           @Param("permissionSql") String permissionSql,
+                           @Param("permissionParameters") Map<String, Object> permissionParameters);
+
+    /**
+     * 选择器专用：在数据库内完成关键字过滤、排序和行范围截取。
+     *
+     * @param page 分页参数，限制返回行范围
+     * @param tableName 目标物理表名
+     * @param keywordPattern 已转小写并转义通配符的包含匹配模式，可为空
+     * @param permissionSql 数据权限 SQL 片段
+     * @param permissionParameters 权限参数集合
+     * @return 当前页数据行
+     */
+    @ResultMap("entityDataRow")
+    @SelectProvider(type = com.workflow.entity.data.infrastructure.persistence.provider.EntityDataSqlProvider.class, method = "selectSelectorRows")
+    @Options(statementType = StatementType.PREPARED)
+    List<Map<String, Object>> selectSelectorRows(@Param("page") com.baomidou.mybatisplus.core.metadata.IPage<?> page,
+                                                 @Param("tableName") String tableName,
+                                                 @Param("keywordPattern") String keywordPattern,
+                                                 @Param("permissionSql") String permissionSql,
+                                                 @Param("permissionParameters") Map<String, Object> permissionParameters);
+
+    /**
      * 分页查询（带数据权限过滤），按创建时间倒序。
      *
      * @param tableName     数据表名

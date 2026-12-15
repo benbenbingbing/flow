@@ -382,6 +382,56 @@ public class EntityDataSqlProvider {
     }
 
     /**
+     * 选择器关键字计数；与分页共用同一过滤和权限范围，避免总数与列表不一致。
+     *
+     * @param params 需含 tableName、keywordPattern、permissionSql、permissionParameters
+     * @param context 执行上下文，提供数据库方言
+     * @return 计数 SQL
+     */
+    public String countSelectorRows(Map<String, Object> params, ProviderContext context) {
+        return "SELECT COUNT(*) FROM " + tableName(params, context) + selectorWhere(params, context);
+    }
+
+    /**
+     * 选择器关键字分页；排序固定为创建时间、主键倒序，行范围由分页插件追加。
+     *
+     * @param params 需含 tableName、keywordPattern、permissionSql、permissionParameters
+     * @param context 执行上下文，提供数据库方言
+     * @return 分页查询 SQL
+     */
+    public String selectSelectorRows(Map<String, Object> params, ProviderContext context) {
+        return "SELECT * FROM " + tableName(params, context)
+                + selectorWhere(params, context) + pageOrderBy(params, context);
+    }
+
+    /** 名称或编号任一包含关键字即命中；关键字沿用旧内存筛选的不区分大小写口径。 */
+    private String selectorWhere(Map<String, Object> params, ProviderContext context) {
+        StringBuilder sql = new StringBuilder(" WHERE deleted = 0");
+        String permissionSql = (String) params.get("permissionSql");
+        if (permissionSql != null && !permissionSql.isBlank()) {
+            sql.append(" AND (").append(permissionSql).append(")");
+        }
+        String keywordPattern = (String) params.get("keywordPattern");
+        if (keywordPattern != null) {
+            sql.append(" AND (")
+                    .append(literalLowerLike("name", "#{keywordPattern}", context))
+                    .append(" OR ")
+                    .append(literalLowerLike("code", "#{keywordPattern}", context))
+                    .append(")");
+        }
+        return sql.toString();
+    }
+
+    /** MySQL 默认排序规则忽略大小写与重音；统一小写后再按字节比较，保持 Java contains 语义。 */
+    private String literalLowerLike(String column, String parameter, ProviderContext context) {
+        String normalized = "LOWER(" + column + ")";
+        if ("MYSQL".equals(context.getDatabaseId()) || "OCEANBASE_MYSQL".equals(context.getDatabaseId())) {
+            normalized = "CAST(" + normalized + " AS BINARY)";
+        }
+        return normalized + " LIKE " + parameter + " ESCAPE '!'";
+    }
+
+    /**
      * 分页查询（不带条件）；未指定可信排序列时按创建时间、主键倒序。
      *
      * @param params 参数 Map，需含 tableName；行范围由 Mapper 的 MP Page 提供

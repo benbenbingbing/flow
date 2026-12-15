@@ -29,10 +29,12 @@ public interface SysUserMapper extends BaseMapper<SysUser> {
 
     /**
      * 查询交接候选人；分页插件负责适配数据库分页语法，来源不能套用普通用户列表的 deleted 过滤。
+     * excludeUserId 在数据库内排除，保证分页 total 与前端展示一致，来源人不会占用接收人名额。
      *
      * @param page 固定第一页与上限，不查询总数
      * @param keyword ID、用户名、昵称关键字
      * @param targetOnly 仅接收人需满足正常且未删除
+     * @param excludeUserId 需要排除的用户 ID（待交接来源人），可为空
      * @return 按用户名、ID 排序的最小身份数据
      */
     @Select("""
@@ -45,13 +47,17 @@ public interface SysUserMapper extends BaseMapper<SysUser> {
                 AND (id LIKE #{pattern,jdbcType=VARCHAR} OR username LIKE #{pattern,jdbcType=VARCHAR}
                   OR nickname LIKE #{pattern,jdbcType=VARCHAR})
               </if>
+              <if test="excludeUserId != null and excludeUserId != ''">
+                AND id != #{excludeUserId,jdbcType=VARCHAR}
+              </if>
             </where>
             ORDER BY username, id
             </script>
             """)
     Page<SysUser> selectHandoverUsers(Page<SysUser> page,
                                     @Param("keyword") String keyword,
-                                    @Param("targetOnly") boolean targetOnly);
+                                    @Param("targetOnly") boolean targetOnly,
+                                    @Param("excludeUserId") String excludeUserId);
 
     /**
      * 交接提交时锁住接收人行，锁与禁用、删除操作的更新锁互斥；必须在外层交接事务中调用。
@@ -220,6 +226,69 @@ public interface SysUserMapper extends BaseMapper<SysUser> {
             Page<SysUser> page,
             @Param("roleId") String roleId,
             @Param("keyword") String keyword);
+
+    /**
+     * 下一审批人候选分页：只查启用用户，在数据库完成允许范围、关键字过滤、排序与分页。
+     * 允许范围各条件按 OR 合并，空集合不参与条件；关键字按用户名或展示姓名不区分大小写包含。
+     *
+     * @param page 分页参数（页码、页大小与总数统计）
+     * @param all 是否允许全部启用用户
+     * @param userKeys 直接配置的用户名或用户 ID
+     * @param roleIds 允许的角色 ID，通过用户角色关系匹配
+     * @param groupIds 允许的用户组 ID，通过用户组关系匹配
+     * @param usernames 解析器返回的用户名
+     * @param orgIds 允许的组织/部门 ID，匹配用户所属组织或部门
+     * @param keywordPattern 已转义 LIKE 通配符并转小写的关键字模式，可为空
+     * @return 当前页用户与总数
+     */
+    @Select("""
+            <script>
+            SELECT u.* FROM sys_user u WHERE u.deleted = 0 AND u.status = '0'
+            <if test="!all">
+              <trim prefix="AND (" suffix=")" prefixOverrides="OR ">
+                <if test="userKeys != null and userKeys.size() > 0">
+                  OR (u.username IN
+                      <foreach collection="userKeys" item="key" open="(" separator="," close=")">#{key,jdbcType=VARCHAR}</foreach>
+                      OR u.id IN
+                      <foreach collection="userKeys" item="key" open="(" separator="," close=")">#{key,jdbcType=VARCHAR}</foreach>)
+                </if>
+                <if test="roleIds != null and roleIds.size() > 0">
+                  OR EXISTS (SELECT 1 FROM sys_user_role ur WHERE ur.user_id = u.id AND ur.role_id IN
+                      <foreach collection="roleIds" item="roleId" open="(" separator="," close=")">#{roleId,jdbcType=VARCHAR}</foreach>)
+                </if>
+                <if test="groupIds != null and groupIds.size() > 0">
+                  OR EXISTS (SELECT 1 FROM sys_user_group ug WHERE ug.user_id = u.id AND ug.group_id IN
+                      <foreach collection="groupIds" item="groupId" open="(" separator="," close=")">#{groupId,jdbcType=VARCHAR}</foreach>)
+                </if>
+                <if test="usernames != null and usernames.size() > 0">
+                  OR u.username IN
+                      <foreach collection="usernames" item="name" open="(" separator="," close=")">#{name,jdbcType=VARCHAR}</foreach>
+                </if>
+                <if test="orgIds != null and orgIds.size() > 0">
+                  OR u.org_id IN
+                      <foreach collection="orgIds" item="orgId" open="(" separator="," close=")">#{orgId,jdbcType=VARCHAR}</foreach>
+                  OR u.dept_id IN
+                      <foreach collection="orgIds" item="orgId" open="(" separator="," close=")">#{orgId,jdbcType=VARCHAR}</foreach>
+                </if>
+              </trim>
+            </if>
+            <if test="keywordPattern != null">
+              AND (LOWER(u.username) LIKE #{keywordPattern,jdbcType=VARCHAR} ESCAPE '!'
+                OR LOWER(CASE WHEN u.nickname IS NULL OR TRIM(u.nickname) = '' THEN u.username ELSE u.nickname END)
+                   LIKE #{keywordPattern,jdbcType=VARCHAR} ESCAPE '!')
+            </if>
+            ORDER BY u.username ASC, u.id ASC
+            </script>
+            """)
+    Page<SysUser> selectCandidatePage(
+            Page<SysUser> page,
+            @Param("all") boolean all,
+            @Param("userKeys") java.util.Collection<String> userKeys,
+            @Param("roleIds") java.util.Collection<String> roleIds,
+            @Param("groupIds") java.util.Collection<String> groupIds,
+            @Param("usernames") java.util.Collection<String> usernames,
+            @Param("orgIds") java.util.Collection<String> orgIds,
+            @Param("keywordPattern") String keywordPattern);
 
     /**
      * 查询用户分页；查询结果供调用方展示或继续处理。

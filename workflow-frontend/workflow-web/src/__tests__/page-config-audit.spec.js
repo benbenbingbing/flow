@@ -2085,14 +2085,24 @@ for (const marker of [
   assert.ok(nodeConfigPanel.includes(marker), `流程未绑定实体时缺少预期状态去重或静默处理: ${marker}`)
 })
 ;[
-  "import { processApi } from '@/api/process'",
-  'processApi.getPublishedList()',
-  "String(process.id || '') !== String(props.processId || '')",
   '<CalledProcessPicker',
-  ':allow-manual-key=',
-  ':loading="subProcessesLoading"'
+  ':exclude-process-id="processId"',
+  ':allow-manual-key='
 ].forEach((marker) => {
   assert.ok(nodeConfigPanel.includes(marker), `调用活动缺少真实已发布子流程选择能力: ${marker}`)
+})
+const calledProcessPicker = readFileSync(
+  path.join(root, 'src/components/node-config/CalledProcessPicker.vue'),
+  'utf8'
+)
+;[
+  "import { processApi } from '@/api/process'",
+  'processApi.getPublishedList({',
+  'pageNum: pageNum.value',
+  'pageSize: pageSize.value',
+  'el-pagination'
+].forEach((marker) => {
+  assert.ok(calledProcessPicker.includes(marker), `调用活动子流程选择器缺少服务端分页能力: ${marker}`)
 })
 assert.equal(
   nodeConfigPanel.includes("{ key: 'seal_process', name: '盖章流程' }"),
