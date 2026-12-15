@@ -36,6 +36,12 @@ public class EntityField {
      */
     @TableField("field_name")
     private String fieldName;
+
+    /**
+     * 字段帮助说明：表单节点未单独设置时继承该说明，列表与详情也可复用。
+     */
+    @TableField("help_text")
+    private String helpText;
     
     /**
      * 字段类型

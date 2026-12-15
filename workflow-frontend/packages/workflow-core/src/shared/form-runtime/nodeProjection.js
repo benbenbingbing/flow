@@ -1,5 +1,6 @@
 import LinkageEngine, { formRuleContext, withFormContext } from '../../utils/linkageEngine.js'
 import { resolveRuntimeNodeFieldRules, safeParseConfig } from '../config-runtime/index.js'
+import { resolveHelpTextMode } from '../form-node-property-schema.js'
 
 /** 两端共用发布节点到字段的投影；组件身份只取 componentType，不推断另一种渲染模式。 */
 export function resolveRuntimeNodeField(node, fields = [], nestedNodes = []) {
@@ -36,6 +37,10 @@ export function resolveRuntimeNodeField(node, fields = [], nestedNodes = []) {
     nodeProps.componentType
     || linked?.componentType
     || fallback.componentType
+  const helpTextMode = resolveHelpTextMode(
+    nodeProps.helpTextMode,
+    nodeProps.helpText
+  )
   return {
     ...(linked || {}),
     ...fallback,
@@ -45,6 +50,12 @@ export function resolveRuntimeNodeField(node, fields = [], nestedNodes = []) {
     fieldCode: nodeProps.fieldCode || linked?.fieldCode || node.nodeKey,
     fieldName: nodeProps.fieldName || linked?.fieldName || nodeProps.label || node.nodeKey,
     fieldLabel: nodeProps.label || linked?.fieldLabel || linked?.fieldName || node.nodeKey,
+    // 帮助说明按节点模式取值：继承用实体字段说明，自定义用节点文本，不显示则留空。
+    helpText: helpTextMode === 'NONE'
+      ? undefined
+      : helpTextMode === 'CUSTOM'
+        ? nodeProps.helpText
+        : linked?.helpText,
     fieldType: nodeProps.fieldType || linked?.fieldType || fallback.fieldType,
     componentType: fallbackComponentType,
     componentVersion: node.componentVersion || 1,

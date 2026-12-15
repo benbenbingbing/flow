@@ -6,6 +6,7 @@ import { mergeFieldConfig, normalizeFieldForSave } from '../../list-designer/lis
 import { contentScopedFieldOptions, isPublishedAsset } from '../../../components/related-content/relatedContentOptions.js'
 import { updateBpmnExtensionProperty } from '../../../components/node-config/bpmnExtensionProperties.js'
 import { changeFieldDefaultMode, getFieldDefaultError, readFieldDefaultDataSourceDraft, readFieldDefaultMode } from '../../../shared/form-field-default.js'
+import { resolveRuntimeNodeField } from '@flow/workflow-core/form-runtime/nodeProjection'
 
 function editor(entityFields = []) {
   return createFormNodeEditorModel({ entityFields: { value: entityFields }, activeExtensionMap: { value: new Map() } })
@@ -261,4 +262,39 @@ test('组成型子表按钮外观在 SUB_FORM/REPEATER 的编辑保存回显中�
     const restored = model.nodeToField({ ...node, propsDocument: JSON.stringify(payload.props) })
     assert.deepEqual(model.fieldToNodePayload(restored).props.componentProps.subFormConfig.actionBar, actionBar)
   }
+})
+
+test('帮助说明三态在草稿读回与保存中保持一致', () => {
+  const model = editor([{ id: '101', fieldCode: 'amount', fieldName: '金额', helpText: '金额为含税价' }])
+  const base = { nodeType: 'FIELD', nodeKey: 'amount', bindingType: 'ENTITY_FIELD', bindingRef: 'amount' }
+  const props = extra => JSON.stringify({ fieldCode: 'amount', fieldType: 'DECIMAL', componentType: 'input', ...extra })
+
+  // 默认继承：节点不存文本，只带上实体说明供界面预览。
+  const inherit = model.nodeToField({ ...base, propsDocument: props({}) })
+  assert.equal(inherit.helpTextMode, 'INHERIT')
+  assert.equal(inherit.inheritedHelpText, '金额为含税价')
+  assert.equal(model.fieldToNodePayload(inherit).props.helpTextMode, 'INHERIT')
+  assert.equal(model.fieldToNodePayload(inherit).props.helpText, undefined)
+
+  // 早期节点没有模式属性，有文本即视为自定义，升级后不能丢失。
+  const legacy = model.nodeToField({ ...base, propsDocument: props({ helpText: '旧说明' }) })
+  assert.equal(legacy.helpTextMode, 'CUSTOM')
+  assert.equal(model.fieldToNodePayload(legacy).props.helpText, '旧说明')
+
+  // 显式不显示：保留模式，清空文本。
+  const none = model.nodeToField({ ...base, propsDocument: props({ helpTextMode: 'NONE' }) })
+  assert.equal(none.helpTextMode, 'NONE')
+  assert.equal(none.helpText, '')
+  assert.equal(model.fieldToNodePayload(none).props.helpTextMode, 'NONE')
+  assert.equal(model.fieldToNodePayload(none).props.helpText, undefined)
+})
+
+test('运行时投影按帮助说明三态取值', () => {
+  const fields = [{ id: '101', fieldCode: 'amount', fieldName: '金额', helpText: '金额为含税价' }]
+  const node = helpProps => ({ id: 'n1', nodeType: 'FIELD', nodeKey: 'amount', bindingType: 'ENTITY_FIELD', bindingRef: 'amount', props: { fieldCode: 'amount', ...helpProps } })
+
+  assert.equal(resolveRuntimeNodeField(node({ helpTextMode: 'INHERIT' }), fields).helpText, '金额为含税价')
+  assert.equal(resolveRuntimeNodeField(node({ helpTextMode: 'CUSTOM', helpText: '本表单独说明' }), fields).helpText, '本表单独说明')
+  assert.equal(resolveRuntimeNodeField(node({ helpTextMode: 'NONE' }), fields).helpText, undefined)
+  assert.equal(resolveRuntimeNodeField(node({ helpText: '旧说明' }), fields).helpText, '旧说明')
 })

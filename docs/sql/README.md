@@ -6,6 +6,14 @@
 
 `sys_user` 的认证模式和密码列注释反映当前应用行为。外部账号初始使用 `EXTERNAL_ONLY`，有权限的重置将认证模式切换为 `EXTERNAL_AND_LOCAL_PASSWORD`。现有列可保存新增模式值，本次只更新空库列用途注释。
 
+## 2026-12-15 同步 V158 实体字段帮助说明
+
+核对 SQL 和 Java 迁移后确认原最高版本为 V157。本次新增 [V158__entity_field_help_text.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V158__entity_field_help_text.sql)，为 `entity_field` 增加可空的 `help_text varchar(500)` 展示元数据列：同一字段出现在多个表单时只需维护一份帮助说明，表单节点未单独设置即继承；该列与实体结构无关，不参与建表，无种子数据变化。
+
+七份空库脚本同步新增该列（含 Oracle/达梦/OceanBase Oracle 与 PostgreSQL/人大金仓的列注释），每份包含 **198 张表、2,736 个字段**。逐方言核对 `entity_field` 字段清单、类型长度、可空性与用途注释，其余表结构和系统种子保持不变。
+
+本轮仅完成七方言脚本的表列与注释核对，未在目标引擎实机执行；隔离 MySQL 的 Flyway 链验证随开发库升级另行执行。
+
 ## 2026-12-07 同步 V157 自定义功能手册
 
 核对 SQL 和 Java 迁移后确认原最高版本为 V156。本次新增 [V157__add_custom_function_manual.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V157__add_custom_function_manual.sql)，在 `sys_menu` 登记「定制开发 → 开发手册 → 自定义功能」，复用 `system:dev:list`。在 `sys_role_menu` 为已拥有「列表字段扩展」手册授权的角色补齐新菜单授权，保留已有授权。

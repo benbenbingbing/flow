@@ -201,6 +201,8 @@ public class EntityFieldDefinitionService {
             existingField.setDbColumnName(toSnakeCase(fieldDTO.getFieldCode()));
         }
         existingField.setFieldName(fieldDTO.getFieldName());
+        // 帮助说明只是展示元数据，已发布字段仍可维护；它与实体结构无关，不参与建表。
+        existingField.setHelpText(fieldDTO.getHelpText());
         existingField.setFieldLength(fieldDTO.getFieldLength());
         existingField.setFieldPrecision(fieldDTO.getFieldPrecision());
         existingField.setIsRequired(fieldDTO.getIsRequired());
@@ -306,6 +308,17 @@ public class EntityFieldDefinitionService {
         }
         dto.setFieldName(dto.getFieldName().trim());
         dto.setFieldCode(dto.getFieldCode().trim());
+        // 说明会随表单继承到每个引用处，长度与建表列保持一致，超长直接拒绝而不是截断。
+        if (dto.getHelpText() != null) {
+            String helpText = dto.getHelpText().trim();
+            if (helpText.isEmpty()) {
+                dto.setHelpText(null);
+            } else if (helpText.length() > 500) {
+                throw new IllegalArgumentException("帮助说明不能超过 500 个字符");
+            } else {
+                dto.setHelpText(helpText);
+            }
+        }
         validationRuleService.validateAndNormalizeAll(List.of(dto));
 
         List<EntityField> existingFields = fieldMapper.findByEntityId(entityId);
@@ -497,6 +510,7 @@ public class EntityFieldDefinitionService {
         field.setId(dto.getId());
         field.setFieldCode(dto.getFieldCode());
         field.setFieldName(dto.getFieldName());
+        field.setHelpText(dto.getHelpText());
         field.setFieldType(dto.getFieldType());
         field.setDbType(dto.getDbType());
         field.setFieldLength(dto.getFieldLength());

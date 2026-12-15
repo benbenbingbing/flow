@@ -1,15 +1,18 @@
 <template>
   <VanField :label="label" class="mobile-labeled-field">
-    <template v-if="label" #label><FormFieldLabel :text="label" /></template>
+    <template v-if="label" #label><MobileFieldLabel :text="label" :help="help" /></template>
     <template v-if="$slots.input" #input><slot name="input" /></template>
   </VanField>
 </template>
 
 <script setup>
 import { Field as VanField } from 'vant'
-import FormFieldLabel from '@flow/workflow-core/vue/FormFieldLabel.vue'
+import MobileFieldLabel from './MobileFieldLabel.vue'
 
-defineProps({ label: { type: String, default: '' } })
+defineProps({
+  label: { type: String, default: '' },
+  help: { type: String, default: '' }
+})
 </script>
 
 <style scoped>

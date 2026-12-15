@@ -88,6 +88,8 @@ const expectedSchemas = {
   FIELD: {
     editable: [
       'label',
+      'helpText',
+      'helpTextMode',
       'parentId',
       'componentType',
       'required',
@@ -468,6 +470,7 @@ assert.deepEqual(fieldPayload.props, {
   fieldCode: 'amount',
   fieldName: '金额',
   label: '申请金额',
+  helpTextMode: 'INHERIT',
   fieldType: 'DECIMAL',
   componentType: 'currency-field',
   placeholder: '请输入金额',

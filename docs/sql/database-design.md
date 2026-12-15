@@ -247,7 +247,7 @@ active_process_definition_key bigint GENERATED ALWAYS AS ( CASE WHEN COALESCE(`d
 
 描述实体字段编码、物理类型、必填与唯一属性、字典及引用目标，为结构发布和运行时字段解析提供元数据。
 
-物理属性：InnoDB；字符集 utf8mb4；表排序规则 utf8mb4_unicode_ci。现存字段 31 个。
+物理属性：InnoDB；字符集 utf8mb4；表排序规则 utf8mb4_unicode_ci。现存字段 32 个。
 
 #### 1.2.2 字段设计
 
@@ -257,6 +257,7 @@ active_process_definition_key bigint GENERATED ALWAYS AS ( CASE WHEN COALESCE(`d
 | `entity_id` | 所属实体ID | `bigint` | 否 | 无 | 所属实体ID。 | 现存 |
 | `field_code` | 字段编码 | `varchar(100)` | 否 | 无 | 字段编码。 | 现存 |
 | `field_name` | 字段名称 | `varchar(200)` | 否 | 无 | 字段名称。 | 现存 |
+| `help_text` | 字段帮助说明 | `varchar(500)` | 是 | `NULL` | 字段帮助说明：表单节点未单独设置时继承该说明，列表与详情也可复用；展示元数据，不参与建表。 | V158 |
 | `field_type` | 字段类型 | `varchar(50)` | 否 | 无 | 字段类型。 | 现存 |
 | `db_type` | 数据库字段类型 | `varchar(50)` | 是 | `NULL` | 数据库字段类型。 | 现存 |
 | `field_length` | 字段长度 | `int` | 是 | `NULL` | 字段长度。 | 现存 |
@@ -315,6 +316,8 @@ active_process_definition_key bigint GENERATED ALWAYS AS ( CASE WHEN COALESCE(`d
 V146 更新有效动态实体的旧系统提交人字段元数据。旧发布快照由流程按用户主键解释，保留原有历史内容和版本指纹。[V146__submitter_system_user_reference.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V146__submitter_system_user_reference.sql)
 
 V150 更新有效动态实体的系统创建人和更新人字段元数据。旧发布快照继续按用户主键解释这两列，已配置的 V149 文本末级步骤可以继续执行。[V150__entity_audit_user_references.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V150__entity_audit_user_references.sql)
+
+V158 新增 `help_text` 展示元数据列，同一字段出现在多个表单时只需维护一份帮助说明；表单节点未单独设置即继承，与实体结构无关，不参与建表。[V158__entity_field_help_text.sql](../../workflow-server/workflow-db-migrator/src/main/resources/db/migration/V158__entity_field_help_text.sql)
 
 实现定位：[EntityFieldMapper.java](../../workflow-server/workflow-entity/src/main/java/com/workflow/entity/definition/infrastructure/persistence/mapper/EntityFieldMapper.java)、[TaskDetailService.java](../../workflow-server/workflow-process/src/main/java/com/workflow/process/task/application/TaskDetailService.java)、[EntityFieldService.java](../../workflow-server/workflow-entity/src/main/java/com/workflow/entity/definition/application/EntityFieldService.java)。
 

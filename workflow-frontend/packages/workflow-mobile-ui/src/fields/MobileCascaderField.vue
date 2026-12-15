@@ -1,6 +1,6 @@
 <template>
   <VanField
-    class="mobile-cascader-field" :border="false" :label="label" :model-value="displayLabel"
+    class="mobile-cascader-field" :border="false" :label="label" :help="field.helpText" :model-value="displayLabel"
     :placeholder="disabled ? '—' : `请选择${label}`" :label-align="labelPosition" :input-align="inputAlign"
     :required="required && !disabled" readonly :is-link="!disabled" :clickable="!disabled" @click="openPicker"
   />

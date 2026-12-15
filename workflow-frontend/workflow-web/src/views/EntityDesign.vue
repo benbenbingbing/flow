@@ -235,6 +235,19 @@
                 :placeholder="showOptions ? '请输入选项的 value 值（如 1）' : '请输入默认值'"
               />
             </el-form-item>
+            <el-form-item label="帮助说明">
+              <template #label>
+                <ConfigHelpLabel label="帮助说明" content="字段级的说明文案。表单里默认继承这段内容，显示在字段标签的问号提示中；单个表单也可以改成自己的说明。" />
+              </template>
+              <el-input
+                v-model="selectedField.helpText"
+                type="textarea"
+                :rows="2"
+                maxlength="500"
+                show-word-limit
+                placeholder="选填，表单字段默认继承这段说明"
+              />
+            </el-form-item>
           </SettingsSection>
 
           <SettingsSection
@@ -1314,6 +1327,7 @@ const handleAddField = async (type) => {
     fieldName: '',
     fieldCode: '',
     fieldType: type?.value || 'STRING',
+    helpText: '',
     isRequired: false,
     isUnique: false,
     // 删除字段会留下排序空档，按最大序号追加可避免保存后插入已有字段之间。

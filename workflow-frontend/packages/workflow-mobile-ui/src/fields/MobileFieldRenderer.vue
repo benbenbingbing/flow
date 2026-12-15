@@ -1,5 +1,5 @@
 <template>
-  <VanField v-if="custom && (disabled ? custom.readonly : custom.editable)" class="mobile-form-field" :border="false" :label="fieldLabel" :required="required" :label-align="labelPosition">
+  <VanField v-if="custom && (disabled ? custom.readonly : custom.editable)" class="mobile-form-field" :border="false" :label="fieldLabel" :help="field.helpText" :required="required" :label-align="labelPosition">
     <template #input><component ref="customRef" :is="custom.component" v-bind="fieldProps" @update:model-value="updateCustomValue" @patch-form="patchCustomForm" @change="$emit('change', $event)" @blur="$emit('blur', $event)" @focus="$emit('focus', $event)" /></template>
   </VanField>
   <div v-else-if="disabled ? !capability.readonly : !capability.editable" class="field-unsupported" role="alert">{{ capability.reason || '当前扩展不支持此操作' }}，请在电脑端查看或处理。</div>
@@ -10,14 +10,14 @@
   <MobileDataPickerField v-else-if="type === 'data_picker'" ref="dataPickerRef" v-bind="fieldProps" :required="required" @patch-form="patchCustomForm" />
   <MobileReadonlyField v-else-if="disabled || (valuePicker && readonly)" :field="editorField" :model-value="modelValue" :options="choices" :context="context" :services="services" />
   <h3 v-else-if="type === 'section'" class="field-section">{{ fieldLabel }}</h3>
-  <MobileRichTextEditor v-else-if="type === 'rich_text'" :label="fieldLabel" :model-value="fieldValue" @update:model-value="input" @blur="blur" @focus="handleFocus" />
-  <VanField v-else-if="type === 'switch'" class="mobile-form-field" :border="false" :label="fieldLabel" :required="required" :label-align="labelPosition" :input-align="inputAlign" center><template #input><VanSwitch :model-value="Boolean(normalizeFieldDefaultValue(editorField, fieldValue))" size="24px" @update:model-value="handleChange" /></template></VanField>
-  <VanField v-else-if="['radio', 'checkbox'].includes(type)" class="mobile-form-field" :border="false" :label="fieldLabel" :required="required" :label-align="labelPosition"><template #input>
+  <MobileRichTextEditor v-else-if="type === 'rich_text'" :label="fieldLabel" :help="field.helpText" :model-value="fieldValue" @update:model-value="input" @blur="blur" @focus="handleFocus" />
+  <VanField v-else-if="type === 'switch'" class="mobile-form-field" :border="false" :label="fieldLabel" :help="field.helpText" :required="required" :label-align="labelPosition" :input-align="inputAlign" center><template #input><VanSwitch :model-value="Boolean(normalizeFieldDefaultValue(editorField, fieldValue))" size="24px" @update:model-value="handleChange" /></template></VanField>
+  <VanField v-else-if="['radio', 'checkbox'].includes(type)" class="mobile-form-field" :border="false" :label="fieldLabel" :help="field.helpText" :required="required" :label-align="labelPosition"><template #input>
     <VanRadioGroup v-if="type === 'radio'" :model-value="fieldValue" @update:model-value="handleChange"><VanRadio v-for="choice in choices" :key="String(choice.value)" :name="choice.value" :disabled="choice.disabled">{{ choice.text }}</VanRadio></VanRadioGroup>
     <VanCheckboxGroup v-else :model-value="Array.isArray(fieldValue) ? fieldValue : []" @update:model-value="handleChange"><VanCheckbox v-for="choice in choices" :key="String(choice.value)" :name="choice.value" :disabled="choice.disabled">{{ choice.text }}</VanCheckbox></VanCheckboxGroup>
   </template></VanField>
-  <VanField v-else-if="selectionType || dateType" class="mobile-form-field" :border="false" :label="fieldLabel" :model-value="selectionLabel" :placeholder="`请选择${fieldLabel}`" :label-align="labelPosition" :input-align="inputAlign" center readonly is-link clickable :required="required" @click="openPicker" />
-  <VanField v-else class="mobile-form-field" :class="{ 'is-multiline': type === 'textarea' }" :border="false" :label="fieldLabel" :model-value="inputValue"
+  <VanField v-else-if="selectionType || dateType" class="mobile-form-field" :border="false" :label="fieldLabel" :help="field.helpText" :model-value="selectionLabel" :placeholder="`请选择${fieldLabel}`" :label-align="labelPosition" :input-align="inputAlign" center readonly is-link clickable :required="required" @click="openPicker" />
+  <VanField v-else class="mobile-form-field" :class="{ 'is-multiline': type === 'textarea' }" :border="false" :label="fieldLabel" :help="field.helpText" :model-value="inputValue"
     :type="['textarea', 'password', 'number'].includes(type) && !exactNumber ? type : 'text'" :inputmode="exactNumber ? (field.fieldType === 'LONG' ? 'numeric' : 'decimal') : undefined"
     :error-message="exactNumber ? numberError : undefined" :placeholder="placeholder" :maxlength="parsedComponentProps.maxlength" :autosize="type === 'textarea'" :label-align="labelPosition" :input-align="inputAlign" :required="required" @update:model-value="input" @focus="handleFocus" @blur="blur" />
   <MobileDataPickerField v-if="valuePicker && !disabled && !readonly" ref="dataPickerRef" v-bind="fieldProps" @patch-form="patchCustomForm" />

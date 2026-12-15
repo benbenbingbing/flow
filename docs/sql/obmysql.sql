@@ -1769,6 +1769,7 @@ CREATE TABLE `entity_field` (
   `entity_id` bigint NOT NULL COMMENT '所属实体ID。',
   `field_code` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '字段编码。',
   `field_name` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '字段名称。',
+  `help_text` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '字段帮助说明：表单节点未单独设置时继承该说明，列表与详情也可复用。',
   `field_type` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '字段类型。',
   `db_type` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '数据库字段类型。',
   `field_length` int DEFAULT NULL COMMENT '字段长度。',

@@ -1,15 +1,15 @@
 <template>
   <div class="rich-field">
-    <div class="rich-label"><FormFieldLabel :text="label" /></div>
+    <div class="rich-label"><MobileFieldLabel :text="label" :help="help" /></div>
     <div class="rich-toolbar" role="toolbar" aria-label="文字格式"><button v-for="item in commands" :key="item.command" type="button" :aria-label="item.label" @mousedown.prevent @click="format(item.command)">{{ item.text }}</button></div>
     <div ref="editor" class="rich-content" contenteditable="true" role="textbox" aria-multiline="true" :aria-label="label" @input="change" @blur="$emit('blur')" @focus="$emit('focus')" @paste="paste" />
   </div>
 </template>
 <script setup>
-import FormFieldLabel from '@flow/workflow-core/vue/FormFieldLabel.vue'
+import MobileFieldLabel from './MobileFieldLabel.vue'
 import { nextTick, onMounted, ref, watch } from 'vue'
 import DOMPurify from 'dompurify'
-const props = defineProps({ modelValue: { type: String, default: '' }, label: String })
+const props = defineProps({ modelValue: { type: String, default: '' }, label: String, help: { type: String, default: '' } })
 const emit = defineEmits(['update:modelValue', 'blur', 'focus'])
 const editor = ref()
 const commands = [{ command: 'bold', text: 'B', label: '加粗' }, { command: 'italic', text: 'I', label: '斜体' }, { command: 'insertUnorderedList', text: '• 列表', label: '项目列表' }, { command: 'removeFormat', text: '清除格式', label: '清除格式' }]

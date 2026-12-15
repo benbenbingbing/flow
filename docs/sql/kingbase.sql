@@ -1482,6 +1482,7 @@ CREATE TABLE "entity_field" (
   "entity_id" bigint NOT NULL,
   "field_code" varchar(100) NOT NULL,
   "field_name" varchar(200) NOT NULL,
+  "help_text" varchar(500),
   "field_type" varchar(50) NOT NULL,
   "db_type" varchar(50),
   "field_length" integer,
@@ -5501,6 +5502,7 @@ COMMENT ON COLUMN "entity_field"."id" IS '主键ID，供实体字段定义表中
 COMMENT ON COLUMN "entity_field"."entity_id" IS '所属实体ID。';
 COMMENT ON COLUMN "entity_field"."field_code" IS '字段编码。';
 COMMENT ON COLUMN "entity_field"."field_name" IS '字段名称。';
+COMMENT ON COLUMN "entity_field"."help_text" IS '字段帮助说明：表单节点未单独设置时继承该说明，列表与详情也可复用。';
 COMMENT ON COLUMN "entity_field"."field_type" IS '字段类型。';
 COMMENT ON COLUMN "entity_field"."db_type" IS '数据库字段类型。';
 COMMENT ON COLUMN "entity_field"."field_length" IS '字段长度。';

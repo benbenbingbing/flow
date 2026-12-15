@@ -18,6 +18,8 @@ public class EntityFieldDTO {
     private String fieldCode;
     /** 字段名称 */
     private String fieldName;
+    /** 字段帮助说明：表单未单独设置时继承 */
+    private String helpText;
     /** 字段类型 */
     private EntityField.FieldType fieldType;
     /** 数据库类型 */

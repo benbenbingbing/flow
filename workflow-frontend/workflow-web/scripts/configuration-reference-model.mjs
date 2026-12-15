@@ -734,7 +734,7 @@ const LOCATION_RULES = Object.freeze([
   locationRule('src/views/EntityList.vue', '^row\\.', '实体配置-实体-状态配置'),
   locationRule('src/views/EntityList.vue', '^publishMigrationForm\\.', '实体配置-实体-发布-发布与迁移'),
 
-  locationRule('src/views/EntityDesign.vue', '^selectedField\\.(fieldName|fieldCode|fieldType|isRequired|isUnique|defaultValue|fieldLength|fieldPrecision)$', '实体配置-实体-设计-字段属性-基础信息'),
+  locationRule('src/views/EntityDesign.vue', '^selectedField\\.(fieldName|helpText|fieldCode|fieldType|isRequired|isUnique|defaultValue|fieldLength|fieldPrecision)$', '实体配置-实体-设计-字段属性-基础信息'),
   locationRule('src/views/EntityDesign.vue', '^(selectedField\\.(dictType)|quickDictForm\\.)', '实体配置-实体-设计-字段属性-数据字典与选项'),
   locationRule('src/views/EntityDesign.vue', '^selectedField\\.(validateRules)$', '实体配置-实体-设计-字段属性-校验规则'),
   locationRule('src/views/EntityDesign.vue', '^selectedField\\.(relationType|childEntityId|childRefFieldCode|cascadeDelete)$', '实体配置-实体-设计-字段属性-子表单'),
@@ -769,7 +769,7 @@ const LOCATION_RULES = Object.freeze([
   locationRule('src/views/EntityFormList.vue', '^form\\.defaultColumnCount$', '实体配置-表单-新建或编辑'),
   locationRule('src/views/EntityFormList.vue', '^form\\.', '实体配置-表单-编辑'),
 
-  locationRule('src/views/EntityFormDesignByEntity.vue', '^selectedField\\.(fieldLabel|componentType|placeholder|gridSpan|isRequired|isReadonly|isHidden)$', '实体配置-表单-编辑-字段属性-常用'),
+  locationRule('src/views/EntityFormDesignByEntity.vue', '^selectedField\\.(fieldLabel|helpText|helpTextMode|inheritedHelpText|componentType|placeholder|gridSpan|isRequired|isReadonly|isHidden)$', '实体配置-表单-编辑-字段属性-常用'),
   locationRule('src/views/EntityFormDesignByEntity.vue', '^(selectedComponentConfig|viewConfig\\.customComponentProps)$', '实体配置-表单-编辑-基础与布局-组件参数'),
 
   locationRule('src/components/form-designer/FormDesignerSettingsDrawer.vue', '^viewConfig\\.actionBar$', '实体配置-表单-编辑-表单设置-按钮与操作'),
@@ -1118,6 +1118,8 @@ const KEY_GUIDANCE = Object.freeze({
   isUnique: ['要求字段值在实体内唯一。', true, '重复值写入时会被唯一性约束拒绝。'],
   defaultValue: ['设置新建记录或字段初始化时的默认值。', 'DRAFT', '字段尚未填写时使用该值；已有值不会被默认值覆盖。'],
   placeholder: ['设置控件未填写时的提示文案。', '请输入申请金额', '只改变输入提示，不作为实际提交值。'],
+  helpText: ['设置字段级的说明文案，供该字段所在的表单继承。', '金额为含税价，单位：元', '保存在实体字段上，表单未单独设置时继承；只影响标签问号提示，不参与提交和校验。'],
+  helpTextMode: ['选择表单节点使用哪份说明：继承字段说明、自定义或本表单不显示。', 'INHERIT', '只影响当前表单的展示；继承与不显示都不保存节点文本。'],
   validateRules: ['配置字段长度、范围或格式校验。', '{"min":0,"max":1000000}', '运行时录入与提交按规则校验，不兼容字段类型的规则会被清理。'],
   dictType: ['绑定平台字典类型。', 'request_status', '选项从该字典加载，字典调整后运行时按发布策略展示。'],
   refEntityId: ['选择被引用的实体。', 'project', '实体选择控件从目标实体读取记录，并保存选中记录 ID。'],

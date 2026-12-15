@@ -1,6 +1,6 @@
 <template>
   <div class="readonly-field" :class="[{ multiline, 'is-textarea': type === 'textarea' }, `label-${labelPosition}`]">
-    <div class="readonly-label"><FormFieldLabel :text="label" /></div>
+    <div class="readonly-label"><MobileFieldLabel :text="label" :help="field.helpText" /></div>
     <div v-if="richText" class="readonly-rich" v-html="safeHtml" />
     <div v-else-if="isFile" class="readonly-files"><template v-if="attachments.length"><button v-for="(file, index) in attachments" :key="index" @click="services.openFile?.(file)"><VanIcon name="description-o" /><span>{{ file.label }}</span><VanIcon name="arrow" /></button></template><span v-else>—</span></div>
     <div v-else class="readonly-value">{{ display }}</div>
@@ -9,7 +9,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import DOMPurify from 'dompurify'
-import FormFieldLabel from '@flow/workflow-core/vue/FormFieldLabel.vue'
+import MobileFieldLabel from './MobileFieldLabel.vue'
 import { Icon as VanIcon } from 'vant'
 import { formatReadonlyValue } from '@flow/workflow-core/workflow/approval-display'
 import { auditUserReferenceFallback } from '@flow/workflow-core/form-runtime'

@@ -1,7 +1,7 @@
 import { restoreRelationEditorMetadata } from '@/shared/relation-content'
 import { getFormFieldComponentDescriptor, hasFormFieldComponent } from '@/extensions/core/registries/formFieldRegistry.js'
 import { normalizeFormNodeType } from '@flow/workflow-core/form-node-hierarchy'
-import { buildFormNodePayload, extractFormNodeComponentConfig, formNodeSupports, getFormNodeDataSourceUsages, mergeFormNodeFieldMetadata, resolveFormNodeBinding } from '@flow/workflow-core/form-node-property-schema'
+import { buildFormNodePayload, extractFormNodeComponentConfig, formNodeSupports, getFormNodeDataSourceUsages, mergeFormNodeFieldMetadata, resolveFormNodeBinding, resolveHelpTextMode } from '@flow/workflow-core/form-node-property-schema'
 import { safeParseConfig, stringifyConfig } from '@flow/workflow-core/config-runtime'
 import { normalizeSubListDisplayConfig, SUB_LIST_ACTION_DISPLAY_VERSION } from '@/shared/sub-list'
 import { readFieldScripts } from '@flow/workflow-core/browser/field-event-scripts'
@@ -114,6 +114,10 @@ export function createFormNodeEditorModel({ entityFields, activeExtensionMap }) 
       fieldCode: props.fieldCode || node.nodeKey,
       fieldName: props.fieldName || props.label || sourceField.fieldName || node.nodeKey,
       fieldLabel: props.label || sourceField.fieldLabel || sourceField.fieldName || node.nodeKey,
+      // 节点自身的说明文本；继承与不显示都不保存，界面用 inheritedHelpText 预览实体说明。
+      helpText: props.helpText ?? '',
+      helpTextMode: resolveHelpTextMode(props.helpTextMode, props.helpText),
+      inheritedHelpText: sourceField.helpText || '',
       fieldType: isChildFormNode
         ? 'SUB_FORM'
         : (props.fieldType || sourceField.fieldType || node.nodeType),

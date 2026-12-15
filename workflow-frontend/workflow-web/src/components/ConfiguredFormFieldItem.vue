@@ -1,20 +1,35 @@
 <template>
   <el-form-item :label="label" class="configured-form-field-item" :class="{ 'is-multiline': isMultilineFormField(field) }">
     <template v-if="label" #label="{ label: labelText }">
-      <FormFieldLabel :text="labelText" />
+      <span class="configured-form-field-item__label">
+        <FormFieldLabel :text="labelText" />
+        <ConfigHelpLabel
+          v-if="help"
+          class="configured-form-field-item__help"
+          :label="labelText"
+          :content="help"
+          :show-label="false"
+        />
+      </span>
     </template>
     <slot />
   </el-form-item>
 </template>
 
 <script setup>
+import { computed } from 'vue'
 import FormFieldLabel from '@flow/workflow-core/vue/FormFieldLabel.vue'
+import ConfigHelpLabel from '@/components/ConfigHelpLabel.vue'
 import { isMultilineFormField } from '@/shared/form-layout'
 
-defineProps({
+const props = defineProps({
   label: { type: String, default: '' },
-  field: { type: Object, default: null }
+  field: { type: Object, default: null },
+  help: { type: String, default: '' }
 })
+
+// 优先用节点上的说明；未显式传入时回落到运行时字段投影。
+const help = computed(() => props.help || props.field?.helpText || '')
 </script>
 
 <style scoped>
@@ -33,4 +48,14 @@ defineProps({
   width: 100%;
   max-width: 100%;
 }
+/* 标签与问号同排；问号不占用标签文字的排版测量宽度。 */
+.configured-form-field-item__label {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+}
+.configured-form-field-item__help { flex: 0 0 auto; }
 </style>

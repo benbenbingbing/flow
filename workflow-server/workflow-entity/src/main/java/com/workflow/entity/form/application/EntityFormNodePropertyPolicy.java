@@ -107,7 +107,7 @@ public final class EntityFormNodePropertyPolicy {
     private static final Set<String> CONTAINER_APPEARANCE_NODE_TYPES =
             Set.of("SECTION", "GRID", "TAB_SET", "TAB", "COLLAPSE");
     private static final Set<String> FIELD_PROPS = Set.of(
-            "fieldId", "fieldCode", "fieldName", "label", "fieldType",
+            "fieldId", "fieldCode", "fieldName", "label", "helpText", "helpTextMode", "fieldType",
             "componentType",
             "placeholder", "defaultValue", "defaultValueMode", "defaultFormula", "gridSpan",
             "required", "readonly", "hidden", "componentProps");
@@ -708,6 +708,12 @@ public final class EntityFormNodePropertyPolicy {
     private static void validateFieldProps(Map<String, Object> props) {
         requireText(props, "fieldCode", 200);
         requireText(props, "fieldName", 500);
+        requireText(props, "helpText", 500);
+        // 说明来源：继承实体字段说明、使用本节点的自定义说明、或本表单不显示说明。
+        requireEnum(
+                props,
+                "helpTextMode",
+                Set.of("INHERIT", "CUSTOM", "NONE"));
         requireText(props, "fieldType", 50);
         requireText(props, "componentType", 100);
         requireIntegerRange(props, "gridSpan", 1, 24);

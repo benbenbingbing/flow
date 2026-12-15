@@ -15,6 +15,7 @@ final class EntityFieldViewMapper {
         dto.setId(field.getId());
         dto.setFieldCode(field.getFieldCode());
         dto.setFieldName(field.getFieldName());
+        dto.setHelpText(field.getHelpText());
         dto.setFieldType(field.getFieldType());
         dto.setDbType(field.getDbType());
         dto.setFieldLength(field.getFieldLength());

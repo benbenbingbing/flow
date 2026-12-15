@@ -129,6 +129,8 @@ export const FORM_NODE_PROPERTY_SCHEMAS = Object.freeze({
   FIELD: schema({
     editable: [
       'label',
+      'helpText',
+      'helpTextMode',
       'parentId',
       'componentType',
       'required',
@@ -203,6 +205,8 @@ const FIELD_PROP_KEYS = Object.freeze([
   'fieldCode',
   'fieldName',
   'label',
+  'helpText',
+  'helpTextMode',
   'fieldType',
   'componentType',
   'placeholder',
@@ -438,12 +442,25 @@ export function mergeFormNodeFieldMetadata(
   }
 }
 
+/**
+ * 帮助说明三态决定渲染取哪一份文本：INHERIT 用实体字段说明、CUSTOM 用本节点文本、
+ * NONE 本表单不展示。早期节点没有该属性，有自定义文本即视为 CUSTOM，避免升级后丢失配置。
+ */
+export function resolveHelpTextMode(mode, helpText) {
+  if (mode === 'INHERIT' || mode === 'CUSTOM' || mode === 'NONE') return mode
+  return helpText === undefined || helpText === null || helpText === '' ? 'INHERIT' : 'CUSTOM'
+}
+
 function buildFieldProps(field, componentProps) {
+  const helpTextMode = resolveHelpTextMode(field.helpTextMode, field.helpText)
   const source = {
     fieldId: field.fieldId,
     fieldCode: field.fieldCode,
     fieldName: field.fieldName,
     label: field.fieldLabel,
+    // 只有自定义模式才持久化文本；继承与不显示都清空，避免留下会让模式推断摇摆的旧值。
+    helpText: helpTextMode === 'CUSTOM' ? field.helpText || undefined : undefined,
+    helpTextMode,
     fieldType: normalizeFormNodeFieldType(
       field.fieldType,
       field.componentType

@@ -307,6 +307,33 @@
                   <el-input v-model="selectedField.fieldLabel" />
                 </SettingsFormItem>
 
+                <SettingsFormItem :disabled="!isFieldNode" disabled-reason="仅实体字段支持帮助说明" label="帮助说明">
+                  <div class="help-text-setting">
+                    <el-radio-group
+                      v-model="selectedField.helpTextMode"
+                      size="small"
+                      @change="handleHelpTextModeChange"
+                    >
+                      <el-radio-button value="INHERIT">继承字段说明</el-radio-button>
+                      <el-radio-button value="CUSTOM">自定义</el-radio-button>
+                      <el-radio-button value="NONE">不显示</el-radio-button>
+                    </el-radio-group>
+                    <el-input
+                      v-if="selectedField.helpTextMode === 'CUSTOM'"
+                      v-model="selectedField.helpText"
+                      type="textarea"
+                      :rows="2"
+                      maxlength="500"
+                      show-word-limit
+                      placeholder="展示在标签问号中的补充说明"
+                    />
+                    <p v-else-if="selectedField.helpTextMode === 'INHERIT'" class="help-text-hint">
+                      {{ selectedField.inheritedHelpText || '该字段尚未维护帮助说明，表单上不显示问号' }}
+                    </p>
+                    <p v-else class="help-text-hint">本表单不显示该字段的说明</p>
+                  </div>
+                </SettingsFormItem>
+
                 <SettingsCapability :disabled="!isEditableFieldNode" reason="当前节点不支持选择组件">
                   <el-form-item label="组件类型">
                     <div class="component-type-row">
@@ -3837,6 +3864,13 @@ function updateSelectedNodeConfig(key, value) {
 }
 
 /** 切换唯一组件并锁定其版本，平台校验、联动与子表关系不随控件切换被清空。 */
+/** 切到自定义时用实体说明预填，避免用户从空白开始重写一段相同的话。 */
+function handleHelpTextModeChange(mode) {
+  const field = selectedField.value
+  if (!field || mode !== 'CUSTOM') return
+  if (!field.helpText && field.inheritedHelpText) field.helpText = field.inheritedHelpText
+}
+
 function handleCompatibleComponentChange() {
   if (!selectedField.value) return
   const field = selectedField.value
@@ -4608,6 +4642,18 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.help-text-setting {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.help-text-hint {
+  margin: 0;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
 .entity-form-design {
   /* 与列表设计共用父级可用高度，字段面板和画布各自滚动，标题栏保持可见。 */
   height: 100%;
