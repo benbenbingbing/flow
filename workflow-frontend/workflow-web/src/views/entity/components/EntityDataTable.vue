@@ -61,6 +61,7 @@
       :size="tableConfig.size || 'default'"
       :max-height="maxHeight"
       :default-sort="tableSort"
+      :header-cell-style="getHeaderCellStyle"
       @selection-change="handleSelectionChange"
       @sort-change="payload => emit('sort-change', payload)"
     >
@@ -104,6 +105,21 @@
           :fixed="getColumnConfig(field).fixed || undefined"
           :min-width="field.width > 0 ? undefined : (getColumnConfig(field).minWidth || 100)"
           :show-overflow-tooltip="getColumnConfig(field).showOverflowTooltip !== false">
+          <template #header>
+            <span class="list-column-header">
+              <span>{{ field.fieldName }}</span>
+              <el-tooltip
+                v-if="getHeaderTooltip(field)"
+                :content="getHeaderTooltip(field)"
+                placement="top"
+                :show-after="200"
+              >
+                <span class="list-column-header-tip" @click.stop @mousedown.stop>
+                  <el-icon><QuestionFilled /></el-icon>
+                </span>
+              </el-tooltip>
+            </span>
+          </template>
           <template #default="{ row }">
             <ListQuickCopyCell
               :enabled="getColumnConfig(field).quickCopy === true"
@@ -152,6 +168,21 @@
         <el-table-column prop="name" label="名称" min-width="120" show-overflow-tooltip />
         <el-table-column v-for="field in listFields" :key="field.fieldCode" 
                         :label="field.fieldName" min-width="120" show-overflow-tooltip>
+          <template #header>
+            <span class="list-column-header">
+              <span>{{ field.fieldName }}</span>
+              <el-tooltip
+                v-if="getHeaderTooltip(field)"
+                :content="getHeaderTooltip(field)"
+                placement="top"
+                :show-after="200"
+              >
+                <span class="list-column-header-tip" @click.stop @mousedown.stop>
+                  <el-icon><QuestionFilled /></el-icon>
+                </span>
+              </el-tooltip>
+            </span>
+          </template>
           <template #default="{ row }">
             {{ getFieldDisplayValue(row, field) }}
           </template>
@@ -293,7 +324,7 @@
 import { resolveProcessStatusLabel } from '@flow/workflow-core/entity-status-runtime'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Plus, Download, Delete, View, Edit, Check, Close, Printer, FolderChecked, Loading } from '@element-plus/icons-vue'
+import { Plus, Download, Delete, View, Edit, Check, Close, Printer, FolderChecked, Loading, QuestionFilled } from '@element-plus/icons-vue'
 import { useListActionLoading } from '@/shared/list-action-loading'
 import { showRequestError } from '@/shared/request'
 import ListCellRenderer from '@/components/ListCellRenderer.vue'
@@ -309,6 +340,7 @@ import { getFieldModelPath } from '@flow/workflow-core/form-runtime'
 import { formatDateValue, formatListFieldValue, isDateFieldCode } from '@/shared/list-runtime'
 import { formatMaskedListCellValue, isListCellMaskingEnabled } from '@/shared/list-cell-masking'
 import { safeParseConfig } from '@flow/workflow-core/config-runtime'
+import { resolveListHeaderCellStyle, resolveListHeaderTooltip } from '@/shared/list-header-style'
 import { isListColumnSortable } from '@/shared/list-column-sort'
 import ListCellAction from '@/components/ListCellAction.vue'
 import { buildCellActionMap, hidesMappedRowButton } from '@/shared/list-cell-action'
@@ -435,6 +467,28 @@ const getListFieldProp = (fieldCode: string) => {
 }
 
 const getColumnConfig = (field: any) => safeParseConfig(field?.columnConfig)
+
+const listFieldsByProp = computed(() => {
+  const map = new Map<string, any>()
+  for (const field of props.listFields || []) {
+    map.set(getListFieldProp(field.fieldCode), field)
+  }
+  return map
+})
+
+/** 合并全局与列级表头样式；Element Plus 对固定列克隆出的表头也会传入同一回调。 */
+function getHeaderCellStyle({ column }: { column?: any }) {
+  const field = listFieldsByProp.value.get(column?.property)
+  return resolveListHeaderCellStyle(
+    props.viewConfig?.table?.headerStyle,
+    field ? getColumnConfig(field).headerStyle : null
+  )
+}
+
+/** 运行时字段优先使用列级说明，其次后端解析结果；未配置时不显示提示。 */
+function getHeaderTooltip(field: any) {
+  return resolveListHeaderTooltip(field)
+}
 
 const cellActionMap = computed(() => props.useListConfig
   ? buildCellActionMap(props.rowActionButtons, props.listFields)
@@ -877,5 +931,19 @@ const guardCustomComponentAction = (
   display: flex;
   justify-content: flex-end;
   margin-top: 20px;
+}
+
+.list-column-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.list-column-header-tip {
+  display: inline-flex;
+  align-items: center;
+  color: var(--el-text-color-secondary);
+  cursor: help;
 }
 </style>

@@ -183,7 +183,9 @@ export const IGNORED_UI_BINDINGS = Object.freeze({
   ],
   'src/views/EntityListConfigDesign.vue': [
     '^activeConfigTab$', '^previewDialogVisible$', '^previewViewport$', '^previewQueryForm$',
-    '^previewPageNum$', '^fieldConfigDialogVisible$', '^publishDialogVisible$'
+    '^previewPageNum$', '^fieldConfigDialogVisible$', '^publishDialogVisible$',
+    // 表头样式与默认排序设置弹窗的开关属于本地交互状态，不参与发布配置。
+    '^headerStyleDialogVisible$', '^columnHeaderStyleDialogVisible$', '^defaultSortDialogVisible$'
   ],
   'src/components/ListButtonConfigPanel.vue': [
     '^advancedDialogVisible$', '^openListDialogVisible$', '^buttonEventDialogVisible$'
@@ -1099,7 +1101,25 @@ export const STRUCTURED_CONFIGURATIONS = Object.freeze([
     source: 'src/shared/list-config-design.js:48',
     sourceToken: key,
     verification: 'src/shared/__tests__/list-config-design.spec.js'
-  }))
+  })),
+
+  // 列表默认排序为有序数组，设计器按行编辑；缺省或为空时沿用平台创建时间倒序。
+  structured({
+    id: 'structured-list-default-sorts',
+    domain: '实体配置',
+    area: '列表设置',
+    label: '默认排序',
+    location: '实体配置-列表-编辑-列表设置-显示配置-默认排序-设置弹窗',
+    binding: 'viewConfig.table.defaultSorts',
+    meaning: '按优先级配置列表首屏的多列默认排序，每项包含实体字段和 ASC/DESC 方向，最多 3 项且字段不重复。',
+    configureWhen: '列表需要按业务字段而非创建时间默认展示，或需要多个字段决定同值顺序时配置。',
+    skipWhen: '沿用平台默认的创建时间倒序和主键倒序时无需配置。',
+    example: '[{"field":"priority","direction":"DESC"},{"field":"created_at","direction":"ASC"}]',
+    expectedEffect: '首屏、翻页和查询在 SQL 分页前按配置顺序排序；用户点击表头临时按单列排序，取消后恢复该默认顺序；导出批次沿用第一项排序键。',
+    source: 'src/views/EntityListConfigDesign.vue:1030',
+    sourceToken: 'defaultSorts',
+    verification: 'src/shared/__tests__/list-default-sort.spec.js；workflow-entity EntityDataListSortTest / EntityDataSqlProviderPageSortTest'
+  })
 ])
 
 const KEY_GUIDANCE = Object.freeze({
@@ -1138,8 +1158,6 @@ const KEY_GUIDANCE = Object.freeze({
   customComponent: ['绑定已注册的自定义组件。', 'ProjectSummaryForm', '运行时改用注册组件渲染；未注册组件会被阻止或回退。'],
   customComponentProps: ['传递给已注册自定义组件的受控参数。', '{"compact":true}', '组件按参数调整展示，参数本身不允许注入脚本。'],
   pageSize: ['设置列表首次加载的每页记录数。', 20, '分页默认按该数量查询，用户仍可在允许范围内切换。'],
-  defaultSortField: ['设置列表默认排序字段。', 'create_time', '首次查询按该字段排序。'],
-  defaultSortDirection: ['设置默认升序或降序。', 'DESC', '与默认排序字段一起决定首屏记录顺序。'],
   formName: ['设置表单显示名称。', '采购申请编辑表单', '设计器、流程节点和运行时标题使用该名称。'],
   formKey: ['设置表单稳定标识。', 'purchase_request_edit', '发布、流程引用和接口按此标识识别表单。'],
   layoutType: ['设置表单整体布局方式。', 'GRID', '运行时按对应布局组织字段和容器。'],
@@ -1390,6 +1408,79 @@ const KEY_GUIDANCE = Object.freeze({
 })
 
 const CONTROL_OVERRIDES = Object.freeze({
+  // 列表表头展示配置与多列默认排序：颜色只接受安全色值，字号 12~24。
+  'viewConfig.table.headerStyle.backgroundColor': {
+    label: '表头背景色',
+    meaning: '设置当前列表全部列头的背景色。',
+    example: '#F5F7FA',
+    configureWhen: '需要区分表头与数据区域，或与品牌样式保持一致时设置。',
+    skipWhen: '沿用表格默认表头背景时无需设置。',
+    expectedEffect: '运行页和设计预览的表头背景变为所选颜色；单列可在字段高级配置中覆盖。'
+  },
+  'viewConfig.table.headerStyle.textColor': {
+    label: '表头文字颜色',
+    meaning: '设置当前列表全部列头的文字颜色。',
+    example: '#303133',
+    configureWhen: '调整表头背景后需要保证文字对比度时设置。',
+    skipWhen: '沿用表格默认表头文字颜色时无需设置。',
+    expectedEffect: '运行页和设计预览的表头文字变为所选颜色；单列可单独覆盖。'
+  },
+  'viewConfig.table.headerStyle.bold': {
+    label: '表头加粗',
+    meaning: '设置当前列表全部列头文字是否加粗。',
+    example: true,
+    configureWhen: '需要突出表头层级时选择加粗。',
+    skipWhen: '沿用表格默认字重时留空。',
+    expectedEffect: '运行页和设计预览的表头文字按加粗或不加粗显示；单列可单独覆盖。'
+  },
+  'viewConfig.table.headerStyle.fontSize': {
+    label: '表头字号',
+    meaning: '设置当前列表全部列头的文字字号，范围为 12~24 像素。',
+    example: 14,
+    configureWhen: '表格行高较宽松或需要更醒目的表头文字时设置。',
+    skipWhen: '沿用表格默认字号时留空。',
+    expectedEffect: '运行页和设计预览的表头文字使用所选像素字号；单列可单独覆盖。'
+  },
+  'editingColumnConfig.headerTooltip': {
+    label: '列头说明',
+    meaning: '设置当前列表列头问号提示的纯文本说明，最多 500 个字符；留空不保存，表头不显示提示图标，不继承实体字段帮助说明。',
+    example: '含税金额，单位：元',
+    configureWhen: '该列需要在列表表头显示口径说明时填写。',
+    skipWhen: '无需列头提示时留空（实体字段帮助说明不会带入列表表头）。',
+    expectedEffect: '保存并发布后，鼠标悬停列表表头的问号图标显示该说明；不触发表头排序。'
+  },
+  'editingColumnConfig.headerStyle.backgroundColor': {
+    label: '列头背景色',
+    meaning: '覆盖当前列的表头背景色，未设置时继承列表表头背景色。',
+    example: '#ECF5FF',
+    configureWhen: '需要突出关键列或区分列分组时设置。',
+    skipWhen: '沿用列表全局表头背景色时开启“使用全局”或留空。',
+    expectedEffect: '仅当前列的表头使用该背景色，其他列继续继承全局样式。'
+  },
+  'editingColumnConfig.headerStyle.textColor': {
+    label: '列头文字颜色',
+    meaning: '覆盖当前列的表头文字颜色，未设置时继承列表表头文字颜色。',
+    example: '#1D4ED8',
+    configureWhen: '需要强调关键列或调整列头文字对比度时设置。',
+    skipWhen: '沿用列表全局表头文字颜色时开启“使用全局”或留空。',
+    expectedEffect: '仅当前列的表头文字使用该颜色，其他列继续继承全局样式。'
+  },
+  'editingColumnConfig.headerStyle.bold': {
+    label: '列头加粗',
+    meaning: '覆盖当前列的表头字重，可选择加粗或不加粗，未选择时继承全局表头样式。',
+    example: true,
+    configureWhen: '需要让关键列表头比全局表头更突出或回归普通字重时设置。',
+    skipWhen: '沿用列表全局表头字重时开启“使用全局”或留空。',
+    expectedEffect: '仅当前列的表头应用所选字重，其他列继续继承全局样式。'
+  },
+  'editingColumnConfig.headerStyle.fontSize': {
+    label: '列头字号',
+    meaning: '覆盖当前列的表头字号，取值范围为 12~24 像素，未设置时继承全局表头字号。',
+    example: 16,
+    configureWhen: '关键列需要独立调整表头字号时设置。',
+    skipWhen: '沿用列表全局表头字号时开启“使用全局”或留空。',
+    expectedEffect: '仅当前列的表头使用所选像素字号，其他列继续继承全局样式。'
+  },
   // 子流程来源会改变模型结构，应用后才替换画布节点。
   'src/components/NodeConfigPanel.vue:subProcessSource': {
     label: '子流程来源',

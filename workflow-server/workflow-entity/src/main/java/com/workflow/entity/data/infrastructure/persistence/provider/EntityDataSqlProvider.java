@@ -5,6 +5,7 @@ import org.apache.ibatis.builder.annotation.ProviderContext;
 import com.workflow.integration.database.api.query.DatabaseQueryDialects;
 import com.workflow.entity.data.application.EntityQueryConditions;
 import com.workflow.entity.data.application.EntityQueryScalarValues;
+import com.workflow.entity.data.application.model.SortSpec;
 
 import java.lang.reflect.Array;
 import java.util.ArrayList;
@@ -591,16 +592,47 @@ public class EntityDataSqlProvider {
     }
 
     /**
-     * 分页排序只能使用应用层已核实的发布物理列；再次校验标识符和方向，
+     * 分页排序只能使用应用层已核实的发布物理列；再次校验所有标识符和方向，
      * 防止配置 JSON 被直接拼成 SQL。数据库按原始列类型排序，DECIMAL 不会按文本字典序。
+     * 多列按数组顺序依次生效，末尾追加 id DESC 保证分页稳定。
      */
     private String pageOrderBy(Map<String, Object> params, ProviderContext context) {
-        Object rawColumn = params.get("sortColumn");
+        // MyBatis 的 ParamMap 对未声明的键执行 get 会抛 BindingException，可选排序参数必须先判断是否存在。
+        Object rawSorts = params.containsKey("sorts") ? params.get("sorts") : null;
+        if (rawSorts instanceof List<?> list && !list.isEmpty()) {
+            List<String> orders = new ArrayList<>();
+            boolean containsId = false;
+            for (Object item : list) {
+                if (!(item instanceof SortSpec sort)) {
+                    throw new IllegalArgumentException("排序项格式不正确");
+                }
+                if (sort.field() == null || sort.field().isBlank()) {
+                    continue;
+                }
+                String quotedColumn = requireIdentifier(sort.field(), "排序字段", context);
+                String direction = sort.direction() == null ? "ASC"
+                        : sort.direction().trim().toUpperCase(java.util.Locale.ROOT);
+                if (!"ASC".equals(direction) && !"DESC".equals(direction)) {
+                    throw new IllegalArgumentException("默认排序方向仅支持 ASC 或 DESC");
+                }
+                orders.add(quotedColumn + " " + direction);
+                if ("id".equalsIgnoreCase(sort.field())) {
+                    containsId = true;
+                }
+            }
+            if (!orders.isEmpty()) {
+                if (!containsId) {
+                    orders.add("id DESC");
+                }
+                return " ORDER BY " + String.join(", ", orders);
+            }
+        }
+        Object rawColumn = params.containsKey("sortColumn") ? params.get("sortColumn") : null;
         if (!(rawColumn instanceof String column) || column.isBlank()) {
             return " ORDER BY create_time DESC, id DESC";
         }
         String quotedColumn = requireIdentifier(column, "排序字段", context);
-        Object rawDirection = params.get("sortDirection");
+        Object rawDirection = params.containsKey("sortDirection") ? params.get("sortDirection") : null;
         String direction = rawDirection == null ? "ASC" : rawDirection.toString().trim().toUpperCase(java.util.Locale.ROOT);
         if (!"ASC".equals(direction) && !"DESC".equals(direction)) {
             throw new IllegalArgumentException("默认排序方向仅支持 ASC 或 DESC");

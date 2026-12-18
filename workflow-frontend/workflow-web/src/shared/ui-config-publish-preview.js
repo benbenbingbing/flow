@@ -25,6 +25,9 @@ const LABELS = {
   configDocument: '配置内容', localOverridesDocument: '局部配置',
   pageSize: '每页条数', pageSizes: '可选分页条数', emptyText: '空内容提示',
   showOverflowTooltip: '溢出提示', defaultExpanded: '默认展开', accordion: '手风琴模式',
+  headerTooltip: '列头说明', headerStyle: '列头样式', defaultSorts: '默认排序',
+  field: '字段', direction: '排序方向',
+  backgroundColor: '背景色', textColor: '文字颜色', bold: '加粗', fontSize: '字号',
   showPadding: '内边距', showBorder: '边框', border: '边框', stripe: '斑马纹',
   showIndex: '序号列', size: '尺寸', collapsible: '允许折叠', defaultVisibleCount: '默认显示条件数',
   icon: '图标', confirmText: '确认提示', buttonType: '按钮样式', styleType: '按钮样式',
@@ -58,7 +61,7 @@ const PRESENTATION = new Set(('formName listName description label fieldLabel fi
 const INITIAL_IDENTITY = new Set(('id entityId formId listConfigId formKey listKey nodeKey fieldId fieldCode fieldType nodeType bindingType bindingRef componentType renderComponent').split(' '))
 const INTERNAL = new Set(('id revision version deleted createdAt updatedAt createTime updateTime createdBy updatedBy configType schemaVersion').split(' '))
 const CONTAINERS = new Set(('propsDocument rulesDocument legacyPropsDocument localOverridesDocument viewConfig columnConfig queryConfig renderConfig selectionConfig componentProps configDocument').split(' '))
-const CONFIG_PARENTS = new Set([...CONTAINERS, 'search', 'table', 'pagination'])
+const CONFIG_PARENTS = new Set([...CONTAINERS, 'search', 'table', 'pagination', 'headerStyle', 'defaultSorts'])
 const MOVE_FIELDS = new Set(['parentId', 'orderKey', 'sortOrder'])
 // 列表按钮保存时会把这些可选文本补成空串，运行时将缺省与空串作为同一状态处理。
 // 不推广到表单 customMode：其缺省可能表示 event，而显式空串有不同的校验语义。
@@ -87,7 +90,10 @@ function displayMapping(path) {
     ? { name: parts[1], keys: parts.slice(2) }
     : null
 }
-function knownConfigParents(path) { return !displayMapping(path) && segments(path).slice(0, -1).every(part => CONFIG_PARENTS.has(part)) }
+function knownConfigParents(path) {
+  return !displayMapping(path) && segments(path).slice(0, -1).every(part =>
+    CONFIG_PARENTS.has(part) || /^\d+$/.test(part))
+}
 function movePath(path) { return knownConfigParents(path) && MOVE_FIELDS.has(last(path)) }
 function object(value) { return value && typeof value === 'object' && !Array.isArray(value) }
 function objectDocument(value) {
@@ -220,6 +226,9 @@ function assess(operation, firstPublish, initialItem) {
   // 仅在已知配置层级解释字段语义；未来的 xxx/width 并不一定是显示宽度。
   if (!knownConfigParents(path)) return { reviewRequired: true, impact: '包含尚未识别的配置变化，请展开详情核对后再发布。' }
   if (path === '/columnConfig/sortable') return { reviewRequired: false, impact: enabled(operation.afterValue) ? '用户可点击此列表头切换升序、降序和取消排序。' : '此列表头不提供排序入口，列表默认排序仍生效。' }
+  if (path === '/columnConfig/headerTooltip') return { reviewRequired: false, impact: empty(operation.afterValue) ? '此列不再设置列头说明，表头不显示提示图标。' : '鼠标悬停此列表头提示图标时显示配置的说明文字。' }
+  if (path.includes('/headerStyle')) return { reviewRequired: false, impact: '调整列表表头的背景、文字颜色、字重或字号，仅影响显示样式。' }
+  if (path === '/table/defaultSorts' || path.startsWith('/table/defaultSorts/')) return { reviewRequired: false, impact: '调整列表默认排序字段及优先级；用户仍可点击表头临时排序，取消后恢复此默认顺序。' }
   if (path === '/columnConfig/quickCopy') return { reviewRequired: false, impact: enabled(operation.afterValue) ? '用户可快捷复制此列显示的内容。' : '此列不提供快捷复制入口。' }
   if (path === '/renderConfig/maskingEnabled') return {
     reviewRequired: !firstPublish || enabled(operation.afterValue),

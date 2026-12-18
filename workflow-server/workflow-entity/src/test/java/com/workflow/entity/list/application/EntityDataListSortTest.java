@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workflow.core.result.PageResult;
 import com.workflow.core.serialization.JsonDocumentCodec;
 import com.workflow.entity.data.application.EntityDataDynamicService;
+import com.workflow.entity.data.application.model.SortSpec;
 import com.workflow.entity.definition.infrastructure.persistence.mapper.EntityDefinitionMapper;
 import com.workflow.entity.list.extension.ListFieldDataProviderRegistry;
 import com.workflow.entity.list.infrastructure.persistence.mapper.EntityListConfigMapper;
@@ -40,7 +41,7 @@ class EntityDataListSortTest {
                 published, mock(UiInterfaceExtensionService.class), new JsonDocumentCodec(new ObjectMapper()));
         config.setId("list");
         config.setListKey("main");
-        config.setViewConfig("{\"table\":{\"defaultSortField\":\"createdAt\",\"defaultSortDirection\":\"desc\"}}");
+        config.setViewConfig("{\"table\":{\"defaultSorts\":[{\"field\":\"createdAt\",\"direction\":\"DESC\"}]}}");
         field.setFieldCode("amount");
         field.setShowInList(true);
         field.setColumnConfig("{\"sortable\":true}");
@@ -50,24 +51,26 @@ class EntityDataListSortTest {
     @Test
     void requestedSortOverridesDefaultBeforeDatabasePagination() {
         Map<String, Object> filters = Map.of("status", "ACTIVE");
-        when(dynamic.findPage("expense", "main", filters, 3, 20, "amount", "asc"))
+        when(dynamic.findPage("expense", "main", filters, 3, 20, List.of(new SortSpec("amount", "asc"))))
                 .thenReturn(new PageResult<>(List.of(), 80, 3, 20));
 
         var page = service.findPageWithResolvedConfig("expense", "main", config, filters, 3, 20, "amount", "asc");
 
         assertEquals(80, page.getTotal());
         assertEquals(3, page.getPageNum());
-        verify(dynamic).findPage("expense", "main", filters, 3, 20, "amount", "asc");
+        verify(dynamic).findPage("expense", "main", filters, 3, 20, List.of(new SortSpec("amount", "asc")));
     }
 
     @Test
     void absentHeaderSortPreservesConfiguredDefaultEvenWithoutSortableColumn() {
-        when(dynamic.findPage("expense", "main", Map.of(), 1, 20, "createdAt", "desc"))
+        when(dynamic.findPage("expense", "main", Map.of(), 1, 20,
+                List.of(new SortSpec("createdAt", "desc"))))
                 .thenReturn(new PageResult<>(List.of(), 0, 1, 20));
 
         service.findPageWithResolvedConfig("expense", "main", config, Map.of(), 1, 20, null, null);
 
-        verify(dynamic).findPage("expense", "main", Map.of(), 1, 20, "createdAt", "desc");
+        verify(dynamic).findPage("expense", "main", Map.of(), 1, 20,
+                List.of(new SortSpec("createdAt", "desc")));
     }
 
     @Test
@@ -78,5 +81,26 @@ class EntityDataListSortTest {
                 "expense", "main", config, Map.of(), 1, 20, "amount", "asc"));
 
         verifyNoInteractions(dynamic);
+    }
+
+    @Test
+    void appliesMultiColumnDefaultSortsInConfiguredOrder() {
+        config.setViewConfig("{\"table\":{\"defaultSorts\":[{\"field\":\"priority\",\"direction\":\"DESC\"},{\"field\":\"createdAt\",\"direction\":\"ASC\"}]}}");
+        var priority = new EntityListField();
+        priority.setFieldCode("priority");
+        priority.setDataSourceType("ENTITY_FIELD");
+        var createdAt = new EntityListField();
+        createdAt.setFieldCode("createdAt");
+        createdAt.setDataSourceType("ENTITY_FIELD");
+        when(published.resolveFields(eq(config), any())).thenReturn(List.of(priority, createdAt, field));
+
+        when(dynamic.findPage("expense", "main", Map.of(), 1, 20,
+                List.of(new SortSpec("priority", "DESC"), new SortSpec("createdAt", "ASC"))))
+                .thenReturn(new PageResult<>(List.of(), 0, 1, 20));
+
+        service.findPageWithResolvedConfig("expense", "main", config, Map.of(), 1, 20);
+
+        verify(dynamic).findPage("expense", "main", Map.of(), 1, 20,
+                List.of(new SortSpec("priority", "DESC"), new SortSpec("createdAt", "ASC")));
     }
 }

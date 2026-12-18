@@ -41,6 +41,8 @@ export function listMetadataDetailEntries(config, viewConfig) {
     { key: 'table.border', label: '列表设置：表格边框', value: viewConfig.table.border },
     { key: 'table.showIndex', label: '列表设置：序号列', value: viewConfig.table.showIndex },
     { key: 'table.size', label: '列表设置：表格尺寸', value: viewConfig.table.size },
+    { key: 'table.headerStyle', label: '列表设置：表头样式', value: viewConfig.table.headerStyle || {} },
+    { key: 'table.defaultSorts', label: '列表设置：默认排序', value: viewConfig.table.defaultSorts || [] },
     { key: 'pagination.pageSize', label: '列表设置：默认每页', value: viewConfig.pagination.pageSize },
     { key: 'pagination.pageSizes', label: '列表设置：分页选项', value: viewConfig.pagination.pageSizes },
     { key: 'customComponent', label: '列表设置：自定义列表组件', value: config.customComponent || '' },

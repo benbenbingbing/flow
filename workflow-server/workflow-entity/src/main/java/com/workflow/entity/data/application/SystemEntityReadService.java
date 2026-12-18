@@ -7,6 +7,7 @@ import com.workflow.integration.database.api.query.DatabaseQueryDialect;
 import com.workflow.core.error.ForbiddenException;
 import com.workflow.core.result.PageResult;
 import com.workflow.entity.data.api.response.EntityDataDTO;
+import com.workflow.entity.data.application.model.SortSpec;
 import com.workflow.entity.definition.application.SystemEntityFieldPolicy;
 import com.workflow.entity.definition.infrastructure.persistence.mapper.EntityDefinitionMapper;
 import com.workflow.entity.definition.infrastructure.persistence.mapper.EntityFieldMapper;
@@ -96,8 +97,7 @@ public class SystemEntityReadService {
                 filters,
                 pageNum,
                 pageSize,
-                null,
-                null);
+                List.<SortSpec>of());
     }
 
     /**
@@ -126,21 +126,44 @@ public class SystemEntityReadService {
     @Transactional(readOnly = true)
     public PageResult<EntityDataDTO> findPage(String entityCode, Map<String, Object> filters, long pageNum,
             long pageSize, String sortField, String sortDirection, Set<String> fields) {
+        return findPage(entityCode, filters, pageNum, pageSize,
+                toSortSpecs(sortField, sortDirection), fields);
+    }
+
+    /** 按有序多列排序读取系统实体分页；默认排序与交互排序共用同一读取入口。 */
+    @Transactional(readOnly = true)
+    public PageResult<EntityDataDTO> findPage(String entityCode, Map<String, Object> filters, long pageNum,
+            long pageSize, List<SortSpec> sorts) {
+        return findPage(entityCode, filters, pageNum, pageSize, sorts, null);
+    }
+
+    /** 字段投影与多列排序使用同一份授权元数据，字段选择不影响筛选、排序及总数。 */
+    @Transactional(readOnly = true)
+    public PageResult<EntityDataDTO> findPage(String entityCode, Map<String, Object> filters, long pageNum,
+            long pageSize, List<SortSpec> sorts, Set<String> fields) {
         requirePermissions(entityCode);
-        return pageForPort(entityCode, filters, pageNum, pageSize, sortField, sortDirection, fields);
+        return pageForPort(entityCode, filters, pageNum, pageSize, sorts, fields);
     }
 
     /** 使用登记的表和可读字段分页。系统实体及行访问由 Port 调用方授权。 */
     @Transactional(readOnly = true)
     public PageResult<EntityDataDTO> pageForPort(String entityCode, Map<String, Object> filters, long pageNum,
             long pageSize, String sortField, String sortDirection, Set<String> fields) {
+        return pageForPort(entityCode, filters, pageNum, pageSize,
+                toSortSpecs(sortField, sortDirection), fields);
+    }
+
+    /** 使用登记的表和可读字段按多列排序分页；系统实体及行访问由 Port 调用方授权。 */
+    @Transactional(readOnly = true)
+    public PageResult<EntityDataDTO> pageForPort(String entityCode, Map<String, Object> filters, long pageNum,
+            long pageSize, List<SortSpec> sorts, Set<String> fields) {
         EntityDefinition definition = requireSystemEntity(entityCode);
         QueryMetadata metadata = metadata(definition);
         if (fields != null && !metadata.readableColumns().keySet().containsAll(fields)) {
             throw new IllegalArgumentException("投影包含不可读取的系统实体字段");
         }
         var result = executePage(definition, metadata, buildFilter(metadata, filters), pageNum, pageSize,
-                sortField, sortDirection);
+                sorts == null ? List.of() : sorts);
         if (fields != null) {
             result.getRecords().forEach(record -> record.getData().keySet().retainAll(fields));
         }
@@ -195,6 +218,17 @@ public class SystemEntityReadService {
             long pageSize,
             String sortField,
             String sortDirection) {
+        return executePage(definition, metadata, sqlFilter, pageNum, pageSize,
+                toSortSpecs(sortField, sortDirection));
+    }
+
+    private PageResult<EntityDataDTO> executePage(
+            EntityDefinition definition,
+            QueryMetadata metadata,
+            SqlFilter sqlFilter,
+            long pageNum,
+            long pageSize,
+            List<SortSpec> sorts) {
         long safePageNum = Math.max(1, pageNum);
         long safePageSize = Math.max(1, Math.min(200, pageSize));
         String selectColumns = selectColumns(metadata);
@@ -209,10 +243,7 @@ public class SystemEntityReadService {
                 "SELECT " + selectColumns
                         + " FROM " + table
                         + where
-                        + orderBy(
-                                metadata,
-                                sortField,
-                                sortDirection),
+                        + orderBy(metadata, sorts),
                 sqlFilter.parameters(),
                 Math.multiplyExact(safePageNum - 1, safePageSize), safePageSize);
         List<Map<String, Object>> rows = mapper.selectRecords(ParameterizedSql.of(pageQuery.sql(),
@@ -957,27 +988,46 @@ public class SystemEntityReadService {
      */
     private String orderBy(
             QueryMetadata metadata,
-            String sortField,
-            String sortDirection) {
-        if (!StringUtils.hasText(sortField)) {
+            List<SortSpec> sorts) {
+        if (sorts == null || sorts.isEmpty()) {
             return defaultOrder(metadata);
         }
-        String normalizedField = normalize(sortField);
-        String column =
-                metadata.readableColumns().get(normalizedField);
-        if (!StringUtils.hasText(column)) {
-            throw new IllegalArgumentException(
-                    "系统表字段不可排序: " + sortField);
+        List<String> orders = new ArrayList<>();
+        Set<String> usedColumns = new LinkedHashSet<>();
+        for (SortSpec sort : sorts) {
+            if (sort == null || !StringUtils.hasText(sort.field())) {
+                continue;
+            }
+            String normalizedField = normalize(sort.field());
+            String column = metadata.readableColumns().get(normalizedField);
+            if (!StringUtils.hasText(column)) {
+                throw new IllegalArgumentException("系统表字段不可排序: " + sort.field());
+            }
+            if (!usedColumns.add(column)) {
+                continue;
+            }
+            String direction = StringUtils.hasText(sort.direction())
+                    ? sort.direction().trim().toUpperCase(Locale.ROOT)
+                    : "ASC";
+            if (!Set.of("ASC", "DESC").contains(direction)) {
+                throw new IllegalArgumentException("系统表排序方向只能是 ASC 或 DESC");
+            }
+            orders.add(quote(column) + " " + direction);
         }
-        String direction = StringUtils.hasText(sortDirection)
-                ? sortDirection.trim().toUpperCase(Locale.ROOT)
-                : "ASC";
-        if (!Set.of("ASC", "DESC").contains(direction)) {
-            throw new IllegalArgumentException(
-                    "系统表排序方向只能是 ASC 或 DESC");
+        if (orders.isEmpty()) {
+            return defaultOrder(metadata);
         }
-        return " ORDER BY " + quote(column)
-                + " " + direction + stableIdOrder(metadata, column);
+        String id = metadata.readableColumns().get("id");
+        if (StringUtils.hasText(id) && !usedColumns.contains(id)) {
+            orders.add(quote(id) + " ASC");
+        }
+        return " ORDER BY " + String.join(", ", orders);
+    }
+
+    private List<SortSpec> toSortSpecs(String sortField, String sortDirection) {
+        return StringUtils.hasText(sortField)
+                ? List.of(new SortSpec(sortField, sortDirection))
+                : List.of();
     }
 
     /**

@@ -3,6 +3,7 @@ package com.workflow.entity.list.application;
 import com.workflow.core.logging.LogValue;
 import com.workflow.core.serialization.JsonDocumentCodec;
 import com.workflow.entity.data.application.EntityDataDynamicService;
+import com.workflow.entity.data.application.model.SortSpec;
 import com.workflow.entity.data.application.model.EntityExportBatch;
 import com.workflow.entity.ui.application.UiInterfaceExtensionService;
 
@@ -91,7 +92,7 @@ public class EntityDataListConfigService {
                         fieldMapper.findByListConfigId(config.getId()));
         EntityListQueryPolicy.validateConfiguration(allFields);
         EntityListQueryPolicy.validateFilters(allFields, condition);
-        EntityListQueryPolicy.validateSort(allFields, defaultSort(config).field());
+        validateDefaultSorts(allFields, defaultSorts(config));
         Map<String, Object> baseCondition = condition == null ? Map.of() : condition;
 
         // 2. 基础查询（传入 listConfigId 以应用列表级权限规则）
@@ -117,7 +118,7 @@ public class EntityDataListConfigService {
                 records);
         // 兼容未分页内部调用的排序；导出入口改用分批数据库查询。
         List<EntityDataDTO> sorted = new ArrayList<>(enriched);
-        sortConfiguredRecords(sorted, defaultSort(config));
+        sortConfiguredRecords(sorted, defaultSorts(config));
         return sorted;
     }
 
@@ -189,11 +190,13 @@ public class EntityDataListConfigService {
                         fieldMapper.findByListConfigId(config.getId()));
         EntityListQueryPolicy.validateConfiguration(allFields);
         EntityListQueryPolicy.validateFilters(allFields, condition);
-        EntityListQueryPolicy.validateSort(allFields, defaultSort(config).field());
+        List<SortSpec> configuredSorts = defaultSorts(config);
+        validateDefaultSorts(allFields, configuredSorts);
         Map<String, Object> baseCondition = condition == null ? Map.of() : condition;
         EntityListQueryPolicy.validateRequestedSort(allFields, sortField, sortDirection, jsonDocumentCodec);
-        DefaultSort sort = StringUtils.hasText(sortField)
-                ? new DefaultSort(sortField, sortDirection) : defaultSort(config);
+        // 用户点击表头时用单列请求排序临时覆盖；取消后恢复发布配置的多列默认排序。
+        List<SortSpec> effectiveSorts = StringUtils.hasText(sortField)
+                ? List.of(new SortSpec(sortField, sortDirection)) : configuredSorts;
 
         PageResult<EntityDataDTO> page = dynamicService.findPage(
                 entityCode,
@@ -201,8 +204,7 @@ public class EntityDataListConfigService {
                 baseCondition,
                 pageNum,
                 pageSize,
-                sort.field(),
-                sort.direction());
+                effectiveSorts);
         List<EntityDataDTO> enriched = enrichRecords(
                 entityCode,
                 listKey,
@@ -217,25 +219,23 @@ public class EntityDataListConfigService {
     }
 
     /**
-     * 只从调用方已解析的发布配置读取排序，避免设计器草稿影响运行页。
-     * 字段合法性由动态实体服务对照发布字段校验，SQL 提供者再校验标识符。
+     * 只从调用方已解析的发布配置读取多列默认排序，避免设计器草稿影响运行页。
+     * 字段合法性在查询前对照发布字段校验，SQL 提供者再次校验物理列标识符与方向。
      */
-    private DefaultSort defaultSort(EntityListConfig config) {
+    private List<SortSpec> defaultSorts(EntityListConfig config) {
         if (config == null || !StringUtils.hasText(config.getViewConfig())) {
-            return new DefaultSort(null, null);
+            return List.of();
         }
         Map<String, Object> view = jsonDocumentCodec.readObject(
                 config.getViewConfig(), "列表视图配置");
-        if (!(view.get("table") instanceof Map<?, ?> table)) {
-            return new DefaultSort(null, null);
-        }
-        Object field = table.get("defaultSortField");
-        Object direction = table.get("defaultSortDirection");
-        return new DefaultSort(field instanceof String value ? value : null,
-                direction instanceof String value ? value : null);
+        return EntityListDefaultSorts.read(view);
     }
 
-    private record DefaultSort(String field, String direction) {}
+    private void validateDefaultSorts(List<EntityListField> fields, List<SortSpec> sorts) {
+        for (SortSpec sort : sorts) {
+            EntityListQueryPolicy.validateSort(fields, sort.field());
+        }
+    }
 
     /**
      * 导出只读取一个有界批次；ID 限制独立传入 SQL，不能覆盖列表原有过滤条件。
@@ -248,10 +248,12 @@ public class EntityDataListConfigService {
                 config, fieldMapper.findByListConfigId(config.getId()));
         EntityListQueryPolicy.validateConfiguration(fields);
         EntityListQueryPolicy.validateFilters(fields, condition);
-        DefaultSort sort = defaultSort(config);
-        EntityListQueryPolicy.validateSort(fields, sort.field());
+        List<SortSpec> sorts = defaultSorts(config);
+        validateDefaultSorts(fields, sorts);
+        // 导出批次使用单列 keyset 游标，沿用默认排序第一项作为导出顺序。
+        SortSpec primarySort = sorts.isEmpty() ? new SortSpec(null, null) : sorts.get(0);
         EntityExportBatch batch = dynamicService.findExportBatch(entityCode, config == null ? null : config.getListKey(),
-                condition, selectedIds, cursor, sort.field(), sort.direction());
+                condition, selectedIds, cursor, primarySort.field(), primarySort.direction());
         return new EntityExportBatch(enrichRecords(entityCode, listKey, config, fields, batch.records()), batch.nextCursor());
     }
 
@@ -259,23 +261,28 @@ public class EntityDataListConfigService {
      * 兼容未分页内部调用的列表排序；运行页和导出入口均在数据库排序。
      * 数字按数值比较，避免金额 9 与 10 被当作字符串排反。
      */
-    private void sortConfiguredRecords(List<EntityDataDTO> records, DefaultSort sort) {
-        if (records.size() < 2 || !StringUtils.hasText(sort.field())) {
+    private void sortConfiguredRecords(List<EntityDataDTO> records, List<SortSpec> sorts) {
+        if (records.size() < 2 || sorts == null || sorts.isEmpty()) {
             return;
         }
-        String direction = StringUtils.hasText(sort.direction())
-                ? sort.direction().trim().toUpperCase(Locale.ROOT) : "ASC";
-        if (!"ASC".equals(direction) && !"DESC".equals(direction)) {
-            throw new IllegalArgumentException("默认排序方向仅支持 ASC 或 DESC");
+        for (SortSpec sort : sorts) {
+            if (!"ASC".equals(sort.direction()) && !"DESC".equals(sort.direction())) {
+                throw new IllegalArgumentException("默认排序方向仅支持 ASC 或 DESC");
+            }
         }
         Comparator<EntityDataDTO> comparator = (left, right) -> {
-            int compared = compareSortValues(
-                    entitySortValue(left, sort.field()),
-                    entitySortValue(right, sort.field()));
-            if ("DESC".equals(direction)) {
-                compared = -compared;
+            for (SortSpec sort : sorts) {
+                int compared = compareSortValues(
+                        entitySortValue(left, sort.field()),
+                        entitySortValue(right, sort.field()));
+                if ("DESC".equals(sort.direction())) {
+                    compared = -compared;
+                }
+                if (compared != 0) {
+                    return compared;
+                }
             }
-            return compared != 0 ? compared : compareSortValues(right.getId(), left.getId());
+            return compareSortValues(right.getId(), left.getId());
         };
         records.sort(comparator);
     }

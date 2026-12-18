@@ -58,7 +58,7 @@ class EntityListConfigurationValidatorTest {
 
         // 没有列配置时仍应检查默认排序，防止仅修改 viewConfig 绕过字段规则。
         dto.setFields(null);
-        dto.setViewConfig(Map.of("table", Map.of("defaultSortField", "summary")));
+        dto.setViewConfig(Map.of("table", Map.of("defaultSorts", List.of(Map.of("field", "summary", "direction", "ASC")))));
         assertTrue(assertThrows(IllegalArgumentException.class, () -> validator.validate(dto))
                 .getMessage().contains("排序字段"));
     }
@@ -229,7 +229,7 @@ class EntityListConfigurationValidatorTest {
         assertThrows(IllegalArgumentException.class, () -> validator.validate(listWith(field)));
         field.setIsQuery(false);
         var dto = listWith(field);
-        dto.setViewConfig(Map.of("table", Map.of("defaultSortField", "summary")));
+        dto.setViewConfig(Map.of("table", Map.of("defaultSorts", List.of(Map.of("field", "summary", "direction", "ASC")))));
         assertThrows(IllegalArgumentException.class, () -> validator.validate(dto));
     }
 
@@ -316,7 +316,7 @@ class EntityListConfigurationValidatorTest {
         dto.setFixedFilterConfig(Map.of("summary", "test"));
         assertThrows(IllegalArgumentException.class, () -> validator.validateFieldChange(dto, changed));
         dto.setFixedFilterConfig(null);
-        dto.setViewConfig(Map.of("table", Map.of("defaultSortField", "summary")));
+        dto.setViewConfig(Map.of("table", Map.of("defaultSorts", List.of(Map.of("field", "summary", "direction", "ASC")))));
         assertThrows(IllegalArgumentException.class, () -> validator.validateFieldChange(dto, changed));
         dto.setViewConfig(Map.of(
                 "inputParameterSchema", Map.of("properties", Map.of("search", Map.of("type", "string"))),
@@ -325,6 +325,59 @@ class EntityListConfigurationValidatorTest {
                 () -> validator.validateFieldChange(dto, changed)).getMessage().contains("参数用途字段不可用"));
         dto.setViewConfig(null);
         assertDoesNotThrow(() -> validator.validateFieldChange(dto, changed));
+    }
+
+    /** 表头说明、表头样式与多列默认排序共用保存/发布校验，拒绝任意 CSS 和虚拟排序字段。 */
+    @Test
+    void validatesHeaderPresentationAndDefaultSorts() {
+        var mapper = mock(EntityFieldMapper.class);
+        var amount = new EntityField();
+        amount.setId("field-1");
+        amount.setFieldCode("amount");
+        var createdAt = new EntityField();
+        createdAt.setId("field-2");
+        createdAt.setFieldCode("createdAt");
+        when(mapper.findByEntityId("entity-1")).thenReturn(List.of(amount, createdAt));
+        var validator = validator(mapper);
+        var field = new EntityListField();
+        field.setFieldId("field-1");
+        field.setFieldCode("amount");
+        field.setDataSourceType("ENTITY_FIELD");
+        field.setColumnConfig("{\"headerTooltip\":\"含税金额\",\"headerStyle\":{"
+                + "\"backgroundColor\":\"#F5F7FA\",\"textColor\":\"rgba(0, 0, 0, 0.5)\","
+                + "\"bold\":true,\"fontSize\":16}}");
+        var dto = listWith(field);
+        dto.setViewConfig(Map.of("table", Map.of(
+                "headerStyle", Map.of("backgroundColor", "#FFF", "bold", false, "fontSize", 12),
+                "defaultSorts", List.of(
+                        Map.of("field", "amount", "direction", "DESC"),
+                        Map.of("field", "createdAt", "direction", "ASC")))));
+        assertDoesNotThrow(() -> validator.validate(dto));
+
+        field.setColumnConfig("{\"headerTooltip\":\"" + "长".repeat(501) + "\"}");
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> validator.validate(dto))
+                .getMessage().contains("500"));
+        field.setColumnConfig("{\"headerTooltip\":123}");
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> validator.validate(dto))
+                .getMessage().contains("必须为文本"));
+        field.setColumnConfig("{\"headerStyle\":{\"backgroundColor\":\"url(javascript:alert(1))\"}}");
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> validator.validate(dto))
+                .getMessage().contains("颜色格式不支持"));
+        for (String columnConfig : List.of(
+                "{\"headerStyle\":{\"shadow\":\"0 1px 2px #000\"}}",
+                "{\"headerStyle\":{\"fontSize\":25}}",
+                "{\"headerStyle\":{\"fontSize\":14.5}}",
+                "{\"headerStyle\":{\"bold\":\"true\"}}")) {
+            field.setColumnConfig(columnConfig);
+            assertThrows(IllegalArgumentException.class, () -> validator.validate(dto), columnConfig);
+        }
+        field.setColumnConfig("{\"sortable\":true}");
+        dto.setViewConfig(Map.of("table", Map.of("headerStyle", List.of("#FFF"))));
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(dto));
+        dto.setViewConfig(Map.of("table", Map.of("defaultSorts", List.of(
+                Map.of("field", "missingField", "direction", "DESC")))));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> validator.validate(dto))
+                .getMessage().contains("默认排序字段不是实体字段"));
     }
 
     private EntityListField column(String type) {

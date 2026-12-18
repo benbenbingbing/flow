@@ -149,6 +149,13 @@ public class EntityListField {
     private String localOverridesDocument;
 
     /**
+     * 运行时解析出的列头说明（不入库）：仅取列级 headerTooltip，未配置时为 null。
+     * 由运行时 Schema 组装时填充，供设计器、运行页和嵌入端共用同一展示文本。
+     */
+    @TableField(exist = false)
+    private String resolvedHeaderTooltip;
+
+    /**
      * 是否删除
      */
     @TableField("deleted")

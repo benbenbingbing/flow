@@ -3,6 +3,7 @@ package com.workflow.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workflow.core.serialization.JsonDocumentCodec;
 import com.workflow.entity.data.application.EntityDataDynamicService;
+import com.workflow.entity.data.application.model.SortSpec;
 import com.workflow.entity.list.application.EntityDataListConfigService;
 import com.workflow.entity.list.application.EntityListPublishedRuntimeService;
 import com.workflow.entity.ui.application.UiInterfaceExtensionService;
@@ -76,7 +77,7 @@ class EntityDataListConfigServiceTest {
         when(published.resolveConfig(config, null, java.util.Map.of())).thenReturn(config);
         when(fieldMapper.findByListConfigId("list-1")).thenReturn(List.of(field));
         when(published.resolveFields(config, List.of(field))).thenReturn(List.of(field));
-        when(dynamicService.findPage("expense", "default", Map.of(), 2, 10, null, null))
+        when(dynamicService.findPage("expense", "default", Map.of(), 2, 10, List.<SortSpec>of()))
                 .thenReturn(new PageResult<>(List.of(source), 21, 2, 10));
         when(registry.getProvider("FIELD_TEMPLATE")).thenReturn(new ListFieldDataProvider() {
             public String getDataSourceType() { return "FIELD_TEMPLATE"; }
@@ -151,7 +152,7 @@ class EntityDataListConfigServiceTest {
         when(published.resolveConfig(config, null, java.util.Map.of())).thenReturn(config);
         when(fields.findByListConfigId("list-1")).thenReturn(columns);
         when(published.resolveFields(config, columns)).thenReturn(columns);
-        when(dynamic.findPage("expense", "default", Map.of(), 1, 10, null, null))
+        when(dynamic.findPage("expense", "default", Map.of(), 1, 10, List.<SortSpec>of()))
                 .thenReturn(new PageResult<>(List.of(source), 1, 1, 10));
         when(interfaces.execute(eq("column-interface"), any())).thenReturn(Map.of("record-1", "接口计算值"));
 
@@ -244,7 +245,7 @@ class EntityDataListConfigServiceTest {
         EntityListConfig config = new EntityListConfig();
         config.setId("list-1");
         config.setListKey("default");
-        config.setViewConfig("{\"table\":{\"defaultSortField\":\"amount\",\"defaultSortDirection\":\"DESC\"}}");
+        config.setViewConfig("{\"table\":{\"defaultSorts\":[{\"field\":\"amount\",\"direction\":\"DESC\"}]}}");
         when(configMapper.findByEntityIdAndListKey("entity-1", "default")).thenReturn(config);
         when(publishedRuntimeService.resolveConfig(config, null, java.util.Map.of()))
                 .thenReturn(config);
@@ -258,7 +259,7 @@ class EntityDataListConfigServiceTest {
                 "default",
                 condition,
                 2,
-                10, "amount", "DESC")).thenReturn(new PageResult<>(List.of(row), 21, 2, 10));
+                10, List.of(new SortSpec("amount", "DESC")))).thenReturn(new PageResult<>(List.of(row), 21, 2, 10));
 
         PageResult<EntityDataDTO> result = service.findPageWithConfig(
                 "expense",
@@ -275,7 +276,7 @@ class EntityDataListConfigServiceTest {
                 "default",
                 condition,
                 2,
-                10, "amount", "DESC");
+                10, List.of(new SortSpec("amount", "DESC")));
         verify(capabilityService).enrichRows("expense", config, List.of(row));
     }
 
@@ -303,7 +304,7 @@ class EntityDataListConfigServiceTest {
         EntityListConfig config = new EntityListConfig();
         config.setId("list-1");
         config.setListKey("default");
-        config.setViewConfig("{\"table\":{\"defaultSortField\":\"amount\",\"defaultSortDirection\":\"DESC\"}}");
+        config.setViewConfig("{\"table\":{\"defaultSorts\":[{\"field\":\"amount\",\"direction\":\"DESC\"}]}}");
         when(configMapper.findByEntityIdAndListKey("entity-1", "default"))
                 .thenReturn(config);
         when(publishedRuntimeService.resolveConfig(config, null, java.util.Map.of()))

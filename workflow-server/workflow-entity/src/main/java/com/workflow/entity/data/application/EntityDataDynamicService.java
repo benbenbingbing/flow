@@ -1,6 +1,7 @@
 package com.workflow.entity.data.application;
 
 import com.workflow.entity.data.application.model.EntityExportBatch;
+import com.workflow.entity.data.application.model.SortSpec;
 
 import com.workflow.admin.identity.user.application.SysUserService;
 import com.workflow.admin.identity.user.infrastructure.persistence.record.SysUser;
@@ -208,7 +209,7 @@ public class EntityDataDynamicService implements com.workflow.port.entity.Entity
             long requestedPageNum,
             long requestedPageSize) {
         return findPage(entityCode, listKey, condition, requestedPageNum,
-                requestedPageSize, null, null);
+                requestedPageSize, List.of());
     }
 
     /**
@@ -227,14 +228,29 @@ public class EntityDataDynamicService implements com.workflow.port.entity.Entity
             long requestedPageSize,
             String sortField,
             String sortDirection) {
+        return findPage(entityCode, listKey, condition, requestedPageNum, requestedPageSize,
+                toSorts(sortField, sortDirection));
+    }
+
+    /**
+     * 按有序多列排序在数据库分页前执行排序，数组顺序即排序优先级。
+     * 空列表沿用默认创建时间倒序；字段编码在 SQL 生成前转换为发布字段对应的物理列。
+     */
+    @Transactional(readOnly = true)
+    public PageResult<EntityDataDTO> findPage(
+            String entityCode,
+            String listKey,
+            Map<String, Object> condition,
+            long requestedPageNum,
+            long requestedPageSize,
+            List<SortSpec> sorts) {
         return findPageWithPermission(
                 entityCode,
                 condition,
                 requestedPageNum,
                 requestedPageSize,
                 getDataPermission(entityCode, listKey),
-                sortField,
-                sortDirection);
+                sorts == null ? List.of() : sorts);
     }
 
     /** 使用发布字段和调用方提供的条件分页，行范围由 Port 调用方确定。 */
@@ -242,7 +258,7 @@ public class EntityDataDynamicService implements com.workflow.port.entity.Entity
     public PageResult<EntityDataDTO> pageForPort(String entityCode, Map<String, Object> condition,
             long pageNumber, long pageSize, String sortField, String sortDirection) {
         return findPageWithPermission(entityCode, condition, pageNumber, pageSize,
-                DataPermissionResult.allowAll(), sortField, sortDirection);
+                DataPermissionResult.allowAll(), toSorts(sortField, sortDirection));
     }
 
     /**
@@ -307,7 +323,7 @@ public class EntityDataDynamicService implements com.workflow.port.entity.Entity
                 dataPermissionEngine.calculatePermission(
                         entityCode,
                         listKey,
-                        user), null, null);
+                        user), List.of());
     }
 
     /**
@@ -345,7 +361,7 @@ public class EntityDataDynamicService implements com.workflow.port.entity.Entity
                 condition,
                 requestedPageNum,
                 requestedPageSize,
-                permission, null, null);
+                permission, List.of());
     }
 
     /**
@@ -379,8 +395,7 @@ public class EntityDataDynamicService implements com.workflow.port.entity.Entity
             long requestedPageNum,
             long requestedPageSize,
             DataPermissionResult permission,
-            String sortField,
-            String sortDirection) {
+            List<SortSpec> sorts) {
         long pageNum = Math.max(1, requestedPageNum);
         long pageSize = Math.max(
                 1,
@@ -405,15 +420,14 @@ public class EntityDataDynamicService implements com.workflow.port.entity.Entity
 
         List<EntityField> runtimeFields = getRuntimeFields(entityCode);
         var preparedCondition = EntityQueryConditions.fromPublishedFields(prepared.condition(), runtimeFields);
-        String sortColumn = resolveSortColumn(runtimeFields, preparedCondition, sortField);
+        List<SortSpec> resolvedSorts = resolveSortColumns(runtimeFields, preparedCondition, sorts);
         PageRows pageRows = loadPageRows(
                 tableName,
                 preparedCondition,
                 permission,
                 offset,
                 pageSize,
-                sortColumn,
-                sortDirection);
+                resolvedSorts);
         List<EntityDataDTO> records =
                 pageRows.rows().stream()
                         .map(data -> recordMapper.toDto(
@@ -445,8 +459,7 @@ public class EntityDataDynamicService implements com.workflow.port.entity.Entity
             DataPermissionResult permission,
             long offset,
             long pageSize,
-            String sortColumn,
-            String sortDirection) {
+            List<SortSpec> sorts) {
         boolean hasCondition =
                 condition != null && !condition.isEmpty();
         if (hasCondition && permission.isNeedFilter()) {
@@ -463,8 +476,7 @@ public class EntityDataDynamicService implements com.workflow.port.entity.Entity
                             permission.getSqlParameters(),
                             offset,
                             pageSize,
-                            sortColumn,
-                            sortDirection));
+                            sorts));
         }
         if (hasCondition) {
             return new PageRows(
@@ -476,8 +488,7 @@ public class EntityDataDynamicService implements com.workflow.port.entity.Entity
                             condition,
                             offset,
                             pageSize,
-                            sortColumn,
-                            sortDirection));
+                            sorts));
         }
         if (permission.isNeedFilter()) {
             return new PageRows(
@@ -491,8 +502,7 @@ public class EntityDataDynamicService implements com.workflow.port.entity.Entity
                             permission.getSqlParameters(),
                             offset,
                             pageSize,
-                            sortColumn,
-                            sortDirection));
+                            sorts));
         }
         return new PageRows(
                 dynamicMapper.count(tableName),
@@ -500,8 +510,7 @@ public class EntityDataDynamicService implements com.workflow.port.entity.Entity
                         tableName,
                         offset,
                         pageSize,
-                        sortColumn,
-                        sortDirection));
+                        sorts));
     }
 
     /**
@@ -518,6 +527,34 @@ public class EntityDataDynamicService implements com.workflow.port.entity.Entity
                 .filter(column -> column != null && column.matches("[A-Za-z][A-Za-z0-9_]*"))
                 .findFirst()
                 .orElseGet(() -> query.column(sortField).name());
+    }
+
+    /** 将排序字段编码转换为发布字段对应的物理列，保留配置顺序；未配置排序返回空列表。 */
+    private List<SortSpec> resolveSortColumns(
+            List<EntityField> fields,
+            EntityQueryConditions query,
+            List<SortSpec> sorts) {
+        if (sorts == null || sorts.isEmpty()) {
+            return List.of();
+        }
+        List<SortSpec> resolved = new ArrayList<>();
+        for (SortSpec sort : sorts) {
+            if (sort == null || sort.field() == null || sort.field().isBlank()) {
+                continue;
+            }
+            String column = resolveSortColumn(fields, query, sort.field());
+            if (column != null && !column.isBlank()) {
+                resolved.add(new SortSpec(column, sort.direction()));
+            }
+        }
+        return resolved;
+    }
+
+    private List<SortSpec> toSorts(String sortField, String sortDirection) {
+        if (sortField == null || sortField.isBlank()) {
+            return List.of();
+        }
+        return List.of(new SortSpec(sortField, sortDirection));
     }
 
     /**

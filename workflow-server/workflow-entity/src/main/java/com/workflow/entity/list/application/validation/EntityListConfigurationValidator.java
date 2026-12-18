@@ -2,7 +2,9 @@ package com.workflow.entity.list.application.validation;
 
 import com.workflow.entity.ui.application.validation.StructuredConfigValidator;
 import com.workflow.entity.ui.application.validation.UiConfigInterfaceReferenceValidator;
+import com.workflow.entity.list.application.EntityListDefaultSorts;
 import com.workflow.entity.list.application.EntityListQueryPolicy;
+import com.workflow.entity.data.application.model.SortSpec;
 
 import com.workflow.core.serialization.JsonDocumentCodec;
 import com.workflow.entity.list.api.response.EntityListConfigDTO;
@@ -17,6 +19,7 @@ import org.springframework.util.StringUtils;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -155,13 +158,90 @@ public class EntityListConfigurationValidator {
             }
         }
         var view = com.workflow.entity.ui.application.PageParameterPolicy.map(dto.getViewConfig());
-        if (view.get("table") instanceof java.util.Map<?, ?> table
-                && table.get("defaultSortField") instanceof String sortField && StringUtils.hasText(sortField)) {
-            EntityListQueryPolicy.validateSort(fields, sortField);
-            if (entityFields.stream().noneMatch(field -> sortField.equals(field.getFieldCode()))) {
-                throw new IllegalArgumentException("默认排序字段不是实体字段: " + sortField);
+        validateTablePresentation(fields, entityFields, view);
+    }
+
+    /** 校验列表级表头样式与多列默认排序；默认排序只能引用实体字段，虚拟列在分页后生成无法参与数据库排序。 */
+    private void validateTablePresentation(
+            List<EntityListField> fields,
+            List<EntityField> entityFields,
+            Map<String, Object> viewConfig) {
+        if (!(viewConfig.get("table") instanceof Map<?, ?> table)) {
+            return;
+        }
+        validateHeaderStyle(table.get("headerStyle"), "列表表头样式");
+        List<SortSpec> defaultSorts = EntityListDefaultSorts.read(viewConfig);
+        for (SortSpec sort : defaultSorts) {
+            EntityListQueryPolicy.validateSort(fields, sort.field());
+            if (entityFields.stream().noneMatch(field -> sort.field().equals(field.getFieldCode()))) {
+                throw new IllegalArgumentException("默认排序字段不是实体字段: " + sort.field());
             }
         }
+    }
+
+    /** 列头说明只保存纯文本；列头样式只接受可安全落到内联样式的背景色、文字颜色、加粗和字号。 */
+    private void validateColumnPresentation(Map<String, Object> columnConfig, String fieldCode) {
+        Object tooltip = columnConfig.get("headerTooltip");
+        if (tooltip != null) {
+            if (!(tooltip instanceof String text)) {
+                throw new IllegalArgumentException("列头说明必须为文本: " + fieldCode);
+            }
+            if (text.trim().length() > 500) {
+                throw new IllegalArgumentException("列头说明不能超过 500 个字符: " + fieldCode);
+            }
+        }
+        validateHeaderStyle(columnConfig.get("headerStyle"), "列头样式（" + fieldCode + "）");
+    }
+
+    private void validateHeaderStyle(Object rawStyle, String label) {
+        if (rawStyle == null) {
+            return;
+        }
+        if (!(rawStyle instanceof Map<?, ?> style)) {
+            throw new IllegalArgumentException(label + "必须为对象");
+        }
+        Set<String> allowed = Set.of("backgroundColor", "textColor", "bold", "fontSize");
+        for (Map.Entry<?, ?> entry : style.entrySet()) {
+            String key = String.valueOf(entry.getKey());
+            if (!allowed.contains(key)) {
+                throw new IllegalArgumentException(label + "不支持属性: " + key);
+            }
+            Object value = entry.getValue();
+            if ("backgroundColor".equals(key) || "textColor".equals(key)) {
+                if (!(value instanceof String color) || !isSafeCssColor(color)) {
+                    throw new IllegalArgumentException(label + "颜色格式不支持: " + value);
+                }
+            } else if ("bold".equals(key)) {
+                if (!(value instanceof Boolean)) {
+                    throw new IllegalArgumentException(label + "加粗必须为布尔值");
+                }
+            } else if ("fontSize".equals(key)) {
+                if (!(value instanceof Number number)
+                        || number.doubleValue() != number.intValue()
+                        || number.intValue() < 12 || number.intValue() > 24) {
+                    throw new IllegalArgumentException(label + "字号必须为 12~24 的整数");
+                }
+            }
+        }
+    }
+
+    /** 只接受十六进制或 rgb/rgba 颜色，拒绝 url() 等任意 CSS 片段。 */
+    private boolean isSafeCssColor(String color) {
+        String value = color == null ? "" : color.trim();
+        if (value.matches("#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")) {
+            return true;
+        }
+        if (!value.matches("(?i)rgba?\\(\\s*\\d{1,3}\\s*,\\s*\\d{1,3}\\s*,\\s*\\d{1,3}(?:\\s*,\\s*(?:0|1|0?\\.\\d+))?\\s*\\)")) {
+            return false;
+        }
+        String inside = value.substring(value.indexOf('(') + 1, value.indexOf(')')).trim();
+        String[] parts = inside.split(",");
+        for (int i = 0; i < 3; i++) {
+            if (Integer.parseInt(parts[i].trim()) > 255) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -233,8 +313,10 @@ public class EntityListConfigurationValidator {
         }
         validateExtensionName(field.getRenderComponent(), "单元格组件");
         structuredConfigValidator.parseObject(field.getDataSourceConfig(), "数据源配置");
-        EntityListQueryPolicy.validateColumnSort(field,
-                structuredConfigValidator.parseObject(field.getColumnConfig(), "列展示配置"));
+        Map<String, Object> columnConfig =
+                structuredConfigValidator.parseObject(field.getColumnConfig(), "列展示配置");
+        EntityListQueryPolicy.validateColumnSort(field, columnConfig);
+        validateColumnPresentation(columnConfig, field.getFieldCode());
         structuredConfigValidator.parseObject(field.getQueryConfig(), "查询配置");
         structuredConfigValidator.parseObject(field.getRenderConfig(), "渲染配置");
         field.setColumnConfig(blankToNull(field.getColumnConfig()));

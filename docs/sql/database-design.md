@@ -1010,8 +1010,8 @@ Java 对象中的 `publishedSnapshot`、`runtimeFields`、`viewCompositions`、`
     "border": false,
     "showIndex": true,
     "size": "default",
-    "defaultSortField": "",
-    "defaultSortDirection": "ASC"
+    "headerStyle": {},
+    "defaultSorts": []
   },
   "pagination": {
     "pageSize": 10,

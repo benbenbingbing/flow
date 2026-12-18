@@ -1216,8 +1216,9 @@ async function configureEntityList(entity) {
         border: true,
         showIndex: true,
         size: 'small',
-        defaultSortField: parentList ? 'reviewAt' : 'name',
-        defaultSortDirection: parentList ? 'DESC' : 'ASC'
+        defaultSorts: [
+          { field: parentList ? 'reviewAt' : 'name', direction: parentList ? 'DESC' : 'ASC' }
+        ]
       },
       pagination: {
         pageSize: parentList ? 20 : 10,

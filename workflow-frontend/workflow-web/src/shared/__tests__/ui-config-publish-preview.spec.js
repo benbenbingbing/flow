@@ -30,6 +30,18 @@ function detail(overrides = {}) {
   }
 }
 
+test('列头说明、列头样式和多列默认排序仅影响展示，不触发发布复核', () => {
+  const paths = ['/columnConfig/headerTooltip', '/columnConfig/headerStyle/fontSize', '/table/headerStyle/backgroundColor', '/table/defaultSorts', '/table/defaultSorts/0/field']
+  for (const path of paths) {
+    const result = buildPublishPreview({
+      changeDetails: [detail({ section: 'fields', path, beforeValue: '', afterValue: '新值' })]
+    }, 'LIST')
+    const item = itemsOf(result)[0]
+    assert.equal(item.reviewRequired, false, path)
+    assert.match(item.details[0].impact, /[\u4e00-\u9fff]/)
+  }
+})
+
 test('多个属性合并为一个业务配置项，摘要计数与可见明细一致', () => {
   const result = buildPublishPreview({
     firstPublish: false,

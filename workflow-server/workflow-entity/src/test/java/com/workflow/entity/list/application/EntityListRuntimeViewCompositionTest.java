@@ -12,11 +12,13 @@ import com.workflow.core.serialization.JsonDocumentCodec;
 import com.workflow.contracts.entity.list.spi.EntityListSchemaProvider;
 import com.workflow.entity.data.application.EntityDataDynamicService;
 import com.workflow.entity.data.application.SystemEntityReadService;
+import com.workflow.entity.data.application.model.SortSpec;
 import com.workflow.entity.data.api.response.EntityDataDTO;
 import com.workflow.entity.definition.application.SystemEntityFieldPolicy;
 import com.workflow.entity.definition.infrastructure.persistence.mapper.EntityDefinitionMapper;
 import com.workflow.entity.definition.infrastructure.persistence.mapper.EntityFieldMapper;
 import com.workflow.entity.definition.infrastructure.persistence.record.EntityDefinition;
+import com.workflow.entity.definition.infrastructure.persistence.record.EntityField;
 import com.workflow.entity.list.api.request.EntityListQueryRequest;
 import com.workflow.entity.list.infrastructure.persistence.mapper.EntityListConfigMapper;
 import com.workflow.entity.list.infrastructure.persistence.mapper.EntityListFieldMapper;
@@ -49,6 +51,7 @@ import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -71,6 +74,7 @@ class EntityListRuntimeViewCompositionTest {
     private EntityDefinitionMapper definitionMapper;
     private EntityListFieldMapper fieldMapper;
     private EntityListConfigMapper listConfigMapper;
+    private EntityFieldMapper entityFieldMapper;
     private EntityActionCapabilityService actionCapabilityService;
     private EntityListPublishedRuntimeService publishedRuntimeService;
     private EntityListPageResultNormalizer pageResultNormalizer;
@@ -97,6 +101,7 @@ class EntityListRuntimeViewCompositionTest {
         definitionMapper = mock(EntityDefinitionMapper.class);
         fieldMapper = mock(EntityListFieldMapper.class);
         listConfigMapper = mock(EntityListConfigMapper.class);
+        entityFieldMapper = mock(EntityFieldMapper.class);
         actionCapabilityService = mock(
                 EntityActionCapabilityService.class);
         publishedRuntimeService =
@@ -121,7 +126,7 @@ class EntityListRuntimeViewCompositionTest {
                 systemEntityReadService,
                 mock(EntityListConfigService.class),
                 definitionMapper,
-                mock(EntityFieldMapper.class),
+                entityFieldMapper,
                 mock(SystemEntityFieldPolicy.class),
                 fieldMapper,
                 listConfigMapper,
@@ -173,6 +178,35 @@ class EntityListRuntimeViewCompositionTest {
                 "target_entity", "default", published, Map.of(), 2, 10);
     }
 
+    /** 运行时 Schema 仅解析列级列头说明，不继承实体字段帮助说明。 */
+    @Test
+    void schemaResolvesColumnTooltipWithoutInheritingEntityHelpText() {
+        EntityListConfig published = publishedList();
+        configureActiveList(published);
+        EntityField amountField = new EntityField();
+        amountField.setFieldCode("amount");
+        amountField.setHelpText("金额帮助说明");
+        when(entityFieldMapper.findByEntityId("target-entity-id")).thenReturn(List.of(amountField));
+        EntityListField configured = new EntityListField();
+        configured.setFieldCode("name");
+        configured.setColumnConfig("{\"headerTooltip\":\"  列表专用说明  \"}");
+        EntityListField withoutTooltip = new EntityListField();
+        withoutTooltip.setFieldCode("amount");
+        withoutTooltip.setColumnConfig("{\"sortable\":true}");
+        EntityListField none = new EntityListField();
+        none.setFieldCode("remark");
+        when(fieldMapper.findByListConfigId("target-list")).thenReturn(List.of());
+        when(publishedRuntimeService.resolveFields(eq(published), anyList()))
+                .thenReturn(List.of(configured, withoutTooltip, none));
+
+        List<EntityListField> fields = service.schema("target_entity", "default", "PAGE")
+                .getFields().stream().map(EntityListField.class::cast).toList();
+
+        assertEquals("列表专用说明", fields.get(0).getResolvedHeaderTooltip());
+        assertNull(fields.get(1).getResolvedHeaderTooltip());
+        assertNull(fields.get(2).getResolvedHeaderTooltip());
+    }
+
     @Test
     void systemEntityAcceptsHeaderSort() {
         EntityListConfig published = publishedList();
@@ -181,14 +215,16 @@ class EntityListRuntimeViewCompositionTest {
         when(definitionMapper.findByEntityCode("target_entity"))
                 .thenReturn(Optional.of(definition(EntityDefinition.StorageMode.SYSTEM)));
         when(systemEntityReadService.isSystemEntity("target_entity")).thenReturn(true);
-        when(systemEntityReadService.findPage("target_entity", Map.of(), 1, 10, "name", "asc"))
+        when(systemEntityReadService.findPage("target_entity", Map.of(), 1, 10,
+                List.of(new SortSpec("name", "asc"))))
                 .thenReturn(new PageResult<>(List.of(), 0, 1, 10));
         EntityListQueryRequest request = new EntityListQueryRequest();
         request.setSortField("name");
         request.setSortDirection("asc");
 
         service.query("target_entity", "default", request);
-        verify(systemEntityReadService).findPage("target_entity", Map.of(), 1, 10, "name", "asc");
+        verify(systemEntityReadService).findPage("target_entity", Map.of(), 1, 10,
+                List.of(new SortSpec("name", "asc")));
     }
 
     @Test
@@ -690,8 +726,7 @@ class EntityListRuntimeViewCompositionTest {
                 eq(Map.of()),
                 eq(1L),
                 eq(10L),
-                isNull(),
-                isNull()))
+                eq(List.of())))
                 .thenReturn(systemPage);
 
         PageResult<?> result = (PageResult<?>) service.query(

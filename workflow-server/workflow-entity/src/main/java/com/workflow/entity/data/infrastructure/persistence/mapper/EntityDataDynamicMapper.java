@@ -1,6 +1,7 @@
 package com.workflow.entity.data.infrastructure.persistence.mapper;
 
 import com.workflow.core.database.mybatis.OffsetPage;
+import com.workflow.entity.data.application.model.SortSpec;
 import org.apache.ibatis.annotations.*;
 import org.apache.ibatis.mapping.StatementType;
 
@@ -321,7 +322,18 @@ public interface EntityDataDynamicMapper {
 
     default List<Map<String, Object>> selectPage(String tableName, long offset, long limit,
             String sortColumn, String sortDirection) {
-        return selectPageRows(new OffsetPage<>(offset, limit), tableName, sortColumn, sortDirection);
+        return selectPage(tableName, offset, limit, toSortSpecs(sortColumn, sortDirection));
+    }
+
+    default List<Map<String, Object>> selectPage(String tableName, long offset, long limit,
+            List<SortSpec> sorts) {
+        return selectPageRows(new OffsetPage<>(offset, limit), tableName, sorts);
+    }
+
+    /** 将单列旧调用参数转换为有序排序列表，空字段表示不指定排序。 */
+    static List<SortSpec> toSortSpecs(String sortColumn, String sortDirection) {
+        return sortColumn == null || sortColumn.isBlank()
+                ? List.of() : List.of(new SortSpec(sortColumn, sortDirection));
     }
 
     /**
@@ -337,8 +349,7 @@ public interface EntityDataDynamicMapper {
     List<Map<String, Object>> selectPageRows(
             @Param("page") com.baomidou.mybatisplus.core.metadata.IPage<?> page,
             @Param("tableName") String tableName,
-            @Param("sortColumn") String sortColumn,
-            @Param("sortDirection") String sortDirection);
+            @Param("sorts") List<SortSpec> sorts);
 
     /**
      * 选择器专用：在数据库内按名称或编号过滤并计数，避免整表读入内存后再筛选分页。
@@ -393,8 +404,15 @@ public interface EntityDataDynamicMapper {
     default List<Map<String, Object>> selectPageWithPermission(String tableName,
             String permissionSql, Map<String, Object> permissionParameters, long offset,
             long limit, String sortColumn, String sortDirection) {
+        return selectPageWithPermission(tableName, permissionSql, permissionParameters,
+                offset, limit, toSortSpecs(sortColumn, sortDirection));
+    }
+
+    default List<Map<String, Object>> selectPageWithPermission(String tableName,
+            String permissionSql, Map<String, Object> permissionParameters, long offset,
+            long limit, List<SortSpec> sorts) {
         return selectPageWithPermissionRows(new OffsetPage<>(offset, limit), tableName,
-                permissionSql, permissionParameters, sortColumn, sortDirection);
+                permissionSql, permissionParameters, sorts);
     }
 
     /**
@@ -414,8 +432,7 @@ public interface EntityDataDynamicMapper {
             @Param("tableName") String tableName,
             @Param("permissionSql") String permissionSql,
             @Param("permissionParameters") Map<String, Object> permissionParameters,
-            @Param("sortColumn") String sortColumn,
-            @Param("sortDirection") String sortDirection);
+            @Param("sorts") List<SortSpec> sorts);
 
     /**
      * 条件查询（带数据权限过滤）
@@ -450,8 +467,14 @@ public interface EntityDataDynamicMapper {
     default List<Map<String, Object>> selectPageByCondition(String tableName,
             Map<String, Object> condition, long offset, long limit, String sortColumn,
             String sortDirection) {
+        return selectPageByCondition(tableName, condition, offset, limit,
+                toSortSpecs(sortColumn, sortDirection));
+    }
+
+    default List<Map<String, Object>> selectPageByCondition(String tableName,
+            Map<String, Object> condition, long offset, long limit, List<SortSpec> sorts) {
         return selectPageByConditionRows(new OffsetPage<>(offset, limit), tableName,
-                condition, sortColumn, sortDirection);
+                condition, sorts);
     }
 
     /**
@@ -469,8 +492,7 @@ public interface EntityDataDynamicMapper {
             @Param("page") com.baomidou.mybatisplus.core.metadata.IPage<?> page,
             @Param("tableName") String tableName,
             @Param("condition") Map<String, Object> condition,
-            @Param("sortColumn") String sortColumn,
-            @Param("sortDirection") String sortDirection);
+            @Param("sorts") List<SortSpec> sorts);
 
     /**
      * 分页条件查询（带数据权限过滤），按创建时间倒序。
@@ -492,9 +514,16 @@ public interface EntityDataDynamicMapper {
             Map<String, Object> condition, String permissionSql,
             Map<String, Object> permissionParameters, long offset, long limit,
             String sortColumn, String sortDirection) {
+        return selectPageByConditionWithPermission(tableName, condition, permissionSql,
+                permissionParameters, offset, limit, toSortSpecs(sortColumn, sortDirection));
+    }
+
+    default List<Map<String, Object>> selectPageByConditionWithPermission(String tableName,
+            Map<String, Object> condition, String permissionSql,
+            Map<String, Object> permissionParameters, long offset, long limit,
+            List<SortSpec> sorts) {
         return selectPageByConditionWithPermissionRows(new OffsetPage<>(offset, limit),
-                tableName, condition, permissionSql, permissionParameters,
-                sortColumn, sortDirection);
+                tableName, condition, permissionSql, permissionParameters, sorts);
     }
 
     /**
@@ -516,8 +545,7 @@ public interface EntityDataDynamicMapper {
             @Param("condition") Map<String, Object> condition,
             @Param("permissionSql") String permissionSql,
             @Param("permissionParameters") Map<String, Object> permissionParameters,
-            @Param("sortColumn") String sortColumn,
-            @Param("sortDirection") String sortDirection);
+            @Param("sorts") List<SortSpec> sorts);
 
     /**
      * 统计数量

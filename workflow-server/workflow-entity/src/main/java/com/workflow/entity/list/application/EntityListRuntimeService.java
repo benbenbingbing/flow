@@ -2,6 +2,7 @@ package com.workflow.entity.list.application;
 
 import com.workflow.entity.data.api.response.EntityDataDTO;
 import com.workflow.entity.data.application.EntityDataDynamicService;
+import com.workflow.entity.data.application.model.SortSpec;
 import com.workflow.entity.data.application.SystemEntityReadService;
 import com.workflow.entity.definition.application.SystemEntityFieldPolicy;
 import com.workflow.entity.definition.infrastructure.persistence.record.EntityDefinition;
@@ -206,22 +207,25 @@ public class EntityListRuntimeService {
                 publishedRuntimeService.resolveFields(
                         config,
                         fieldMapper.findByListConfigId(config.getId()));
+        var entityFields = entityFieldMapper.findByEntityId(definition.getId());
         if (systemEntity) {
-            Set<String> readableCodes =
-                    entityFieldMapper.findByEntityId(definition.getId())
-                            .stream()
-                            .filter(field ->
-                                    systemEntityFieldPolicy
-                                            .isRuntimeReadable(
-                                                    definition,
-                                                    field))
-                            .map(field -> field.getFieldCode())
-                            .collect(java.util.stream.Collectors.toSet());
+            Set<String> readableCodes = entityFields.stream()
+                    .filter(field ->
+                            systemEntityFieldPolicy
+                                    .isRuntimeReadable(
+                                            definition,
+                                            field))
+                    .map(field -> field.getFieldCode())
+                    .collect(java.util.stream.Collectors.toSet());
             resolvedFields = resolvedFields.stream()
                     .filter(field ->
                             readableCodes.contains(
                                     field.getFieldCode()))
                     .toList();
+        }
+        for (EntityListField field : resolvedFields) {
+            field.setResolvedHeaderTooltip(
+                    EntityListPresentationSupport.resolveHeaderTooltip(field, jsonDocumentCodec));
         }
         schema.setFields(resolvedFields);
         // 该字段由 PublishedRuntimeService 从已校验快照填充，设计态草稿不会泄漏到运行时。
@@ -1076,20 +1080,15 @@ public class EntityListRuntimeService {
             }
             Map<String, Object> viewConfig = readObject(
                     config.getViewConfig(), "列表视图配置");
-            Map<String, Object> tableConfig =
-                    viewConfig.get("table")
-                                    instanceof Map<?, ?> table
-                            ? objectMapper.convertValue(
-                                    table,
-                                    new TypeReference<Map<String, Object>>() {})
-                            : Map.of();
+            List<SortSpec> sorts = StringUtils.hasText(sortField)
+                    ? List.of(new SortSpec(sortField, sortDirection))
+                    : EntityListDefaultSorts.read(viewConfig);
             return systemEntityReadService.findPage(
                     entityCode,
                     filters,
                     pageNum,
                     pageSize,
-                    StringUtils.hasText(sortField) ? sortField : text(tableConfig.get("defaultSortField")),
-                    StringUtils.hasText(sortField) ? sortDirection : text(tableConfig.get("defaultSortDirection")));
+                    sorts);
         }
         if (StringUtils.hasText(sortField)) {
             return dataListService.findPageWithResolvedConfig(
@@ -1420,8 +1419,8 @@ public class EntityListRuntimeService {
         EntityListQueryPolicy.validateConfiguration(fields);
         EntityListQueryPolicy.validateFilters(fields, filters);
         Map<String, Object> view = readObject(config.getViewConfig(), "列表视图配置");
-        if (view.get("table") instanceof Map<?, ?> table) {
-            EntityListQueryPolicy.validateSort(fields, text(table.get("defaultSortField")));
+        for (SortSpec sort : EntityListDefaultSorts.read(view)) {
+            EntityListQueryPolicy.validateSort(fields, sort.field());
         }
     }
 

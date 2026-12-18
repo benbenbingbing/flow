@@ -264,38 +264,22 @@
                         <el-radio-button value="large">宽松</el-radio-button>
                       </el-radio-group>
                     </el-form-item>
-                    <el-form-item label="默认排序字段" for="">
+                    <el-form-item label="表头样式" class="config-summary-item">
+                      <div class="config-summary-control">
+                        <span class="config-summary-text" :title="headerStyleSummary">{{ headerStyleSummary }}</span>
+                        <el-button link type="primary" @click="openHeaderStyleDialog">设置</el-button>
+                      </div>
+                    </el-form-item>
+                    <el-form-item class="config-summary-item">
                       <template #label>
                         <ConfigHelpLabel
-                          label="默认排序字段"
+                          label="默认排序"
                           help-key="entityList.defaultSort"
                         />
                       </template>
-                      <div class="default-sort-controls">
-                        <el-select
-                          v-model="viewConfig.table.defaultSortField"
-                          class="default-sort-field"
-                          clearable
-                          filterable
-                          aria-label="默认排序字段"
-                          placeholder="使用平台默认顺序"
-                        >
-                          <el-option
-                            v-for="field in entityFields"
-                            :key="field.fieldCode"
-                            :label="field.fieldName || field.fieldCode"
-                            :value="field.fieldCode"
-                          />
-                        </el-select>
-                        <el-radio-group
-                          v-if="viewConfig.table.defaultSortField"
-                          v-model="viewConfig.table.defaultSortDirection"
-                          class="default-sort-direction"
-                          aria-label="默认排序方向"
-                        >
-                          <el-radio-button value="ASC">升序</el-radio-button>
-                          <el-radio-button value="DESC">降序</el-radio-button>
-                        </el-radio-group>
+                      <div class="config-summary-control">
+                        <span class="config-summary-text" :title="defaultSortSummary">{{ defaultSortSummary }}</span>
+                        <el-button link type="primary" @click="openDefaultSortDialog">设置</el-button>
                       </div>
                     </el-form-item>
                     <el-form-item label="默认每页">
@@ -556,6 +540,7 @@
             v-loading="previewLoading"
             :data="previewDataList"
             @sort-change="handlePreviewSortChange"
+            :header-cell-style="getPreviewHeaderCellStyle"
             :stripe="viewConfig.table.stripe !== false"
             :border="viewConfig.table.border === true"
             :size="viewConfig.table.size || 'small'"
@@ -570,7 +555,6 @@
               :key="field.fieldCode"
               :prop="field.fieldCode"
               :sortable="isPreviewColumnSortable(field) ? 'custom' : false"
-              :label="field.fieldName"
               :width="field.width > 0 ? field.width : undefined"
               :align="field.align"
               :fixed="safeParseConfig(field.columnConfig).fixed || undefined"
@@ -581,6 +565,21 @@
                 safeParseConfig(field.columnConfig).showOverflowTooltip !== false
               "
             >
+              <template #header>
+                <span class="list-column-header">
+                  <span>{{ field.fieldName }}</span>
+                  <el-tooltip
+                    v-if="previewHeaderTooltip(field)"
+                    :content="previewHeaderTooltip(field)"
+                    placement="top"
+                    :show-after="200"
+                  >
+                    <span class="list-column-header-tip" @click.stop @mousedown.stop>
+                      <el-icon><QuestionFilled /></el-icon>
+                    </span>
+                  </el-tooltip>
+                </span>
+              </template>
               <template #default="{ row }">
                 <ListQuickCopyCell
                   :enabled="safeParseConfig(field.columnConfig).quickCopy === true"
@@ -784,6 +783,49 @@
               :grouped="false"
               show-field-help
             />
+            <div class="field-config-header-settings">
+              <el-form label-width="110px" size="small">
+                <el-form-item label="列头样式">
+                  <template #label>
+                    <ConfigHelpLabel
+                      label="列头样式"
+                      help-key="entityList.columnHeaderStyle"
+                    />
+                  </template>
+                  <div class="header-style-editor">
+                    <div class="header-style-row">
+                      <el-switch
+                        :model-value="!editingHeaderStyleEnabled"
+                        :disabled="!editingField.showInList"
+                        active-text="使用全局"
+                        @update:model-value="useGlobal => toggleEditingHeaderStyle(!useGlobal)"
+                      />
+                      <div v-if="editingHeaderStyleEnabled" class="config-summary-control header-style-summary">
+                        <span class="config-summary-text" :title="editingHeaderStyleSummary">{{ editingHeaderStyleSummary }}</span>
+                        <el-button link type="primary" @click="openColumnHeaderStyleDialog">设置</el-button>
+                      </div>
+                    </div>
+                  </div>
+                </el-form-item>
+                <el-form-item label="列头说明">
+                  <template #label>
+                    <ConfigHelpLabel
+                      label="列头说明"
+                      help-key="entityList.columnHeaderTooltip"
+                    />
+                  </template>
+                  <el-input
+                    v-model="editingColumnConfig.headerTooltip"
+                    type="textarea"
+                    :rows="2"
+                    maxlength="500"
+                    show-word-limit
+                    :disabled="!editingField.showInList"
+                    placeholder="留空不显示提示"
+                  />
+                </el-form-item>
+              </el-form>
+            </div>
           </div>
         </SettingsSection>
         <SettingsSection
@@ -878,6 +920,200 @@
         <el-button type="primary" @click="saveFieldAdvancedConfig">保存当前列</el-button>
       </template>
     </el-dialog>
+    <el-dialog
+      v-model="headerStyleDialogVisible"
+      title="表头样式设置"
+      width="520px"
+      style="max-width: calc(100vw - 32px)"
+      @close="restoreHeaderStyleIfCancelled"
+    >
+      <el-form label-width="88px" size="small" class="header-style-dialog-form">
+        <el-form-item label="背景色">
+          <div class="header-style-field">
+            <el-color-picker v-model="viewConfig.table.headerStyle.backgroundColor" />
+            <el-button
+              link
+              :disabled="!viewConfig.table.headerStyle.backgroundColor"
+              @click="clearGlobalHeaderStyle('backgroundColor')"
+            >清除</el-button>
+          </div>
+        </el-form-item>
+        <el-form-item label="文字颜色">
+          <div class="header-style-field">
+            <el-color-picker v-model="viewConfig.table.headerStyle.textColor" />
+            <el-button
+              link
+              :disabled="!viewConfig.table.headerStyle.textColor"
+              @click="clearGlobalHeaderStyle('textColor')"
+            >清除</el-button>
+          </div>
+        </el-form-item>
+        <el-form-item label="加粗">
+          <el-select
+            v-model="viewConfig.table.headerStyle.bold"
+            clearable
+            placeholder="默认"
+            style="width: 160px"
+          >
+            <el-option label="加粗" :value="true" />
+            <el-option label="不加粗" :value="false" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="字号">
+          <div class="header-style-field">
+            <el-input-number
+              v-model="viewConfig.table.headerStyle.fontSize"
+              :min="12"
+              :max="24"
+              :step="1"
+              controls-position="right"
+              placeholder="默认"
+              style="width: 160px"
+            />
+            <span class="unit-text">px</span>
+          </div>
+        </el-form-item>
+        <div class="field-help">作用于当前列表的全部表头；单列可在字段高级配置中覆盖。</div>
+      </el-form>
+      <template #footer>
+        <div class="header-style-dialog-footer">
+          <el-button @click="resetGlobalHeaderStyle">恢复默认</el-button>
+          <div>
+            <el-button @click="headerStyleDialogVisible = false">取消</el-button>
+            <el-button type="primary" @click="confirmHeaderStyleDialog">确定</el-button>
+          </div>
+        </div>
+      </template>
+    </el-dialog>
+    <el-dialog
+      v-model="columnHeaderStyleDialogVisible"
+      title="列头样式设置"
+      width="520px"
+      style="max-width: calc(100vw - 32px)"
+      @close="restoreColumnHeaderStyleIfCancelled"
+    >
+      <el-form label-width="88px" size="small" class="header-style-dialog-form">
+        <el-form-item label="背景色">
+          <div class="header-style-field">
+            <el-color-picker v-model="editingColumnConfig.headerStyle.backgroundColor" />
+            <el-button
+              link
+              :disabled="!editingColumnConfig.headerStyle.backgroundColor"
+              @click="clearEditingHeaderStyle('backgroundColor')"
+            >清除</el-button>
+          </div>
+        </el-form-item>
+        <el-form-item label="文字颜色">
+          <div class="header-style-field">
+            <el-color-picker v-model="editingColumnConfig.headerStyle.textColor" />
+            <el-button
+              link
+              :disabled="!editingColumnConfig.headerStyle.textColor"
+              @click="clearEditingHeaderStyle('textColor')"
+            >清除</el-button>
+          </div>
+        </el-form-item>
+        <el-form-item label="加粗">
+          <el-select
+            v-model="editingColumnConfig.headerStyle.bold"
+            clearable
+            placeholder="使用全局"
+            style="width: 160px"
+          >
+            <el-option label="加粗" :value="true" />
+            <el-option label="不加粗" :value="false" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="字号">
+          <div class="header-style-field">
+            <el-input-number
+              v-model="editingColumnConfig.headerStyle.fontSize"
+              :min="12"
+              :max="24"
+              :step="1"
+              controls-position="right"
+              placeholder="使用全局"
+              style="width: 160px"
+            />
+            <span class="unit-text">px</span>
+          </div>
+        </el-form-item>
+        <div class="field-help">仅作用于当前列表头；未设置的属性继续使用全局表头样式。</div>
+      </el-form>
+      <template #footer>
+        <div class="header-style-dialog-footer">
+          <el-button @click="resetEditingHeaderStyle">恢复默认</el-button>
+          <div>
+            <el-button @click="columnHeaderStyleDialogVisible = false">取消</el-button>
+            <el-button type="primary" @click="confirmColumnHeaderStyleDialog">确定</el-button>
+          </div>
+        </div>
+      </template>
+    </el-dialog>
+    <el-dialog
+      v-model="defaultSortDialogVisible"
+      title="默认排序设置"
+      width="640px"
+      style="max-width: calc(100vw - 32px)"
+      @close="restoreDefaultSortsIfCancelled"
+    >
+      <div class="default-sort-dialog">
+        <div class="default-sort-editor">
+          <div
+            v-for="(sort, index) in viewConfig.table.defaultSorts"
+            :key="index"
+            class="default-sort-row"
+          >
+            <span class="default-sort-index">{{ index + 1 }}</span>
+            <el-select
+              :model-value="sort.field"
+              class="default-sort-field"
+              filterable
+              aria-label="默认排序字段"
+              placeholder="选择实体字段"
+              @update:model-value="value => updateDefaultSortField(index, value)"
+            >
+              <el-option
+                v-for="field in entityFields"
+                :key="field.fieldCode"
+                :label="field.fieldName || field.fieldCode"
+                :value="field.fieldCode"
+                :disabled="isDefaultSortFieldUsed(field.fieldCode, index)"
+              />
+            </el-select>
+            <el-radio-group
+              :model-value="sort.direction"
+              class="default-sort-direction"
+              aria-label="默认排序方向"
+              @update:model-value="value => updateDefaultSortDirection(index, value)"
+            >
+              <el-radio-button value="ASC">升序</el-radio-button>
+              <el-radio-button value="DESC">降序</el-radio-button>
+            </el-radio-group>
+            <el-button link :disabled="index === 0" @click="moveDefaultSort(index, -1)">上移</el-button>
+            <el-button
+              link
+              :disabled="index === viewConfig.table.defaultSorts.length - 1"
+              @click="moveDefaultSort(index, 1)"
+            >下移</el-button>
+            <el-button link type="danger" @click="removeDefaultSort(index)">删除</el-button>
+          </div>
+          <div>
+            <el-button
+              size="small"
+              :icon="Plus"
+              :disabled="viewConfig.table.defaultSorts.length >= LIST_DEFAULT_SORT_LIMIT"
+              @click="addDefaultSort"
+            >添加排序条件</el-button>
+          </div>
+        </div>
+        <div class="field-help">第一项为主排序，后续为同值时的次级排序；最多 3 项，仅支持实体字段。</div>
+      </div>
+      <template #footer>
+        <el-button @click="defaultSortDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="confirmDefaultSortDialog">确定</el-button>
+      </template>
+    </el-dialog>
     <UiConfigPublishDialog
       v-model="publishDialogVisible"
       config-type="LIST"
@@ -922,11 +1158,13 @@ import { mergeFieldConfig as mergeListColumns, normalizeFieldForSave as serializ
 
 import { supportsEntityFieldQuery } from '@/shared/list-query-policy'
 import { isListColumnSortable, resolveListColumnSort } from '@/shared/list-column-sort'
+import { resolveListHeaderCellStyle, resolveListHeaderTooltip, sanitizeListHeaderStyle } from '@/shared/list-header-style'
+import { LIST_DEFAULT_SORT_LIMIT, normalizeListDefaultSorts } from '@/shared/list-default-sort'
 import PageInputParameterSettings from '@/components/page-parameters/PageInputParameterSettings.vue'
 import { ref, onMounted, onBeforeUnmount, computed, nextTick, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Connection, Delete, Document, Rank, Plus } from '@element-plus/icons-vue'
+import { Connection, Delete, Document, QuestionFilled, Rank, Plus } from '@element-plus/icons-vue'
 import Sortable from 'sortablejs'
 import { entityListConfigApi } from '@/api/entityListConfig'
 import { entityApi } from '@/api/entity'
@@ -1100,7 +1338,9 @@ const selectedCustomListCatalogOption = computed(() => {
       }
     : null
 })
-const editingOriginField = computed(() => entityFields.value.find(item => item.id === editingField.value?.fieldId))
+const editingOriginField = computed(() => entityFields.value.find(item =>
+  item.id === editingField.value?.fieldId || item.fieldCode === editingField.value?.fieldCode))
+const editingHeaderStyleEnabled = ref(false)
 const queryComponentOptions = computed(() =>
   listQueryComponentOptions(getFormFieldComponentOptions(), editingField.value, editingOriginField.value))
 const multiSelectQuery = computed(() =>
@@ -1123,8 +1363,8 @@ const createDefaultViewConfig = () => ({
     border: false,
     showIndex: true,
     size: 'default',
-    defaultSortField: '',
-    defaultSortDirection: 'ASC'
+    headerStyle: {},
+    defaultSorts: []
   },
   pagination: {
     pageSize: 10,
@@ -1526,14 +1766,167 @@ function normalizeFieldForSave(field, index = fieldConfigList.value.indexOf(fiel
 
 function mergeViewConfig(saved) {
   const defaults = createDefaultViewConfig()
+  const source = saved || {}
   return {
     ...defaults,
-    ...saved,
-    search: { ...defaults.search, ...(saved.search || {}) },
-    table: { ...defaults.table, ...(saved.table || {}) },
-    pagination: { ...defaults.pagination, ...(saved.pagination || {}) },
-    customComponentProps: saved.customComponentProps || {}
+    ...source,
+    search: { ...defaults.search, ...(source.search || {}) },
+    table: {
+      ...defaults.table,
+      ...(source.table || {}),
+      headerStyle: sanitizeListHeaderStyle(source.table?.headerStyle),
+      defaultSorts: normalizeListDefaultSorts(source.table?.defaultSorts)
+    },
+    pagination: { ...defaults.pagination, ...(source.pagination || {}) },
+    customComponentProps: source.customComponentProps || {}
   }
+}
+
+/** 保存列表设置前清理未选字段的空排序行和无效表头样式；与后端校验规则保持一致。 */
+function prepareViewConfigForSave() {
+  viewConfig.value.table.defaultSorts = normalizeListDefaultSorts(viewConfig.value.table.defaultSorts)
+  viewConfig.value.table.headerStyle = sanitizeListHeaderStyle(viewConfig.value.table.headerStyle)
+  return viewConfig.value
+}
+
+function isDefaultSortFieldUsed(fieldCode, currentIndex) {
+  return viewConfig.value.table.defaultSorts.some((item, index) =>
+    index !== currentIndex && item.field === fieldCode)
+}
+
+function addDefaultSort() {
+  if (viewConfig.value.table.defaultSorts.length >= LIST_DEFAULT_SORT_LIMIT) return
+  viewConfig.value.table.defaultSorts.push({ field: '', direction: 'ASC' })
+}
+
+function updateDefaultSortField(index, field) {
+  const sort = viewConfig.value.table.defaultSorts[index]
+  if (sort) sort.field = field || ''
+}
+
+function updateDefaultSortDirection(index, direction) {
+  const sort = viewConfig.value.table.defaultSorts[index]
+  if (sort) sort.direction = direction === 'DESC' ? 'DESC' : 'ASC'
+}
+
+function removeDefaultSort(index) {
+  viewConfig.value.table.defaultSorts.splice(index, 1)
+}
+
+function moveDefaultSort(index, delta) {
+  const sorts = viewConfig.value.table.defaultSorts
+  const target = index + delta
+  if (index < 0 || index >= sorts.length || target < 0 || target >= sorts.length) return
+  const [item] = sorts.splice(index, 1)
+  sorts.splice(target, 0, item)
+}
+
+function clearGlobalHeaderStyle(key) {
+  viewConfig.value.table.headerStyle[key] = ''
+}
+
+function resetGlobalHeaderStyle() {
+  viewConfig.value.table.headerStyle = {}
+}
+
+const headerStyleDialogVisible = ref(false)
+const defaultSortDialogVisible = ref(false)
+// 弹窗打开前的快照；未点击确定时恢复，避免关闭弹窗后残留未确认的修改。
+let headerStyleSnapshot = null
+let defaultSortsSnapshot = null
+
+/** 显示配置区只展示摘要，详细样式编辑在弹窗中进行。 */
+const headerStyleSummary = computed(() => {
+  const style = sanitizeListHeaderStyle(viewConfig.value.table?.headerStyle)
+  const parts = []
+  if (style.backgroundColor) parts.push(`背景 ${style.backgroundColor}`)
+  if (style.textColor) parts.push(`文字 ${style.textColor}`)
+  if (typeof style.bold === 'boolean') parts.push(style.bold ? '加粗' : '不加粗')
+  if (style.fontSize) parts.push(`${style.fontSize}px`)
+  return parts.length ? parts.join(' · ') : '默认样式'
+})
+
+const defaultSortSummary = computed(() => {
+  const sorts = normalizeListDefaultSorts(viewConfig.value.table?.defaultSorts)
+  if (!sorts.length) return '平台默认（创建时间倒序）'
+  const nameByCode = new Map(entityFields.value.map(field => [
+    String(field.fieldCode || '').toLowerCase(),
+    field.fieldName || field.fieldCode
+  ]))
+  return sorts
+    .map(sort => `${nameByCode.get(sort.field.toLowerCase()) || sort.field} ${sort.direction === 'DESC' ? '降序' : '升序'}`)
+    .join('、')
+})
+
+function openHeaderStyleDialog() {
+  headerStyleSnapshot = JSON.parse(JSON.stringify(viewConfig.value.table.headerStyle || {}))
+  if (!viewConfig.value.table.headerStyle) viewConfig.value.table.headerStyle = {}
+  headerStyleDialogVisible.value = true
+}
+
+function confirmHeaderStyleDialog() {
+  headerStyleSnapshot = null
+  viewConfig.value.table.headerStyle = sanitizeListHeaderStyle(viewConfig.value.table.headerStyle)
+  headerStyleDialogVisible.value = false
+}
+
+/** 取消、点击遮罩或右上角关闭时恢复打开前的样式，不把未确认的修改带入草稿。 */
+function restoreHeaderStyleIfCancelled() {
+  if (headerStyleSnapshot === null) return
+  viewConfig.value.table.headerStyle = headerStyleSnapshot
+  headerStyleSnapshot = null
+}
+
+const columnHeaderStyleDialogVisible = ref(false)
+let columnHeaderStyleSnapshot = null
+
+/** 列级表头样式摘要，编辑弹窗确认后写入 editingColumnConfig.headerStyle。 */
+const editingHeaderStyleSummary = computed(() => {
+  const style = sanitizeListHeaderStyle(editingColumnConfig.value?.headerStyle)
+  const parts = []
+  if (style.backgroundColor) parts.push(`背景 ${style.backgroundColor}`)
+  if (style.textColor) parts.push(`文字 ${style.textColor}`)
+  if (typeof style.bold === 'boolean') parts.push(style.bold ? '加粗' : '不加粗')
+  if (style.fontSize) parts.push(`${style.fontSize}px`)
+  return parts.length ? parts.join(' · ') : '默认样式'
+})
+
+function openColumnHeaderStyleDialog() {
+  if (!editingColumnConfig.value.headerStyle) editingColumnConfig.value.headerStyle = {}
+  columnHeaderStyleSnapshot = JSON.parse(JSON.stringify(editingColumnConfig.value.headerStyle))
+  columnHeaderStyleDialogVisible.value = true
+}
+
+function confirmColumnHeaderStyleDialog() {
+  columnHeaderStyleSnapshot = null
+  editingColumnConfig.value.headerStyle = sanitizeListHeaderStyle(editingColumnConfig.value.headerStyle)
+  columnHeaderStyleDialogVisible.value = false
+}
+
+/** 取消、点击遮罩或右上角关闭时恢复打开前的列头样式。 */
+function restoreColumnHeaderStyleIfCancelled() {
+  if (columnHeaderStyleSnapshot === null) return
+  editingColumnConfig.value.headerStyle = columnHeaderStyleSnapshot
+  columnHeaderStyleSnapshot = null
+}
+
+function openDefaultSortDialog() {
+  defaultSortsSnapshot = JSON.parse(JSON.stringify(viewConfig.value.table.defaultSorts || []))
+  if (!Array.isArray(viewConfig.value.table.defaultSorts)) viewConfig.value.table.defaultSorts = []
+  defaultSortDialogVisible.value = true
+}
+
+function confirmDefaultSortDialog() {
+  defaultSortsSnapshot = null
+  viewConfig.value.table.defaultSorts = normalizeListDefaultSorts(viewConfig.value.table.defaultSorts)
+  defaultSortDialogVisible.value = false
+}
+
+/** 未确认关闭时恢复原有默认排序列表（含尚未选择字段的行）。 */
+function restoreDefaultSortsIfCancelled() {
+  if (defaultSortsSnapshot === null) return
+  viewConfig.value.table.defaultSorts = defaultSortsSnapshot
+  defaultSortsSnapshot = null
 }
 
 function supportsQuery(field) {
@@ -1625,14 +2018,36 @@ function syncFieldConfigEditors(field) {
     defaultValue: '',
     ...safeParseConfig(field.queryConfig)
   }
+  const savedColumnConfig = safeParseConfig(field.columnConfig)
+  const savedHeaderStyle = sanitizeListHeaderStyle(savedColumnConfig.headerStyle)
   editingColumnConfig.value = {
     fixed: '',
     minWidth: 100,
     showOverflowTooltip: true,
     quickCopy: false,
     sortable: false,
-    ...safeParseConfig(field.columnConfig)
+    ...savedColumnConfig,
+    headerStyle: savedHeaderStyle
   }
+  editingHeaderStyleEnabled.value = Object.keys(savedHeaderStyle).length > 0
+}
+
+function toggleEditingHeaderStyle(enabled) {
+  editingHeaderStyleEnabled.value = enabled === true
+  if (!editingHeaderStyleEnabled.value) {
+    editingColumnConfig.value.headerStyle = {}
+  } else if (!editingColumnConfig.value.headerStyle) {
+    editingColumnConfig.value.headerStyle = {}
+  }
+}
+
+function clearEditingHeaderStyle(key) {
+  if (!editingColumnConfig.value.headerStyle) editingColumnConfig.value.headerStyle = {}
+  editingColumnConfig.value.headerStyle[key] = ''
+}
+
+function resetEditingHeaderStyle() {
+  editingColumnConfig.value.headerStyle = {}
 }
 async function applyListColumnTemplate(templateId) {
   if (!editingField.value || !templateId) return
@@ -1659,7 +2074,18 @@ async function saveFieldAdvancedConfig() {
   editingField.value.queryConfig = stringifyConfig(editingQueryConfig.value)
   // 分页后计算的列无法参与全量排序，保存时清除模板或历史草稿带入的开关。
   if (!supportsEntityFieldQuery(editingField.value)) editingColumnConfig.value.sortable = false
-  editingField.value.columnConfig = stringifyConfig(editingColumnConfig.value)
+  const columnConfig = { ...editingColumnConfig.value }
+  const headerTooltip = typeof columnConfig.headerTooltip === 'string'
+    ? columnConfig.headerTooltip.trim() : ''
+  if (headerTooltip) columnConfig.headerTooltip = headerTooltip
+  else delete columnConfig.headerTooltip
+  const headerStyle = editingHeaderStyleEnabled.value
+    ? sanitizeListHeaderStyle(columnConfig.headerStyle)
+    : {}
+  if (Object.keys(headerStyle).length) columnConfig.headerStyle = headerStyle
+  else delete columnConfig.headerStyle
+  editingColumnConfig.value = columnConfig
+  editingField.value.columnConfig = stringifyConfig(columnConfig)
   if (await saveCurrentField(editingField.value)) fieldConfigDialogVisible.value = false
 }
 const DEFAULT_TOOLBAR_BUTTONS = [
@@ -2009,6 +2435,7 @@ async function saveListMetadata(options = {}) {
     const fixedFilterConfig = writeFixedFilterRows(fixedFilterRows.value, {
       systemEntity: isSystemEntity.value, fields: entityFields.value
     })
+    const viewConfigPayload = prepareViewConfigForSave()
     const saved = await entityListConfigApi.patchMetadata(configId, {
       expectedRevision: configInfo.value.revision,
       listName: configInfo.value.listName,
@@ -2026,7 +2453,7 @@ async function saveListMetadata(options = {}) {
         returnMappings: validateSelectionReturnMappings(configInfo.value.selectionReturnMappingsText)
       },
       fixedFilterConfig,
-      viewConfig: viewConfig.value
+      viewConfig: viewConfigPayload
     })
     // 元数据已写入时先更新其 revision/基线；规则失败后重试只处理仍未保存的部分。
     configInfo.value.revision = saved.revision
@@ -2256,6 +2683,18 @@ function isPreviewColumnSortable(field) {
       && published.fieldCode === field.fieldCode && isListColumnSortable(published)
   )
 }
+function previewHeaderTooltip(field) {
+  return resolveListHeaderTooltip(field)
+}
+
+function getPreviewHeaderCellStyle({ column }) {
+  const field = previewListFields.value.find(item => item.fieldCode === column?.property)
+  return resolveListHeaderCellStyle(
+    viewConfig.value.table?.headerStyle,
+    field ? safeParseConfig(field.columnConfig).headerStyle : null
+  )
+}
+
 function handlePreviewSortChange(event) {
   previewSort.value = resolveListColumnSort(previewListFields.value.filter(isPreviewColumnSortable), event)
   previewPageNum.value = 1
@@ -2537,12 +2976,67 @@ async function handleReleaseChanged(event) {
   margin-right: 0;
 }
 /* 下拉框使用按钮之外的剩余空间，保证升降序始终在同一行且不被压缩。 */
-.default-sort-controls {
+/* 表头样式与默认排序仅在显示配置中展示摘要，跨列占用整行，详细编辑在设置弹窗中。 */
+.display-config-grid > .config-summary-item {
+  grid-column: 1 / -1;
+}
+.config-summary-control {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
   min-width: 0;
+}
+.config-summary-text {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--el-text-color-regular);
+}
+.header-style-dialog-form .el-form-item {
+  margin-bottom: 16px;
+}
+.header-style-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.header-style-dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.default-sort-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.default-sort-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.default-sort-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.default-sort-index {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  line-height: 20px;
+  text-align: center;
+  border-radius: 50%;
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
 }
 .default-sort-field {
   flex: 1 1 0;
@@ -2552,6 +3046,43 @@ async function handleReleaseChanged(event) {
 .default-sort-direction {
   flex: 0 0 auto;
   flex-wrap: nowrap;
+}
+.header-style-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.header-style-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.header-style-label {
+  color: var(--el-text-color-regular);
+}
+.field-config-column-grid > .field-config-header-settings {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.header-style-summary {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+}
+.list-column-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+.list-column-header-tip {
+  display: inline-flex;
+  align-items: center;
+  color: var(--el-text-color-secondary);
+  cursor: help;
 }
 @container (max-width: 1050px) {
   .display-config-grid {

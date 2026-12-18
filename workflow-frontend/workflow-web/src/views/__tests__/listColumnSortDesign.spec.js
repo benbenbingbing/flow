@@ -12,7 +12,7 @@ function editor(field, sortable) {
   const editingField = ref(field)
   const editingColumnConfig = ref({ sortable, minWidth: 180 })
   const scope = {
-    editingField, editingColumnConfig,
+    editingField, editingColumnConfig, editingHeaderStyleEnabled: ref(false),
     editingDataSourceConfig: ref({}), editingRenderConfig: ref({}), editingQueryConfig: ref({}),
     fieldConfigDialogVisible: ref(true), supportsEntityFieldQuery, stringifyConfig: JSON.stringify,
     saveCurrentField: async value => { saved.push(JSON.parse(JSON.stringify(value))); return true }
