@@ -97,6 +97,9 @@ public class ProcessBpmnPublishSanitizer {
     private com.workflow.process.condition.application.SequenceFlowConditionBpmnCompiler sequenceFlowConditionBpmnCompiler;
 
     @Autowired
+    private com.workflow.process.task.application.autoskip.AutoSkipDecisionBpmnCompiler autoSkipDecisionBpmnCompiler;
+
+    @Autowired
     private com.workflow.process.definition.infrastructure.persistence.mapper.ProcessDefinitionConfigMapper calledProcessConfigs;
     @Autowired
     private com.workflow.entity.definition.infrastructure.persistence.mapper.EntityDefinitionMapper calledProcessEntities;
@@ -210,6 +213,21 @@ public class ProcessBpmnPublishSanitizer {
                 throw exception;
             } catch (Exception exception) {
                 throw new IllegalArgumentException("SEQUENCE_FLOW_CONDITION_INVALID: 业务条件接口配置无法编译", exception);
+            }
+        }
+        // 自动跳过接口只允许调用固定入口，配置和实现必须在部署前校验完成。
+        if (result.contains("autoSkipDecision")) {
+            if (autoSkipDecisionBpmnCompiler == null) {
+                throw new IllegalArgumentException("AUTO_SKIP_DECISION_INVALID: 自动跳过接口编译器不可用");
+            }
+            try {
+                Document document = parseXml(result);
+                if (autoSkipDecisionBpmnCompiler.compile(document)) result = writeXml(document);
+            } catch (RuntimeException exception) {
+                throw exception;
+            } catch (Exception exception) {
+                throw new IllegalArgumentException(
+                        "AUTO_SKIP_DECISION_INVALID: 自动跳过接口配置无法编译", exception);
             }
         }
         result = installEntryDynamicResolverCollectionHandlers(result);

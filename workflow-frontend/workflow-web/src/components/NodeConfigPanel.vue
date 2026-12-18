@@ -1610,7 +1610,7 @@
         <el-form :model="advancedForm" label-width="120px" size="small">
           <SettingsSection
             title="自动跳过"
-            description="用户任务到达后按规则直接继续流转，不生成待办停留"
+            description="用户任务到达后按规则或业务接口直接继续流转，不生成待办停留"
             :default-expanded="advancedForm.skipMode !== AUTO_SKIP_MODE.OFF"
           >
             <template #summary>
@@ -1622,7 +1622,9 @@
                   ? '始终跳过'
                   : advancedForm.skipMode === AUTO_SKIP_MODE.CONDITIONAL
                     ? '条件跳过'
-                    : '未启用' }}
+                    : advancedForm.skipMode === AUTO_SKIP_MODE.INTERFACE
+                      ? '接口判定'
+                      : '未启用' }}
               </el-tag>
             </template>
 
@@ -1630,7 +1632,7 @@
               <template #label>
                 <ConfigHelpLabel
                   label="跳过方式"
-                  content="始终跳过会直接进入后续流转，不创建待办，也不写入当前节点审批结果或意见。满足条件时跳过，否则正常等待办理。可选择实体字段进行比较、判断为空或不为空。"
+                  content="始终跳过会直接进入后续流转，不创建待办，也不写入当前节点审批结果或意见。满足条件时跳过，否则正常等待办理，可选择实体字段进行比较、判断为空或不为空。由业务接口判断：选择已注册的 Java 业务接口，返回 true 时跳过，返回 false 时正常创建待办；接口异常会阻止本次流转。"
                 />
               </template>
               <el-radio-group
@@ -1640,6 +1642,7 @@
                 <el-radio :value="AUTO_SKIP_MODE.OFF">不跳过</el-radio>
                 <el-radio :value="AUTO_SKIP_MODE.ALWAYS">始终跳过</el-radio>
                 <el-radio :value="AUTO_SKIP_MODE.CONDITIONAL">满足条件时跳过</el-radio>
+                <el-radio :value="AUTO_SKIP_MODE.INTERFACE">由业务接口判断</el-radio>
               </el-radio-group>
             </el-form-item>
 
@@ -1676,6 +1679,50 @@
                   :rows="2"
                 />
               </el-form-item>
+            </template>
+
+            <template v-if="advancedForm.skipMode === AUTO_SKIP_MODE.INTERFACE">
+              <el-form-item label="判定接口" required>
+                <template #label>
+                  <ConfigHelpLabel
+                    label="判定接口"
+                    help-key="process.autoSkipProvider"
+                  />
+                </template>
+                <ExtensionCapabilityPicker
+                  v-model="skipDecisionForm.providerCode"
+                  capability-type="AUTO_SKIP_DECISION"
+                  placeholder="搜索并选择自动跳过判定接口"
+                />
+              </el-form-item>
+              <el-form-item label="接口参数">
+                <template #label>
+                  <JsonConfigLabel
+                    label="接口参数"
+                    help-key="process.autoSkipParams"
+                  />
+                </template>
+                <el-input
+                  v-model="skipDecisionForm.extraParamsText"
+                  type="textarea"
+                  :rows="4"
+                  placeholder='JSON 对象，例如 {"departmentCodes":["sales"]}'
+                />
+              </el-form-item>
+              <el-form-item label="完整表达式" class="expression-preview">
+                <el-input
+                  :model-value="skipDecisionExpressionPreview"
+                  disabled
+                  type="textarea"
+                  :rows="2"
+                />
+              </el-form-item>
+              <el-alert
+                title="接口返回 true 时自动跳过且不创建待办，返回 false 时正常创建待办；接口异常会阻止本次流转。"
+                type="info"
+                :closable="false"
+                show-icon
+              />
             </template>
           </SettingsSection>
 
@@ -1828,8 +1875,11 @@ import {
 import {
   AUTO_SKIP_MODE,
   AUTO_SKIP_OPERATOR_OPTIONS,
+  buildAutoSkipDecisionConfig,
+  buildAutoSkipDecisionExpression,
   buildAutoSkipExpression,
   createAutoSkipForm,
+  parseAutoSkipDecisionConfig,
   resolveAutoSkipConditionRoot,
   serializeAutoSkipForm,
   transitionAutoSkipMode,
@@ -2128,6 +2178,14 @@ const skipConditionRoot = ref(createFlowConditionGroup())
 const skipConditionParseWarning = ref('')
 const skipConditionOriginalExpression = ref('')
 const skipConditionDirty = ref(false)
+const skipDecisionForm = ref({ providerCode: '', extraParamsText: '{}' })
+const skipDecisionExpressionPreview = computed(() => {
+  try {
+    return buildAutoSkipDecisionExpression(props.element?.id || basicForm.value.id)
+  } catch {
+    return ''
+  }
+})
 
 // 实体字段列表
 const entityFields = ref([])
@@ -3344,9 +3402,14 @@ function getFieldType(fieldName) {
   return getProcessConditionFieldType(field)
 }
 
-/** 恢复自动跳过三态，并将可安全解析的历史表达式转换为条件组。 */
+/** 恢复自动跳过四态，并将可安全解析的历史表达式转换为条件组。 */
 function loadAutoSkipConfig(bo, extProps) {
-  advancedForm.value = createAutoSkipForm(extProps.skipNode, bo.skipExpression)
+  advancedForm.value = createAutoSkipForm(
+    extProps.skipNode,
+    bo.skipExpression,
+    extProps.autoSkipDecision
+  )
+  skipDecisionForm.value = parseAutoSkipDecisionConfig(extProps.autoSkipDecision)
   skipConditionOriginalExpression.value = advancedForm.value.skipExpression
   skipConditionDirty.value = false
   skipConditionParseWarning.value = ''
@@ -3385,11 +3448,12 @@ function resetAutoSkipState() {
   skipConditionParseWarning.value = ''
   skipConditionOriginalExpression.value = ''
   skipConditionDirty.value = false
+  skipDecisionForm.value = { providerCode: '', extraParamsText: '{}' }
 }
 
 /**
- * 三种跳过方式互斥；跨模式切换时同步清空隐藏条件，
- * 避免 ALWAYS/OFF 状态中的历史残留在返回 CONDITIONAL 时被复活。
+ * 四种跳过方式互斥；跨模式切换时同步清空隐藏条件与接口配置，
+ * 避免 OFF/ALWAYS 状态中的历史残留在返回 CONDITIONAL/INTERFACE 时被复活。
  */
 function onAutoSkipModeChange(nextMode) {
   const previousMode = advancedForm.value.skipMode
@@ -3400,6 +3464,7 @@ function onAutoSkipModeChange(nextMode) {
   skipConditionParseWarning.value = ''
   skipConditionOriginalExpression.value = ''
   skipConditionDirty.value = false
+  skipDecisionForm.value = { providerCode: '', extraParamsText: '{}' }
 }
 
 function getSkipExpressionPreview() {
@@ -3432,6 +3497,7 @@ function resetSkipConditionGroups() {
 /** 在各分组写入画布前校验跳过条件，避免未填完的条件导致节点配置只应用一部分。 */
 function validateAndSerializeAutoSkipConfig() {
   let expression = advancedForm.value.skipExpression
+  let autoSkipDecision = null
   if (advancedForm.value.skipMode === AUTO_SKIP_MODE.CONDITIONAL) {
     expression = getSkipExpressionPreview()
     if (!expression) {
@@ -3444,11 +3510,26 @@ function validateAndSerializeAutoSkipConfig() {
       return null
     }
   }
+  if (advancedForm.value.skipMode === AUTO_SKIP_MODE.INTERFACE) {
+    try {
+      const decision = buildAutoSkipDecisionConfig(skipDecisionForm.value)
+      expression = buildAutoSkipDecisionExpression(
+        props.element?.id || basicForm.value.id
+      )
+      autoSkipDecision = JSON.stringify(decision)
+    } catch (error) {
+      ElMessage.warning(error.message)
+      return null
+    }
+  }
 
-  return serializeAutoSkipForm({
-    ...advancedForm.value,
-    skipExpression: expression
-  })
+  return {
+    ...serializeAutoSkipForm({
+      ...advancedForm.value,
+      skipExpression: expression
+    }),
+    autoSkipDecision
+  }
 }
 
 function updateAutoSkipConfig(config) {
@@ -3464,6 +3545,7 @@ function updateAutoSkipConfig(config) {
     skipExpression: config.skipExpression
   })
   updateExtensionProperty('skipNode', config.skipNode)
+  updateExtensionProperty('autoSkipDecision', config.autoSkipDecision || null)
   if (advancedForm.value.skipMode === AUTO_SKIP_MODE.CONDITIONAL
       && !skipConditionParseWarning.value) {
     updateExtensionProperty(

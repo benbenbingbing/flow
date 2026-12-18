@@ -87,6 +87,10 @@ export const CONFIG_FIELD_HELP = Object.freeze({
     '无条件会直接通过；表达式在计算为真时通过；默认流只在同一网关其他条件都未命中时使用，一个排他网关只能有一条默认流。',
   'process.sequenceConditionProvider':
     '在业务模块实现 SequenceFlowConditionProvider，并加 @Component 注册为 Spring Bean，类须位于应用的组件扫描范围内。getCode() 返回唯一稳定编码（如 expenseRoute），getDisplayName() 返回下拉显示名称（如“费用审批分支判断”），evaluate(SequenceFlowConditionRequest request) 返回 boolean。部署并重启后端服务后，按名称或编码搜索即可选到，无需另在扩展管理中创建或启用。实现中可用 request.processInstanceId() 查询本实例的审批记录，用 request.variables() 读取流程变量；只做查询和判断，true 表示条件命中，异常会阻止本次提交。',
+  'process.autoSkipProvider':
+    '在业务模块实现 AutoSkipDecisionProvider，并加 @Component 注册为 Spring Bean，类须位于应用的组件扫描范围内。getCode() 返回唯一稳定编码（如 attendanceOnDuty），getDisplayName() 返回下拉显示名称，shouldSkip(AutoSkipDecisionRequest request) 返回 boolean：true 表示跳过当前用户任务且不创建待办，false 表示正常创建待办。部署并重启后端服务后，按名称或编码搜索即可选到。实现中可用 request.entityCode()、request.entityDataId() 查询业务数据，用 request.variables() 读取节点到达时的变量快照；接口只做查询和判断，不得写业务数据，异常会阻止本次流转，无法判断时可捕获后返回 false。',
+  'process.autoSkipParams':
+    '填写所选自动跳过判定接口需要的业务参数，平台原样传给 request.extraParams()。无额外参数时填 {}；只填参数对象本身，不要再套 providerCode 或 extraParams。此处不执行 ${变量名} 替换或表达式，动态值请在接口中通过 request.variables().get("变量名") 读取。',
   'process.allowManualCc':
     '开启后任务办理人可临时选择额外知会人；关闭后只能执行节点预配置的知会规则。',
   'process.slaCalendarSource':

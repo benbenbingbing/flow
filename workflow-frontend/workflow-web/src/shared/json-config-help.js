@@ -135,6 +135,25 @@ const HELP_ENTRIES = {
       '使用标准 JSON：键名和文本加双引号，布尔值写 true/false，节点列表使用数组；不支持注释和末尾逗号。'
     ]
   },
+  'process.autoSkipParams': {
+    title: '自动跳过接口参数怎么填',
+    shape: 'object',
+    summary:
+      '填写所选 Java 自动跳过接口需要的业务参数，平台原样传给 request.extraParams()。无额外参数时填 {}；只填参数对象本身，不要再套 providerCode 或 extraParams。',
+    example: {
+      departmentCodes: ['sales', 'support'],
+      skipWhenAbsent: true
+    },
+    result:
+      '接口通过 request.extraParams().get("departmentCodes") 等键读取配置，再结合 request.entityDataId() 查询到的业务数据返回 true 或 false。',
+    notes: [
+      '示例键名不是平台内置规则，必须由所选接口实现读取；只填写该接口支持的键，必填项和类型可在 validate(extraParams) 中校验。',
+      '流程实例、节点、实体及变量快照由平台自动传入，不必在这里重复配置。',
+      '此处不执行 ${变量名} 替换或表达式；动态值请在接口中通过 request.variables().get("变量名") 读取。',
+      '接口返回 true 时跳过当前节点且不创建待办；返回 false 时正常创建待办；接口异常会阻止本次流转。',
+      '使用标准 JSON：键名和文本加双引号，布尔值写 true/false；不支持注释和末尾逗号。'
+    ]
+  },
   'process.restHeaders': {
     title: 'REST 请求头怎么用',
     shape: 'object',

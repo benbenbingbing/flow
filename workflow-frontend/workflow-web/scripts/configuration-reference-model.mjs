@@ -496,7 +496,8 @@ export const AUTHORITATIVE_ENUMS = Object.freeze([
     values: [
       ['OFF', '不跳过', '用户任务正常创建待办并等待办理。'],
       ['ALWAYS', '始终跳过', '令牌到达用户任务后直接继续流转，不生成待办停留。'],
-      ['CONDITIONAL', '满足条件时跳过', '表达式为 true 时跳过，为 false 时正常创建待办。']
+      ['CONDITIONAL', '满足条件时跳过', '表达式为 true 时跳过，为 false 时正常创建待办。'],
+      ['INTERFACE', '由业务接口判断', '调用已注册的 AutoSkipDecisionProvider 判定：返回 true 时跳过且不创建待办，返回 false 时正常创建待办；接口异常会阻止本次流转并回滚。']
     ]
   },
   {
@@ -805,6 +806,7 @@ const LOCATION_RULES = Object.freeze([
   locationRule('src/components/NodeConfigPanel.vue', '^subProcessSource$', '流程配置-流程-设计-子流程属性-常用-子流程来源'),
   locationRule('src/components/NodeConfigPanel.vue', '^conditionForm\\.', '流程配置-流程-设计-连线属性-常用-流转条件'),
   locationRule('src/components/NodeConfigPanel.vue', '^conditionInterfaceForm\\.', '流程配置-流程-设计-连线属性-常用-流转条件'),
+  locationRule('src/components/NodeConfigPanel.vue', '^skipDecisionForm\\.', '流程配置-流程-设计-用户任务属性-高级-自动跳过'),
   locationRule('src/components/node-config/NodeSlaEditor.vue', '^slaForm\\.', '流程配置-流程-设计-用户任务属性-高级-任务 SLA'),
   locationRule('src/components/NodeConfigPanel.vue', '^advancedForm\\.(skipExpression|skipMode)$', '流程配置-流程-设计-用户任务属性-高级-自动跳过'),
   locationRule('src/components/NodeConfigPanel.vue', '^basicForm\\.', '流程配置-流程-设计-节点属性-常用-基本配置'),
@@ -1877,19 +1879,35 @@ const CONTROL_OVERRIDES = Object.freeze({
   },
   'src/components/NodeConfigPanel.vue:advancedForm.skipMode': {
     label: '自动跳过方式',
-    meaning: '选择用户任务正常办理、始终跳过或仅在条件成立时跳过。',
+    meaning: '选择用户任务正常办理、始终跳过、条件成立时跳过或由后端业务接口判断是否跳过。',
     configureWhen: '该用户任务在明确场景下不应生成人工待办时配置。',
     skipWhen: '任务必须始终由人员办理时保持“不跳过”。',
     example: 'CONDITIONAL',
-    expectedEffect: '始终跳过直接继续流转；条件跳过仅在表达式为 true 时继续，其他情况正常创建待办。'
+    expectedEffect: '始终跳过直接继续流转；条件跳过仅在表达式为 true 时继续；接口判定按业务接口返回的布尔值决定是否跳过；未命中时正常创建待办。'
   },
   'src/components/NodeConfigPanel.vue:advancedForm.skipExpression': {
     label: '自动跳过条件表达式',
     meaning: '由结构化条件组生成用户任务的受控跳过表达式。',
     configureWhen: '自动跳过方式选择“满足条件时跳过”时必须配置。',
-    skipWhen: '选择“不跳过”或“始终跳过”时不显示且不保存。',
+    skipWhen: '选择“不跳过”“始终跳过”或“由业务接口判断”时不显示且不保存。',
     example: '${skipFinance == true}',
     expectedEffect: '表达式为 true 时不创建当前节点待办且直接继续后续流转；为 false 时正常等待办理。'
+  },
+  'src/components/NodeConfigPanel.vue:skipDecisionForm.providerCode': {
+    label: '自动跳过判定接口',
+    meaning: '选择后端已注册的自动跳过判定接口（AutoSkipDecisionProvider），节点到达时由平台调用它决定是否跳过。',
+    configureWhen: '自动跳过方式选择“由业务接口判断”时必须选择一个接口编码。',
+    skipWhen: '未选择“由业务接口判断”时不显示且不保存，切换离开后原接口配置会被清空。',
+    example: 'attendanceOnDuty',
+    expectedEffect: '接口返回 true 时跳过当前节点且不创建待办，返回 false 时正常创建待办；接口异常会回滚本次流转。'
+  },
+  'src/components/NodeConfigPanel.vue:skipDecisionForm.extraParamsText': {
+    label: '自动跳过接口参数',
+    meaning: '填写所选自动跳过判定接口需要的业务参数，平台原样传给 request.extraParams()。',
+    configureWhen: '所选判定接口需要额外业务参数时填写 JSON 对象；无额外参数保持 {}。',
+    skipWhen: '接口不读取任何业务参数时保持 {}。',
+    example: { departmentCodes: ['sales'] },
+    expectedEffect: '发布时调用接口 validate(extraParams) 校验参数；运行时接口通过 request.extraParams() 读取这些值。'
   },
   'src/components/NodeConfigPanel.vue:assigneeForm.nextApproverSelection': {
     label: '审批人预览与改选',

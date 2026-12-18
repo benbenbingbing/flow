@@ -57,11 +57,16 @@ public final class DeployedSkipExpressionSafety {
         }
         for (FlowElement element : elements) {
             String expression = skipExpression(element);
-            if (StringUtils.hasText(expression)
-                    && !BpmnExecutableContentValidator
-                            .isSafeSkipExpression(expression.trim())) {
-                return StringUtils.hasText(element.getId())
-                        ? element.getId() : "<unknown>";
+            if (StringUtils.hasText(expression)) {
+                String trimmed = expression.trim();
+                boolean configuredInterface = element instanceof UserTask task
+                        && isConfiguredAutoSkipDecision(task, trimmed);
+                if (!configuredInterface
+                        && !BpmnExecutableContentValidator
+                                .isSafeSkipExpression(trimmed)) {
+                    return StringUtils.hasText(element.getId())
+                            ? element.getId() : "<unknown>";
+                }
             }
             if (element instanceof SubProcess subProcess) {
                 String unsafe = firstUnsafeElementId(
@@ -72,6 +77,39 @@ public final class DeployedSkipExpressionSafety {
             }
         }
         return null;
+    }
+
+    /**
+     * 判断用户任务是否带有与节点 ID 匹配的唯一自动跳过接口配置。
+     * 没有配置或配置重复时，固定入口表达式仍按不安全处理。
+     */
+    private static boolean isConfiguredAutoSkipDecision(
+            UserTask task,
+            String expression) {
+        if (!com.workflow.process.task.application.autoskip.AutoSkipDecisionConfig
+                .matchesExpression(expression, task.getId())) {
+            return false;
+        }
+        java.util.List<String> values = new java.util.ArrayList<>();
+        if (task.getExtensionElements() != null) {
+            task.getExtensionElements().values().forEach(elements ->
+                    elements.forEach(container -> {
+                        if ("properties".equals(container.getName())
+                                && container.getChildElements() != null) {
+                            container.getChildElements()
+                                    .getOrDefault("property", java.util.List.of())
+                                    .forEach(property -> {
+                                        if (com.workflow.process.task.application.autoskip
+                                                .AutoSkipDecisionConfig.PROPERTY.equals(
+                                                        property.getAttributeValue(null, "name"))) {
+                                            values.add(property.getAttributeValue(null, "value"));
+                                        }
+                                    });
+                        }
+                    }));
+        }
+        return values.size() == 1
+                && StringUtils.hasText(values.get(0));
     }
 
     /**

@@ -51,7 +51,7 @@ class ExtensionCatalogServiceTest {
         when(flowActions.listVisible("process-b")).thenReturn(List.of());
         var service = new ExtensionCatalogService(flowActions, mock(PersonResolverCatalogService.class),
                 mock(UiExtensionCatalogPort.class), mock(ObjectProvider.class), mock(ObjectProvider.class),
-                mock(ObjectProvider.class));
+                mock(ObjectProvider.class), mock(ObjectProvider.class));
 
         var secondPage = service.flowActionOptions("process-a", null, 2, 10);
         assertEquals(105, secondPage.getTotal());
@@ -93,7 +93,7 @@ class ExtensionCatalogServiceTest {
         when(flowActions.listVisible("process-a")).thenReturn(List.of(regular, slaOnly, both, syncOnly));
         var service = new ExtensionCatalogService(flowActions, mock(PersonResolverCatalogService.class),
                 mock(UiExtensionCatalogPort.class), mock(ObjectProvider.class), mock(ObjectProvider.class),
-                mock(ObjectProvider.class));
+                mock(ObjectProvider.class), mock(ObjectProvider.class));
 
         assertEquals(2, service.flowActionOptions("process-a", null, 1, 1, true, null).getTotal());
         assertEquals(List.of("action-002"), service.flowActionOptions(
@@ -133,7 +133,7 @@ class ExtensionCatalogServiceTest {
                 definitions, context, new ObjectMapper(), mock(CurrentUserRoleService.class));
         var service = new ExtensionCatalogService(mock(FlowActionCatalogService.class), resolvers,
                 mock(UiExtensionCatalogPort.class), mock(ObjectProvider.class), mock(ObjectProvider.class),
-                mock(ObjectProvider.class));
+                mock(ObjectProvider.class), mock(ObjectProvider.class));
 
         var page = service.personResolverOptions("SLA_TRANSFER", "transfer", null, 2, 1);
         assertEquals(2, page.getTotal());
@@ -154,12 +154,53 @@ class ExtensionCatalogServiceTest {
         var uiPort = mock(UiExtensionCatalogPort.class);
         var service = new ExtensionCatalogService(mock(FlowActionCatalogService.class),
                 mock(PersonResolverCatalogService.class), uiPort,
-                mock(ObjectProvider.class), mock(ObjectProvider.class), conditions);
+                mock(ObjectProvider.class), mock(ObjectProvider.class), conditions,
+                mock(ObjectProvider.class));
         var options = service.options("FLOW_CONDITION", "财务", 20, null, null, null);
         assertEquals(1, options.size());
         assertEquals("financeDecision", options.get(0).getKey());
         assertEquals("ACTIVE", options.get(0).getStatus());
         assertEquals(0, service.options("FLOW_CONDITION", "missing", 20, null, null, null).size());
+    }
+
+    @Test
+    void registeredAutoSkipInterfacesAreSelectableWithoutDatabaseDefinitions() {
+        var provider = mock(com.workflow.contracts.process.skip.spi.AutoSkipDecisionProvider.class);
+        when(provider.getCode()).thenReturn("attendanceOnDuty");
+        when(provider.getDisplayName()).thenReturn("在岗状态自动跳过");
+        when(provider.getDescription()).thenReturn("按考勤判断是否跳过");
+        when(provider.implementationOrigin()).thenReturn(ExtensionImplementationOrigin.CUSTOM);
+        ObjectProvider<com.workflow.contracts.process.skip.spi.AutoSkipDecisionProvider> autoSkips =
+                mock(ObjectProvider.class);
+        when(autoSkips.stream()).thenAnswer(ignored -> Stream.of(provider));
+        var service = new ExtensionCatalogService(mock(FlowActionCatalogService.class),
+                mock(PersonResolverCatalogService.class),
+                mock(UiExtensionCatalogPort.class),
+                mock(ObjectProvider.class),
+                mock(ObjectProvider.class),
+                mock(ObjectProvider.class),
+                autoSkips);
+        var options = service.options("AUTO_SKIP_DECISION", "自动跳过", 20, null, null, null);
+        assertEquals(1, options.size());
+        assertEquals("attendanceOnDuty", options.get(0).getKey());
+        assertEquals("AUTO_SKIP_DECISION", options.get(0).getCapabilityType());
+        assertEquals("ACTIVE", options.get(0).getStatus());
+        assertEquals(0, service.options("AUTO_SKIP_DECISION", "missing", 20, null, null, null).size());
+        assertThrows(IllegalStateException.class, () -> {
+            var duplicate = mock(com.workflow.contracts.process.skip.spi.AutoSkipDecisionProvider.class);
+            when(duplicate.getCode()).thenReturn("attendanceOnDuty");
+            when(duplicate.getDisplayName()).thenReturn("重复");
+            ObjectProvider<com.workflow.contracts.process.skip.spi.AutoSkipDecisionProvider> duplicated =
+                    mock(ObjectProvider.class);
+            when(duplicated.stream()).thenAnswer(ignored -> Stream.of(provider, duplicate));
+            new ExtensionCatalogService(mock(FlowActionCatalogService.class),
+                    mock(PersonResolverCatalogService.class),
+                    mock(UiExtensionCatalogPort.class),
+                    mock(ObjectProvider.class),
+                    mock(ObjectProvider.class),
+                    mock(ObjectProvider.class),
+                    duplicated).allItems();
+        });
     }
 
     @Test
@@ -173,6 +214,7 @@ class ExtensionCatalogServiceTest {
                 mock(FlowActionCatalogService.class),
                 mock(PersonResolverCatalogService.class),
                 uiPort,
+                mock(ObjectProvider.class),
                 mock(ObjectProvider.class),
                 mock(ObjectProvider.class),
                 mock(ObjectProvider.class));
@@ -208,6 +250,7 @@ class ExtensionCatalogServiceTest {
                 mock(PersonResolverCatalogService.class),
                 uiPort,
                 dataSourceProviders,
+                mock(ObjectProvider.class),
                 mock(ObjectProvider.class),
                 mock(ObjectProvider.class));
 

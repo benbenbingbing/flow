@@ -604,6 +604,48 @@ public class GuideSequenceCondition implements SequenceFlowConditionProvider {
       jsonSnippet('连线附加参数 · JSON', { variableName: 'businessApproved' }),
       jsonSnippet('业务传入的流程变量 · JSON', { businessApproved: true })
     ]),
+  autoSkipDecision: javaExample('自动跳过判定接口', '实现 AutoSkipDecisionProvider 可按流程变量、绑定实体或节点参数判断是否跳过当前用户任务。返回 true 时不创建待办并直接继续流转；返回 false 时正常创建待办等待办理。', 'GuideAutoSkipDecision.java',
+    `import com.workflow.contracts.process.skip.model.AutoSkipDecisionRequest;
+import com.workflow.contracts.process.skip.spi.AutoSkipDecisionProvider;
+import org.springframework.stereotype.Component;
+
+import java.util.Map;
+
+@Component
+public class GuideAutoSkipDecision implements AutoSkipDecisionProvider {
+    @Override
+    public String getCode() {
+        return "guideAutoSkipDecision";
+    }
+
+    @Override
+    public String getDisplayName() {
+        return "在岗状态自动跳过";
+    }
+
+    @Override
+    public void validate(Map<String, Object> extraParams) {
+        Object field = extraParams.get("statusVariable");
+        if (field != null && !(field instanceof String)) {
+            throw new IllegalArgumentException("statusVariable 必须是字符串");
+        }
+    }
+
+    @Override
+    public boolean shouldSkip(AutoSkipDecisionRequest request) {
+        String variable = String.valueOf(request.extraParams().getOrDefault("statusVariable", "onDuty"));
+        boolean onDuty = Boolean.TRUE.equals(request.variables().get(variable));
+        System.getLogger(getClass().getName()).log(System.Logger.Level.INFO,
+                "node={0}, entity={1}, record={2}, onDuty={3}",
+                request.nodeId(), request.entityCode(), request.entityDataId(), onDuty);
+        return !onDuty;
+    }
+}`, ['在用户任务点击「高级 → 自动跳过」，跳过方式选择「由业务接口判断」，判定接口绑定 guideAutoSkipDecision，接口参数填 {"statusVariable":"onDuty"}，保存并发布流程。'],
+    '接口只做查询和判断，不写业务数据、不推进流程；判断时尚未创建待办，没有当前任务或办理人上下文。接口异常会阻止本次流转并回滚，若无法判断时应保留待办，请在实现内捕获可预期异常并返回 false。',
+    [
+      jsonSnippet('接口参数 · JSON', { statusVariable: 'onDuty' }),
+      jsonSnippet('流程变量示例 · JSON', { onDuty: false })
+    ]),
   listContext: javaExample('打开列表的上下文关系', 'Provider 把来源记录转换成目标列表的过滤条件。示例适用于项目打开项目明细，过滤字段 parentId 需与目标实体一致。', 'GuideListRelation.java',
     `import com.workflow.contracts.entity.list.model.EntityListRuntimeContext;
 import com.workflow.contracts.entity.list.spi.EntityListContextResolverProvider;

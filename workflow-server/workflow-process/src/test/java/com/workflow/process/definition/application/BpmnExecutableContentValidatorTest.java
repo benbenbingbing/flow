@@ -82,6 +82,63 @@ class BpmnExecutableContentValidatorTest {
                         lambdaModel));
     }
 
+    @Test
+    void deployedSafetyAcceptsFixedAutoSkipInterfaceOnlyWithMatchingNodeConfig() {
+        String expression = "${autoSkipDecisionEvaluator.evaluate(execution, 'auto-review')}";
+        BpmnModel configured = modelWithSkip("auto-review", expression);
+        UserTask configuredTask = (UserTask) configured.getMainProcess()
+                .getFlowElement("auto-review");
+        configuredTask.getExtensionElements().put("autoSkipDecision",
+                java.util.List.of(property(
+                        "properties",
+                        java.util.List.of(property("property", "autoSkipDecision",
+                                "{\"providerCode\":\"testSkip\",\"extraParams\":{}}")))));
+        assertNull(DeployedSkipExpressionSafety.firstUnsafeElementId(configured));
+
+        BpmnModel missingConfig = modelWithSkip("auto-review", expression);
+        assertEquals("auto-review",
+                DeployedSkipExpressionSafety.firstUnsafeElementId(missingConfig));
+
+        BpmnModel wrongNode = modelWithSkip("other-review", expression);
+        UserTask wrongNodeTask = (UserTask) wrongNode.getMainProcess().getFlowElement("other-review");
+        wrongNodeTask.getExtensionElements().put("autoSkipDecision",
+                java.util.List.of(property(
+                        "properties",
+                        java.util.List.of(property("property", "autoSkipDecision",
+                                "{\"providerCode\":\"testSkip\",\"extraParams\":{}}")))));
+        assertEquals("other-review",
+                DeployedSkipExpressionSafety.firstUnsafeElementId(wrongNode));
+    }
+
+    private org.flowable.bpmn.model.ExtensionElement property(
+            String name, String propertyName, String value) {
+        org.flowable.bpmn.model.ExtensionElement element =
+                new org.flowable.bpmn.model.ExtensionElement();
+        element.setName(name);
+        addAttribute(element, "name", propertyName);
+        addAttribute(element, "value", value);
+        return element;
+    }
+
+    private org.flowable.bpmn.model.ExtensionElement property(
+            String name, java.util.List<org.flowable.bpmn.model.ExtensionElement> children) {
+        org.flowable.bpmn.model.ExtensionElement element =
+                new org.flowable.bpmn.model.ExtensionElement();
+        element.setName(name);
+        element.addChildElement(children.get(0));
+        return element;
+    }
+
+    private void addAttribute(
+            org.flowable.bpmn.model.ExtensionElement element,
+            String name,
+            String value) {
+        org.flowable.bpmn.model.ExtensionAttribute attribute =
+                new org.flowable.bpmn.model.ExtensionAttribute(name);
+        attribute.setValue(value);
+        element.addAttribute(attribute);
+    }
+
     private boolean safe(String expression) {
         return BpmnExecutableContentValidator.isSafeDataExpression(
                 expression);

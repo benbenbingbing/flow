@@ -103,8 +103,11 @@ public final class BpmnExecutableContentValidator {
                     element.getTextContent(), element,
                     "conditionExpression");
         } else if ("skipExpression".equals(element.getLocalName())) {
+            Element owner = element.getParentNode() instanceof Element parent
+                    ? parent : element;
             validateDataExpression(
-                    element.getTextContent(), element,
+                    element.getTextContent(),
+                    owner,
                     "skipExpression");
         }
     }
@@ -226,12 +229,40 @@ public final class BpmnExecutableContentValidator {
                 && element.getParentNode() instanceof Element flow
                 && "sequenceFlow".equals(flow.getLocalName())
                 && isConfiguredInterfaceExpression(expression, flow)) return;
+        // 自动跳过接口同理：只有用户任务声明了唯一接口配置时，才允许固定入口调用。
+        if ("skipExpression".equals(feature)
+                && isConfiguredAutoSkipDecisionExpression(expression, element)) return;
         boolean safe = "skipExpression".equals(feature)
                 ? isSafeSkipExpression(expression)
                 : isSafeDataExpression(expression);
         if (!safe) {
             throw rejected(element, feature);
         }
+    }
+
+    private static boolean isConfiguredAutoSkipDecisionExpression(String expression, Element task) {
+        if (task == null || !"userTask".equals(task.getLocalName())) {
+            return false;
+        }
+        String nodeId = task.getAttribute("id");
+        if (!com.workflow.process.task.application.autoskip.AutoSkipDecisionConfig
+                .matchesExpression(expression, nodeId)) {
+            return false;
+        }
+        NodeList properties = task.getElementsByTagNameNS("*", "property");
+        int matches = 0;
+        for (int index = 0; index < properties.getLength(); index++) {
+            Element property = (Element) properties.item(index);
+            if (com.workflow.process.task.application.autoskip.AutoSkipDecisionConfig
+                    .PROPERTY.equals(property.getAttribute("name"))) {
+                matches++;
+                if (property.getAttribute("value") == null
+                        || property.getAttribute("value").isBlank()) {
+                    return false;
+                }
+            }
+        }
+        return matches == 1;
     }
 
     private static boolean isConfiguredInterfaceExpression(String expression, Element flow) {

@@ -5,10 +5,14 @@ import { createFlowCondition, createFlowConditionGroup, parseFlowConditionExpres
 import {
   AUTO_SKIP_MODE,
   AUTO_SKIP_OPERATOR_OPTIONS,
+  buildAutoSkipDecisionConfig,
+  buildAutoSkipDecisionExpression,
   buildAutoSkipExpression,
   createAutoSkipForm,
   isAlwaysSkipExpression,
+  isAutoSkipDecisionExpression,
   normalizeSkipExpression,
+  parseAutoSkipDecisionConfig,
   resolveAutoSkipConditionRoot,
   serializeAutoSkipForm,
   transitionAutoSkipMode,
@@ -85,6 +89,74 @@ assert.deepEqual(serializeAutoSkipForm({
   skipNode: 'false',
   skipExpression: '${skipFinance == true}'
 })
+
+const fixedDecisionExpression = "${autoSkipDecisionEvaluator.evaluate(execution, 'Task_Review')}"
+assert.equal(buildAutoSkipDecisionExpression('Task_Review'), fixedDecisionExpression)
+assert.throws(() => buildAutoSkipDecisionExpression('Task Review'), /节点 ID 不合法/)
+assert.equal(isAutoSkipDecisionExpression(fixedDecisionExpression), true)
+assert.equal(isAutoSkipDecisionExpression('${amount > 0}'), false)
+assert.deepEqual(parseAutoSkipDecisionConfig(undefined), {
+  providerCode: '',
+  extraParamsText: '{}'
+})
+assert.deepEqual(parseAutoSkipDecisionConfig('not-json'), {
+  providerCode: '',
+  extraParamsText: '{}'
+})
+assert.deepEqual(parseAutoSkipDecisionConfig(
+  '{"providerCode":"attendanceOnDuty","extraParams":{"team":"east"}}'
+), {
+  providerCode: 'attendanceOnDuty',
+  extraParamsText: '{\n  "team": "east"\n}'
+})
+assert.deepEqual(buildAutoSkipDecisionConfig({
+  providerCode: ' attendanceOnDuty ',
+  extraParamsText: '{"team":"east"}'
+}), {
+  providerCode: 'attendanceOnDuty',
+  extraParams: { team: 'east' }
+})
+assert.deepEqual(buildAutoSkipDecisionConfig({
+  providerCode: 'attendanceOnDuty',
+  extraParamsText: ''
+}), { providerCode: 'attendanceOnDuty', extraParams: {} })
+assert.throws(() => buildAutoSkipDecisionConfig({ providerCode: ' ' }), /请选择/)
+assert.throws(() => buildAutoSkipDecisionConfig({
+  providerCode: 'attendanceOnDuty', extraParamsText: '[]'
+}), /必须是 JSON 对象/)
+assert.throws(() => buildAutoSkipDecisionConfig({
+  providerCode: 'attendanceOnDuty', extraParamsText: '{bad}'
+}), /合法 JSON 对象/)
+assert.deepEqual(createAutoSkipForm('false', fixedDecisionExpression), {
+  skipMode: AUTO_SKIP_MODE.INTERFACE,
+  skipExpression: ''
+})
+assert.deepEqual(createAutoSkipForm(
+  'false',
+  '',
+  '{"providerCode":"attendanceOnDuty","extraParams":{}}'
+), {
+  skipMode: AUTO_SKIP_MODE.INTERFACE,
+  skipExpression: ''
+})
+assert.deepEqual(createAutoSkipForm('true', fixedDecisionExpression), {
+  skipMode: AUTO_SKIP_MODE.ALWAYS,
+  skipExpression: ''
+}, '历史冲突时始终跳过优先，发布端仍会拒绝接口与始终跳过并存')
+assert.deepEqual(serializeAutoSkipForm({
+  skipMode: AUTO_SKIP_MODE.INTERFACE,
+  skipExpression: fixedDecisionExpression
+}), {
+  skipNode: 'false',
+  skipExpression: fixedDecisionExpression
+})
+assert.deepEqual(transitionAutoSkipMode({
+  skipMode: AUTO_SKIP_MODE.INTERFACE,
+  skipExpression: fixedDecisionExpression
+}, AUTO_SKIP_MODE.CONDITIONAL), {
+  skipMode: AUTO_SKIP_MODE.CONDITIONAL,
+  skipExpression: ''
+}, '离开接口模式时必须清空隐藏的固定表达式')
 
 const alwaysWithHistoricalConflict = createAutoSkipForm(
   'true',
@@ -183,6 +255,13 @@ assert.match(panelSource, /:operator-options="AUTO_SKIP_OPERATOR_OPTIONS"/)
 assert.match(panelSource, /@update:model-value="onAutoSkipModeChange"/)
 assert.match(panelSource, /transitionAutoSkipMode\(/)
 assert.match(panelSource, /'skipConditionGroupConfig'/)
+assert.match(panelSource, /'autoSkipDecision'/)
+assert.match(panelSource, /capability-type="AUTO_SKIP_DECISION"/)
+assert.match(panelSource, /v-model="skipDecisionForm\.providerCode"/)
+assert.match(panelSource, /v-model="skipDecisionForm\.extraParamsText"/)
+assert.match(panelSource, /buildAutoSkipDecisionExpression\(/)
+assert.match(panelSource, /接口异常会阻止本次流转/)
+assert.doesNotMatch(panelSource, /v-model="advancedForm\.skipExpression"/)
 assert.doesNotMatch(
   panelSource,
   /v-model="advancedForm\.skipExpression"/,

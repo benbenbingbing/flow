@@ -204,6 +204,10 @@ export default {
     summary: 'evaluate() 返回布尔值，true 表示允许流经这条连线，false 表示条件未命中。',
     example: true, empty: false, emptyLabel: '未命中示例'
   })],
+  autoSkipDecision: [result({
+    summary: 'shouldSkip() 返回布尔值，true 表示跳过当前节点且不创建待办，false 表示正常创建待办并等待办理。接口异常会阻止本次流转并回滚，不等同于返回 false。',
+    example: true, empty: false, emptyLabel: '不跳过示例'
+  })],
   listContext: [result({
     summary: 'resolve() 返回目标列表的过滤条件，键名使用目标实体字段编码。',
     fields: [['parentId', 'string（本示例）', '源记录 ID，用于筛选当前项目的明细。']],

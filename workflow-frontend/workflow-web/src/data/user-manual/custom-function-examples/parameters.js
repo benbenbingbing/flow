@@ -133,6 +133,12 @@ export default {
     ['request.variables()', '本次条件计算时的流程变量。示例要求变量值为布尔 true。', '{"businessApproved":true}'],
     ['request.sequenceFlowId() / processInstanceId()', '宿主提供当前连线和流程实例。', '"Flow_Approved" / "proc-101"']
   ],
+  autoSkipDecision: [
+    ['request.extraParams().get("statusVariable")', '在节点「自动跳过」的接口参数中填写，指定用于判断的流程变量名。', '"onDuty"'],
+    ['request.variables()', '节点到达时的流程变量快照，不包含平台内部保留变量。示例要求目标变量为布尔 true 才保留待办。', '{"onDuty":false}'],
+    ['request.entityCode() / entityDataId()', '流程绑定的实体编码和记录 ID，未绑定实体时为空。', '"employee" / "r-101"'],
+    ['request.nodeId() / processInstanceId()', '即将进入的用户任务节点和流程实例，由引擎提供。', '"Task_Approval" / "proc-101"']
+  ],
   listContext: [
     ['context.sourceEntityCode() / sourceRecordId()', '打开列表时，宿主从当前行提供来源实体和来源记录 ID。', '"project" / "r-101"'],
     ['context.entityCode() / listKey()', '按钮配置打开的目标实体和列表。', '"project_detail" / "default"'],

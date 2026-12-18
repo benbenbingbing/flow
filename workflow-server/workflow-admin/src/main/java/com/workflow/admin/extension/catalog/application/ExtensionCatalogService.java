@@ -42,6 +42,8 @@ public class ExtensionCatalogService {
             actionCommandPlanProviders;
     /** 条件接口通过 Spring Bean 注册，复用目录和选择器，不新增目录表。 */
     private final ObjectProvider<com.workflow.contracts.process.condition.spi.SequenceFlowConditionProvider> conditionProviders;
+    /** 自动跳过判定接口通过 Spring Bean 注册，与条件接口独立编码空间。 */
+    private final ObjectProvider<com.workflow.contracts.process.skip.spi.AutoSkipDecisionProvider> autoSkipDecisionProviders;
 
     /**
      * 处理{@code manage}，并将结果传给后续步骤。
@@ -251,6 +253,33 @@ public class ExtensionCatalogService {
             }
             ExtensionCatalogItem item = new ExtensionCatalogItem();
             item.setCapabilityType("FLOW_CONDITION");
+            item.setKey(provider.getCode().trim());
+            item.setDisplayName(provider.getDisplayName());
+            item.setDescription(provider.getDescription());
+            item.setImplementationOrigin(provider.implementationOrigin().name());
+            item.setImplementationVersion(1);
+            item.setContractVersion(1);
+            item.setSourceType("SPRING");
+            item.setSourceName(provider.getCode());
+            item.setImplementationClass(provider.getClass().getName());
+            item.setStatus("ACTIVE");
+            item.setConfigured(true);
+            item.setAvailable(true);
+            item.setEnabled(true);
+            item.setVisibilityScope("GLOBAL");
+            item.setEntityCodes(List.of());
+            item.setConfigSchema(Map.of("type", "object"));
+            item.setExtraParamSchema(Map.of("type", "object"));
+            items.add(item);
+        });
+        java.util.Set<String> autoSkipCodes = new java.util.HashSet<>();
+        autoSkipDecisionProviders.stream().forEach(provider -> {
+            if (!StringUtils.hasText(provider.getCode()) || !StringUtils.hasText(provider.getDisplayName())
+                    || !autoSkipCodes.add(normalize(provider.getCode()))) {
+                throw new IllegalStateException("自动跳过接口编码或名称为空，或编码重复: " + provider.getCode());
+            }
+            ExtensionCatalogItem item = new ExtensionCatalogItem();
+            item.setCapabilityType("AUTO_SKIP_DECISION");
             item.setKey(provider.getCode().trim());
             item.setDisplayName(provider.getDisplayName());
             item.setDescription(provider.getDescription());

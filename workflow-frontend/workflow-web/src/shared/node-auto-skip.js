@@ -3,8 +3,12 @@ import { buildFlowConditionExpression } from '@flow/workflow-core/utils/flowCond
 export const AUTO_SKIP_MODE = Object.freeze({
   OFF: 'OFF',
   ALWAYS: 'ALWAYS',
-  CONDITIONAL: 'CONDITIONAL'
+  CONDITIONAL: 'CONDITIONAL',
+  INTERFACE: 'INTERFACE'
 })
+
+const AUTO_SKIP_DECISION_EXPRESSION = /^\$\{autoSkipDecisionEvaluator\.evaluate\(execution, '([A-Za-z_][A-Za-z0-9_.-]*)'\)\}$/
+const AUTO_SKIP_NODE_ID = /^[A-Za-z_][A-Za-z0-9_.-]*$/
 
 export const AUTO_SKIP_OPERATOR_OPTIONS = Object.freeze([
   { label: '等于 (==)', value: '==' },
@@ -48,22 +52,86 @@ export function isAlwaysSkipExpression(value) {
   )
 }
 
-/** 将 BPMN/扩展属性组合还原成设计器的互斥三态。 */
-export function createAutoSkipForm(skipNode, skipExpression) {
+/** 生成自动跳过接口的固定入口表达式；接口编码和参数存放在扩展属性中。 */
+export function buildAutoSkipDecisionExpression(nodeId) {
+  const id = String(nodeId || '').trim()
+  if (!AUTO_SKIP_NODE_ID.test(id)) {
+    throw new Error('自动跳过节点 ID 不合法')
+  }
+  return "${autoSkipDecisionEvaluator.evaluate(execution, '" + id + "')}"
+}
+
+/** 判断表达式是否为自动跳过接口的固定入口。 */
+export function isAutoSkipDecisionExpression(value) {
+  return AUTO_SKIP_DECISION_EXPRESSION.test(normalizeSkipExpression(value))
+}
+
+/** 解析扩展属性中的接口配置为编辑态；缺失或损坏时返回空配置，避免误回显。 */
+export function parseAutoSkipDecisionConfig(value) {
+  if (!value) return { providerCode: '', extraParamsText: '{}' }
+  let config = value
+  if (typeof value === 'string') {
+    try {
+      config = JSON.parse(value)
+    } catch {
+      return { providerCode: '', extraParamsText: '{}' }
+    }
+  }
+  if (!config || typeof config !== 'object' || Array.isArray(config)) {
+    return { providerCode: '', extraParamsText: '{}' }
+  }
+  const providerCode = typeof config.providerCode === 'string'
+    ? config.providerCode.trim()
+    : ''
+  const extraParams = config.extraParams
+  if (extraParams !== undefined
+      && (!extraParams || typeof extraParams !== 'object' || Array.isArray(extraParams))) {
+    return { providerCode, extraParamsText: '{}' }
+  }
+  return {
+    providerCode,
+    extraParamsText: JSON.stringify(extraParams || {}, null, 2)
+  }
+}
+
+/** 校验并组装接口配置；参数必须是 JSON 对象，空接口不允许保存。 */
+export function buildAutoSkipDecisionConfig(form = {}) {
+  const providerCode = String(form.providerCode || '').trim()
+  if (!providerCode) {
+    throw new Error('请选择自动跳过判定接口')
+  }
+  let extraParams
+  try {
+    extraParams = JSON.parse(String(form.extraParamsText || '').trim() || '{}')
+  } catch {
+    throw new Error('自动跳过接口参数必须是合法 JSON 对象')
+  }
+  if (!extraParams || Array.isArray(extraParams) || typeof extraParams !== 'object') {
+    throw new Error('自动跳过接口参数必须是 JSON 对象')
+  }
+  return { providerCode, extraParams }
+}
+
+/** 将 BPMN/扩展属性组合还原成设计器的互斥四态。 */
+export function createAutoSkipForm(skipNode, skipExpression, autoSkipDecision) {
   const expression = normalizeSkipExpression(skipExpression)
   const alwaysSkip = skipNode === true
     || String(skipNode).trim().toLowerCase() === 'true'
     || isAlwaysSkipExpression(expression)
+  const interfaceSkip = !alwaysSkip
+    && (isAutoSkipDecisionExpression(expression)
+      || (autoSkipDecision != null && String(autoSkipDecision).trim() !== ''))
 
   return {
     skipMode: alwaysSkip
       ? AUTO_SKIP_MODE.ALWAYS
-      : expression
-        ? AUTO_SKIP_MODE.CONDITIONAL
-        : AUTO_SKIP_MODE.OFF,
-    // ALWAYS 下的表达式可能是发布端恒真式，也可能是历史冲突残留。
-    // 不把它带入编辑态，避免切换到 CONDITIONAL 时静默复活。
-    skipExpression: alwaysSkip ? '' : expression
+      : interfaceSkip
+        ? AUTO_SKIP_MODE.INTERFACE
+        : expression
+          ? AUTO_SKIP_MODE.CONDITIONAL
+          : AUTO_SKIP_MODE.OFF,
+    // ALWAYS/INTERFACE 下的表达式由发布端或固定入口生成，不进入可编辑文本框。
+    skipExpression: alwaysSkip || interfaceSkip ? '' : expression
   }
 }
 
@@ -103,6 +171,9 @@ export function serializeAutoSkipForm(form = {}) {
     return { skipNode: 'true', skipExpression: null }
   }
   if (form.skipMode === AUTO_SKIP_MODE.CONDITIONAL) {
+    return { skipNode: 'false', skipExpression: expression || null }
+  }
+  if (form.skipMode === AUTO_SKIP_MODE.INTERFACE) {
     return { skipNode: 'false', skipExpression: expression || null }
   }
   return { skipNode: null, skipExpression: null }
