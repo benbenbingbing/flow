@@ -15,6 +15,7 @@ import com.workflow.process.command.infrastructure.persistence.record.ProcessCom
 import com.workflow.process.instance.application.ProcessInstanceAccessService;
 import com.workflow.process.instance.infrastructure.persistence.mapper.EntityProcessLinkMapper;
 import com.workflow.process.instance.infrastructure.persistence.record.EntityProcessLink;
+import com.workflow.process.status.application.MultiInstanceHistorySupport;
 import com.workflow.process.status.application.ProcessEndReason;
 import com.workflow.process.task.application.*;
 import com.workflow.process.task.api.request.NextApprovalPreviewRequest;
@@ -250,18 +251,50 @@ public class ProcessQueryAdapter implements ProcessHistoryPort, ProcessNextAppro
         Set<String> mirrored = new HashSet<>();
         var archived = history.createHistoricTaskInstanceQuery().processInstanceId(query.processInstanceId()).list();
         Map<String, String> cancellations = new HashMap<>();
-        archived.forEach(task -> cancellations.put(task.getId(),
-                ProcessEndReason.isCancelled(task.getDeleteReason()) ? ProcessEndReason.comment(task.getDeleteReason()) : null));
+        Set<String> autoClosedTaskIds = new HashSet<>();
+        archived.forEach(task -> {
+            if (ProcessEndReason.isMultiInstanceEnd(task.getDeleteReason())) {
+                autoClosedTaskIds.add(task.getId());
+            } else if (ProcessEndReason.isEffectiveCancelled(task.getDeleteReason())) {
+                cancellations.put(task.getId(), ProcessEndReason.comment(task.getDeleteReason()));
+            }
+        });
         for (var item : processTasks.getTasksByProcessInstance(query.processInstanceId())) {
             mirrored.add(item.getTaskId());
+            // MI_END 并行任务不逐条展示，统一按节点聚合为一条自动关闭汇总。
+            if (autoClosedTaskIds.contains(item.getTaskId())) continue;
             var view = projection.mirror(item);
             result.add(new ProcessTaskHistoryView("mirror:" + item.getId(), item.getTaskId(), view.kind(), item.getNodeId(),
                     item.getAssigneeId(), item.getAction(), item.getComment(), view.createTime(), view.endTime(), cancellations.get(item.getTaskId())));
         }
         for (var task : archived) {
-            if (mirrored.contains(task.getId())) continue;
+            if (mirrored.contains(task.getId()) || autoClosedTaskIds.contains(task.getId())) continue;
             result.add(new ProcessTaskHistoryView("engine:" + task.getId(), task.getId(), "ENGINE", task.getTaskDefinitionKey(),
                     task.getAssignee(), null, null, time.instant(task.getStartTime()), time.instant(task.getEndTime()), cancellations.get(task.getId())));
+        }
+        Set<String> handledNodes = new HashSet<>();
+        archived.stream()
+                .filter(task -> task.getEndTime() != null)
+                .filter(task -> !ProcessEndReason.isMultiInstanceEnd(task.getDeleteReason()))
+                .filter(task -> !ProcessEndReason.isEffectiveCancelled(task.getDeleteReason()))
+                .map(task -> task.getTaskDefinitionKey())
+                .filter(Objects::nonNull)
+                .forEach(handledNodes::add);
+        var autoClosedGroups = MultiInstanceHistorySupport.groupAutoClosed(
+                archived,
+                task -> task.getTaskDefinitionKey(),
+                task -> task.getStartTime(),
+                task -> task.getEndTime(),
+                task -> MultiInstanceHistorySupport.isAutoClosed(task.getDeleteReason()));
+        for (var group : autoClosedGroups) {
+            java.util.Date start = group.startTime();
+            java.util.Date end = group.endTime();
+            result.add(new ProcessTaskHistoryView(
+                    "auto-closed:" + group.nodeId() + ":" + (end == null ? 0 : end.getTime()),
+                    null, "AUTO_CLOSED", group.nodeId(), null, "auto_closed",
+                    MultiInstanceHistorySupport.summaryComment(group.count(), handledNodes.contains(group.nodeId())),
+                    start == null ? null : start.toInstant(),
+                    end == null ? null : end.toInstant(), null));
         }
         return page(result.stream().filter(item -> matches(query.taskId(), item.taskId()) && matches(query.nodeId(), item.nodeId())
                 && time.inRange(item.startTime(), query.from(), query.to()))

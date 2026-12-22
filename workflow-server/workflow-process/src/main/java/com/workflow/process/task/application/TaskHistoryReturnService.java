@@ -280,7 +280,7 @@ public class TaskHistoryReturnService {
             if (!(precedingElement instanceof FlowNode previous) || !NodeHistoryReturnPolicy.supports(previous)
                     || previous.getOutgoingFlows().stream().noneMatch(flow -> flow.getTargetRef().equals(nextNode.getId()))
                     || HISTORY_ORDER.compare(preceding, trail.get(index)) >= 0
-                    || preceding.getEndTime() == null || ProcessEndReason.isCancelled(preceding.getDeleteReason())) break;
+                    || preceding.getEndTime() == null || ProcessEndReason.isEffectiveCancelled(preceding.getDeleteReason())) break;
             cursor = preceding;
             affectedNodes.add(previous.getId());
             if (!(previous instanceof UserTask previousTask)) continue;

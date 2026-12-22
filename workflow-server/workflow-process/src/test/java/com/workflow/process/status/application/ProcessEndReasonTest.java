@@ -19,6 +19,16 @@ class ProcessEndReasonTest {
         assertTrue(ProcessEndReason.isCancelled("MI_END"));
     }
 
+    @Test void multiInstanceEndIsAutoClosedRatherThanEffectiveCancellation() {
+        assertTrue(ProcessEndReason.isMultiInstanceEnd("MI_END"));
+        assertTrue(ProcessEndReason.isMultiInstanceEnd(" mi_end "));
+        assertFalse(ProcessEndReason.isMultiInstanceEnd("MI_END_EXTRA"));
+        assertFalse(ProcessEndReason.isMultiInstanceEnd(null));
+        assertFalse(ProcessEndReason.isEffectiveCancelled("MI_END"));
+        assertTrue(ProcessEndReason.isEffectiveCancelled("FLOW_END_V1:TERMINATED\n终止"));
+        assertTrue(ProcessEndReason.isEffectiveCancelled(ProcessEndReason.encode("WITHDRAWN", "撤回")));
+    }
+
     @Test void malformedStructuredReasonsDoNotSilentlyBecomeAnotherEndType() {
         assertThrows(IllegalArgumentException.class, () -> ProcessEndReason.category("FLOW_END_V1:OTHER\nreason"));
         assertThrows(IllegalArgumentException.class, () -> ProcessEndReason.encode("COMPLETED", "reason"));

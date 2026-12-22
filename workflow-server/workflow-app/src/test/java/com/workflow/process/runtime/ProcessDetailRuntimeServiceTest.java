@@ -100,6 +100,97 @@ class ProcessDetailRuntimeServiceTest {
         assertEquals("修正金额", result.get(3).getComment());
     }
 
+    /** 详情审批历史把同一节点同一次关闭的 MI_END 并行任务聚合成一条汇总。 */
+    @Test
+    void miEndTasksAggregateIntoOneAutoClosedSummaryInDetailHistory() {
+        Fixture fixture = new Fixture();
+        ProcessDetailRuntimeService service = fixture.service();
+        var approved = mock(HistoricTaskInstance.class);
+        when(approved.getName()).thenReturn("会签");
+        when(approved.getId()).thenReturn("t1");
+        when(approved.getAssignee()).thenReturn("admin");
+        when(approved.getTaskDefinitionKey()).thenReturn("review");
+        when(approved.getStartTime()).thenReturn(new Date(2000));
+        when(approved.getEndTime()).thenReturn(new Date(3000));
+        when(approved.getDurationInMillis()).thenReturn(1000L);
+        var closed1 = mock(HistoricTaskInstance.class);
+        when(closed1.getName()).thenReturn("会签");
+        when(closed1.getId()).thenReturn("t2");
+        when(closed1.getTaskDefinitionKey()).thenReturn("review");
+        when(closed1.getStartTime()).thenReturn(new Date(2000));
+        when(closed1.getEndTime()).thenReturn(new Date(3000));
+        when(closed1.getDeleteReason()).thenReturn("MI_END");
+        var closed2 = mock(HistoricTaskInstance.class);
+        when(closed2.getName()).thenReturn("会签");
+        when(closed2.getId()).thenReturn("t3");
+        when(closed2.getTaskDefinitionKey()).thenReturn("review");
+        when(closed2.getStartTime()).thenReturn(new Date(2000));
+        when(closed2.getEndTime()).thenReturn(new Date(3000));
+        when(closed2.getDeleteReason()).thenReturn("MI_END");
+
+        @SuppressWarnings("unchecked")
+        List<ProcessDetailVO.HistoryVO> result = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                service, "buildHistory", "pi-1", null, List.of(approved, closed1, closed2));
+
+        assertEquals(List.of("完成", "自动关闭"), result.stream().map(ProcessDetailVO.HistoryVO::getAction).toList());
+        var summary = result.get(1);
+        assertEquals(Boolean.TRUE, summary.getAutoClosed());
+        assertEquals(2, summary.getAutoClosedCount());
+        assertEquals("其余 2 个并行任务自动取消（节点已完成）", summary.getComment());
+        assertEquals("会签", summary.getTaskName());
+    }
+
+    /** 详情已完成节点计算忽略 MI_END，真实撤回取消仍保留。 */
+    @Test
+    void completedNodesIgnoreMiEndButKeepRealCancellation() {
+        Fixture fixture = new Fixture();
+        ProcessDetailRuntimeService service = fixture.service();
+        var review = mock(org.flowable.engine.history.HistoricActivityInstance.class);
+        when(review.getActivityId()).thenReturn("review");
+        when(review.getActivityType()).thenReturn("userTask");
+        when(review.getEndTime()).thenReturn(new Date(3000));
+        when(review.getDeleteReason()).thenReturn("MI_END");
+        var stopped = mock(org.flowable.engine.history.HistoricActivityInstance.class);
+        when(stopped.getActivityId()).thenReturn("stopped");
+        when(stopped.getActivityType()).thenReturn("userTask");
+        when(stopped.getEndTime()).thenReturn(new Date(3000));
+        when(stopped.getDeleteReason()).thenReturn(
+                com.workflow.process.status.application.ProcessEndReason.encode("WITHDRAWN", "撤回"));
+        when(fixture.activityQuery.list()).thenReturn(List.of(review, stopped));
+
+        var detail = new ProcessDetailVO();
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                service, "loadCompletedNodes", detail, "pi-1");
+
+        assertEquals(List.of("review"), detail.getCompletedNodes());
+    }
+
+    /** 节点处理人映射跳过 MI_END 任务，避免自动关闭人员覆盖真实审批人。 */
+    @Test
+    void nodeAssigneeMapSkipsMiEndTasksSoRealApproverIsPreserved() {
+        Fixture fixture = new Fixture();
+        ProcessDetailRuntimeService service = fixture.service();
+        when(fixture.sysUserService.getDisplayName("admin")).thenReturn("管理员");
+        when(fixture.sysUserService.getDisplayName("u2")).thenReturn("刘立恒");
+        var approved = mock(HistoricTaskInstance.class);
+        when(approved.getTaskDefinitionKey()).thenReturn("review");
+        when(approved.getAssignee()).thenReturn("admin");
+        when(approved.getEndTime()).thenReturn(new Date(3000));
+        var closed = mock(HistoricTaskInstance.class);
+        when(closed.getTaskDefinitionKey()).thenReturn("review");
+        when(closed.getAssignee()).thenReturn("u2");
+        when(closed.getEndTime()).thenReturn(new Date(3001));
+        when(closed.getDeleteReason()).thenReturn("MI_END");
+
+        @SuppressWarnings("unchecked")
+        var assignees = (java.util.Map<String, ProcessDetailVO.AssigneeVO>)
+                org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                        service, "buildNodeAssigneeMap", "pi-1", null, List.of(approved, closed));
+
+        assertEquals("admin", assignees.get("review").getAssigneeId());
+        assertEquals("completed", assignees.get("review").getStatus());
+    }
+
     /** 测试夹具：封装 mock 依赖、查询桩与场景构造方法 */
     private static class Fixture {
         final RuntimeService runtimeService = mock(RuntimeService.class);

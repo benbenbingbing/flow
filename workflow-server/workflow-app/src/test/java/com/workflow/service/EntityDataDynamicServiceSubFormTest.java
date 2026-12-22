@@ -39,6 +39,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -70,7 +71,7 @@ class EntityDataDynamicServiceSubFormTest {
         when(fixture.multiValueRuntimeService.prepareConditions(any(), eq(filters)))
                 .thenReturn(new EntityMultiValueRuntimeService.PreparedConditions(filters, null));
         when(fixture.snapshotService.getLatestByEntityCode("child")).thenReturn(Fixture.snapshot("child"));
-        when(fixture.dynamicMapper.selectPageByCondition("wf_child", filters, 0, 20, "name", "ASC"))
+        when(fixture.dynamicMapper.selectPageByCondition(eq("wf_child"), eq(filters), eq(0L), eq(20L), anyList()))
                 .thenReturn(List.of(Map.of("id", "child-1", "name", "明细一")));
 
         var service = fixture.queryService();

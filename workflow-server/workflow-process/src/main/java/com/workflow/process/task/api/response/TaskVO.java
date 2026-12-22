@@ -65,6 +65,12 @@ public class TaskVO {
      * 处理结果（已办）
      */
     private String result;
+
+    /** 多条 MI_END 并行任务聚合后的汇总条目，不是真实办理记录。 */
+    private Boolean autoClosed;
+
+    /** 汇总条目中自动取消的并行任务数量。 */
+    private Integer autoClosedCount;
     
     /**
      * 审批意见

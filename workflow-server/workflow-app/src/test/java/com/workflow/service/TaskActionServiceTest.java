@@ -508,6 +508,109 @@ class TaskActionServiceTest {
         assertEquals("approve", history.get(0).getResult());
     }
 
+    /** 多实例提前结束时，MI_END 并行任务不逐条作为取消记录，而是聚合成一条自动关闭汇总。 */
+    @Test
+    void processHistoryAggregatesMiEndTasksIntoAutoClosedSummary() {
+        HistoricTaskInstance approved = mock(HistoricTaskInstance.class);
+        when(approved.getId()).thenReturn("t1");
+        when(approved.getName()).thenReturn("会签");
+        when(approved.getTaskDefinitionKey()).thenReturn("review");
+        when(approved.getProcessInstanceId()).thenReturn("proc-1");
+        when(approved.getAssignee()).thenReturn("u1");
+        when(approved.getEndTime()).thenReturn(new java.util.Date(3000));
+        HistoricTaskInstance closed1 = mock(HistoricTaskInstance.class);
+        when(closed1.getName()).thenReturn("会签");
+        when(closed1.getTaskDefinitionKey()).thenReturn("review");
+        when(closed1.getProcessInstanceId()).thenReturn("proc-1");
+        when(closed1.getEndTime()).thenReturn(new java.util.Date(3000));
+        when(closed1.getStartTime()).thenReturn(new java.util.Date(2000));
+        when(closed1.getDeleteReason()).thenReturn("MI_END");
+        HistoricTaskInstance closed2 = mock(HistoricTaskInstance.class);
+        // 汇总显示名取组内首条记录的名称，本组首条是 closed1，故 closed2 的名称无需 stub。
+        when(closed2.getTaskDefinitionKey()).thenReturn("review");
+        when(closed2.getEndTime()).thenReturn(new java.util.Date(3000));
+        when(closed2.getStartTime()).thenReturn(new java.util.Date(2000));
+        when(closed2.getDeleteReason()).thenReturn("MI_END");
+
+        when(historyService.createHistoricProcessInstanceQuery()).thenReturn(historicProcessInstanceQuery);
+        when(historicProcessInstanceQuery.processInstanceId("proc-1")).thenReturn(historicProcessInstanceQuery);
+        when(historicProcessInstanceQuery.singleResult()).thenReturn(null);
+        when(historyService.createHistoricTaskInstanceQuery()).thenReturn(historicTaskInstanceQuery);
+        when(historicTaskInstanceQuery.processInstanceId("proc-1")).thenReturn(historicTaskInstanceQuery);
+        when(historicTaskInstanceQuery.finished()).thenReturn(historicTaskInstanceQuery);
+        when(historicTaskInstanceQuery.orderByHistoricTaskInstanceEndTime()).thenReturn(historicTaskInstanceQuery);
+        when(historicTaskInstanceQuery.asc()).thenReturn(historicTaskInstanceQuery);
+        when(historicTaskInstanceQuery.list()).thenReturn(List.of(approved, closed1, closed2));
+        when(taskService.getTaskComments("t1")).thenReturn(Collections.emptyList());
+        when(processTaskService.getTaskByTaskId("t1")).thenReturn(null);
+        when(taskService.createTaskQuery()).thenReturn(taskQuery);
+        when(taskQuery.processInstanceId("proc-1")).thenReturn(taskQuery);
+        when(taskQuery.list()).thenReturn(Collections.emptyList());
+        when(operationLogMapper.selectList(any())).thenReturn(Collections.emptyList());
+
+        var history = service.getProcessHistory("proc-1");
+
+        assertEquals(2, history.size());
+        assertEquals("t1", history.get(0).getTaskId());
+        var summary = history.get(1);
+        assertEquals("会签", summary.getTaskName());
+        assertEquals("auto_closed", summary.getResult());
+        assertEquals(Boolean.TRUE, summary.getAutoClosed());
+        assertEquals(2, summary.getAutoClosedCount());
+        assertEquals("其余 2 个并行任务自动取消（节点已完成）", summary.getComment());
+    }
+
+    /** 两个不同节点恰好同名时，MI_END 汇总按任务定义键分组，不能合并成一条。 */
+    @Test
+    void processHistorySeparatesAutoClosedSummariesByDefinitionKey() {
+        HistoricTaskInstance approvedA = mock(HistoricTaskInstance.class);
+        when(approvedA.getId()).thenReturn("t1");
+        when(approvedA.getName()).thenReturn("审批");
+        when(approvedA.getTaskDefinitionKey()).thenReturn("node-a");
+        when(approvedA.getProcessInstanceId()).thenReturn("proc-1");
+        when(approvedA.getAssignee()).thenReturn("u1");
+        when(approvedA.getEndTime()).thenReturn(new java.util.Date(3000));
+        HistoricTaskInstance closedA = mock(HistoricTaskInstance.class);
+        when(closedA.getName()).thenReturn("审批");
+        when(closedA.getTaskDefinitionKey()).thenReturn("node-a");
+        when(closedA.getProcessInstanceId()).thenReturn("proc-1");
+        when(closedA.getEndTime()).thenReturn(new java.util.Date(3000));
+        when(closedA.getStartTime()).thenReturn(new java.util.Date(2000));
+        when(closedA.getDeleteReason()).thenReturn("MI_END");
+        HistoricTaskInstance closedB = mock(HistoricTaskInstance.class);
+        when(closedB.getName()).thenReturn("审批");
+        when(closedB.getTaskDefinitionKey()).thenReturn("node-b");
+        when(closedB.getProcessInstanceId()).thenReturn("proc-1");
+        when(closedB.getEndTime()).thenReturn(new java.util.Date(3100));
+        when(closedB.getStartTime()).thenReturn(new java.util.Date(2100));
+        when(closedB.getDeleteReason()).thenReturn("MI_END");
+
+        when(historyService.createHistoricProcessInstanceQuery()).thenReturn(historicProcessInstanceQuery);
+        when(historicProcessInstanceQuery.processInstanceId("proc-1")).thenReturn(historicProcessInstanceQuery);
+        when(historicProcessInstanceQuery.singleResult()).thenReturn(null);
+        when(historyService.createHistoricTaskInstanceQuery()).thenReturn(historicTaskInstanceQuery);
+        when(historicTaskInstanceQuery.processInstanceId("proc-1")).thenReturn(historicTaskInstanceQuery);
+        when(historicTaskInstanceQuery.finished()).thenReturn(historicTaskInstanceQuery);
+        when(historicTaskInstanceQuery.orderByHistoricTaskInstanceEndTime()).thenReturn(historicTaskInstanceQuery);
+        when(historicTaskInstanceQuery.asc()).thenReturn(historicTaskInstanceQuery);
+        when(historicTaskInstanceQuery.list()).thenReturn(List.of(approvedA, closedA, closedB));
+        when(taskService.getTaskComments("t1")).thenReturn(Collections.emptyList());
+        when(processTaskService.getTaskByTaskId("t1")).thenReturn(null);
+        when(taskService.createTaskQuery()).thenReturn(taskQuery);
+        when(taskQuery.processInstanceId("proc-1")).thenReturn(taskQuery);
+        when(taskQuery.list()).thenReturn(Collections.emptyList());
+        when(operationLogMapper.selectList(any())).thenReturn(Collections.emptyList());
+
+        var history = service.getProcessHistory("proc-1");
+
+        var summaries = history.stream()
+                .filter(item -> "auto_closed".equals(item.getResult()))
+                .toList();
+        assertEquals(2, summaries.size(), "同名不同键的两个节点应各自有一条汇总");
+        assertEquals("其余 1 个并行任务自动取消（节点已完成）", summaries.get(0).getComment());
+        assertEquals("1 个并行任务自动取消（节点已结束）", summaries.get(1).getComment());
+    }
+
     @Test
     void countersignRejectDoesNotVetoWhenRemainingVotesCanMeetRate() {
         mockTask("task-1", "proc-1", "admin");

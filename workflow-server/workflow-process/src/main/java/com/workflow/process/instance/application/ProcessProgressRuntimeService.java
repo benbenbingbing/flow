@@ -1,5 +1,6 @@
 package com.workflow.process.instance.application;
 
+import com.workflow.process.status.application.MultiInstanceHistorySupport;
 import com.workflow.process.status.application.ProcessEndReason;
 import com.workflow.port.entity.model.ui.UiRuntimePurpose;
 import com.workflow.entity.data.api.response.EntityDataDTO;
@@ -167,7 +168,7 @@ public class ProcessProgressRuntimeService {
         readReturnHistory(processInstanceId, returnActions, reworkActivities);
         // 4. 提取已完成的节点
         List<String> completedNodes = historicActivities.stream()
-                .filter(h -> h.getEndTime() != null && !ProcessEndReason.isCancelled(h.getDeleteReason())
+                .filter(h -> h.getEndTime() != null && !ProcessEndReason.isEffectiveCancelled(h.getDeleteReason())
                         && !returnActions.containsKey(h.getTaskId())
                         && !reworkActivities.contains(h.getId()))
                 .map(HistoricActivityInstance::getActivityId)
@@ -197,10 +198,14 @@ public class ProcessProgressRuntimeService {
         }
         // 引擎为每次活动执行保存取消原因；同一节点循环执行时，以最新一轮判断图上状态。
         // 不再以结束时间接近推断取消，避免将刚审批完成的节点误标为终止。
+        // 多实例提前结束时兄弟任务的 MI_END 只代表自动关闭，不参与节点取消判定。
         Map<String, HistoricActivityInstance> latestActivities = new java.util.LinkedHashMap<>();
-        historicActivities.forEach(activity -> latestActivities.put(activity.getActivityId(), activity));
+        historicActivities.forEach(activity -> {
+            if (ProcessEndReason.isMultiInstanceEnd(activity.getDeleteReason())) return;
+            latestActivities.put(activity.getActivityId(), activity);
+        });
         List<String> cancelledNodes = latestActivities.values().stream()
-                .filter(activity -> ProcessEndReason.isCancelled(activity.getDeleteReason())
+                .filter(activity -> ProcessEndReason.isEffectiveCancelled(activity.getDeleteReason())
                         && !returnActions.containsKey(activity.getTaskId()))
                 .map(HistoricActivityInstance::getActivityId).distinct().collect(Collectors.toList());
         progress.setCancelledNodes(cancelledNodes);
@@ -212,9 +217,10 @@ public class ProcessProgressRuntimeService {
         // 历史变量、任务和评论按实例批量读取，节点循环仅做内存索引查找。
         ProcessProgressReadBatch batch = new ProcessProgressReadBatch(processInstanceId, historyService,
                 taskService, processTaskMapper, sysGroupMapper, sysUserGroupMapper);
-        // 7. 构建节点历史记录
+        // 7. 构建节点历史记录；MI_END 并行任务不在个人记录中逐条展示，稍后按节点聚合成一条汇总。
         List<ProcessProgressDTO.NodeHistoryDTO> nodeHistory = historicActivities.stream()
                 .filter(h -> !"sequenceFlow".equals(h.getActivityType())) // 排除连线
+                .filter(h -> !ProcessEndReason.isMultiInstanceEnd(h.getDeleteReason()))
                 .map(h -> {
                     ProcessProgressDTO.NodeHistoryDTO dto = new ProcessProgressDTO.NodeHistoryDTO();
                     String activityId = h.getActivityId();
@@ -241,7 +247,7 @@ public class ProcessProgressRuntimeService {
                     dto.setStartTime(h.getStartTime() != null ? formatDate(h.getStartTime()) : null);
                     dto.setEndTime(h.getEndTime() != null ? formatDate(h.getEndTime()) : null);
                     dto.setDuration(h.getDurationInMillis());
-                    boolean cancelled = ProcessEndReason.isCancelled(h.getDeleteReason());
+                    boolean cancelled = ProcessEndReason.isEffectiveCancelled(h.getDeleteReason());
                     dto.setStatus(cancelled ? "CANCELLED" : h.getEndTime() != null ? "COMPLETED" : "ACTIVE");
                     if (cancelled) {
                         dto.setAction("CANCELLED");
@@ -310,6 +316,7 @@ public class ProcessProgressRuntimeService {
                     return dto;
                 })
                 .collect(Collectors.toList());
+        appendAutoClosedSummaries(nodeHistory, historicActivities);
         // 7.1 合并转办记录到审批历史中
         try {
             List<com.workflow.process.audit.infrastructure.persistence.record.ProcessOperationLog> transferLogs = operationLogMapper
@@ -438,6 +445,67 @@ public class ProcessProgressRuntimeService {
     }
 
     /**
+     * 将同一节点同一次关闭的多条 MI_END 并行任务聚合为一条汇总记录，
+     * 插在该节点最后一条真实办理记录之后，避免时间线逐条出现“已取消（MI_END）”。
+     *
+     * @param nodeHistory       已过滤 MI_END 的节点历史记录，本方法会追加汇总条目
+     * @param historicActivities 节点历史活动全集
+     */
+    private void appendAutoClosedSummaries(
+            List<ProcessProgressDTO.NodeHistoryDTO> nodeHistory,
+            List<HistoricActivityInstance> historicActivities) {
+        Set<String> handledNodeIds = nodeHistory.stream()
+                .filter(node -> "userTask".equals(node.getNodeType())
+                        && node.getEndTime() != null
+                        && !"CANCELLED".equals(node.getStatus()))
+                .map(ProcessProgressDTO.NodeHistoryDTO::getNodeId)
+                .collect(Collectors.toSet());
+        List<HistoricActivityInstance> candidates = historicActivities.stream()
+                .filter(activity -> !"sequenceFlow".equals(activity.getActivityType()))
+                .toList();
+        var groups = MultiInstanceHistorySupport.groupAutoClosed(
+                candidates,
+                HistoricActivityInstance::getActivityId,
+                HistoricActivityInstance::getStartTime,
+                HistoricActivityInstance::getEndTime,
+                activity -> MultiInstanceHistorySupport.isAutoClosed(activity.getDeleteReason()));
+        for (var group : groups) {
+            HistoricActivityInstance first = group.items().get(0);
+            ProcessProgressDTO.NodeHistoryDTO summary = new ProcessProgressDTO.NodeHistoryDTO();
+            summary.setNodeId(group.nodeId());
+            summary.setNodeName(first.getActivityName());
+            summary.setNodeType(first.getActivityType());
+            summary.setStatus("COMPLETED");
+            summary.setAction("AUTO_CLOSED");
+            summary.setActionLabel("自动关闭");
+            summary.setComment(MultiInstanceHistorySupport.summaryComment(
+                    group.count(), handledNodeIds.contains(group.nodeId())));
+            summary.setAutoClosed(true);
+            summary.setAutoClosedCount(group.count());
+            summary.setStartTime(formatDate(group.startTime()));
+            summary.setEndTime(formatDate(group.endTime()));
+            insertAfterNode(nodeHistory, summary);
+        }
+    }
+
+    /** 插到该节点最后一条历史记录之后；节点尚无记录时追加到末尾。 */
+    private void insertAfterNode(
+            List<ProcessProgressDTO.NodeHistoryDTO> nodeHistory,
+            ProcessProgressDTO.NodeHistoryDTO summary) {
+        int insertIndex = -1;
+        for (int i = 0; i < nodeHistory.size(); i++) {
+            if (summary.getNodeId() != null && summary.getNodeId().equals(nodeHistory.get(i).getNodeId())) {
+                insertIndex = i;
+            }
+        }
+        if (insertIndex >= 0) {
+            nodeHistory.add(insertIndex + 1, summary);
+        } else {
+            nodeHistory.add(summary);
+        }
+    }
+
+    /**
      * 构建节点处理人映射
      * 包含已完成节点的审批人信息和当前节点的处理人信息
      *
@@ -447,9 +515,11 @@ public class ProcessProgressRuntimeService {
     private void buildNodeAssigneeMap(ProcessProgressDTO progress, ProcessProgressReadBatch batch) {
         Map<String, ProcessProgressDTO.AssigneeInfoDTO> assigneeMap = new HashMap<>();
         Map<String, List<ProcessProgressDTO.AssigneeInfoDTO>> assigneesMap = new HashMap<>();
-        // 1. 查询历史任务（已完成的任务）
+        // 1. 查询历史任务（已完成的任务）；多实例自动关闭的 MI_END 任务不属于真实办理人。
         List<HistoricTaskInstance> historicTasks = batch.historicTasks.stream()
-                .filter(task -> task.getEndTime() != null).toList();
+                .filter(task -> task.getEndTime() != null)
+                .filter(task -> !ProcessEndReason.isMultiInstanceEnd(task.getDeleteReason()))
+                .toList();
         for (HistoricTaskInstance task : historicTasks) {
             String nodeId = task.getTaskDefinitionKey();
             ProcessProgressDTO.AssigneeInfoDTO info = new ProcessProgressDTO.AssigneeInfoDTO();
@@ -474,7 +544,7 @@ public class ProcessProgressRuntimeService {
             info.setAction(normalizeAction(action));
             info.setActionLabel(actionLabel);
             info.setComment(comment);
-            if (ProcessEndReason.isCancelled(task.getDeleteReason())) {
+            if (ProcessEndReason.isEffectiveCancelled(task.getDeleteReason())) {
                 info.setStatus("CANCELLED");
                 info.setAction("CANCELLED");
                 info.setActionLabel("已取消");

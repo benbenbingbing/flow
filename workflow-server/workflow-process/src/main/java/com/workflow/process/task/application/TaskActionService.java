@@ -3,6 +3,7 @@ package com.workflow.process.task.application;
 import com.workflow.process.action.application.FlowActionOperationDispatcher;
 import static com.workflow.contracts.process.action.model.FlowActionTriggerTiming.*;
 
+import com.workflow.process.status.application.MultiInstanceHistorySupport;
 import com.workflow.process.status.application.ProcessEndReason;
 
 import com.workflow.core.logging.LogValue;
@@ -41,11 +42,13 @@ import org.springframework.util.StringUtils;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -1010,10 +1013,24 @@ public class TaskActionService {
                 .asc()
                 .list();
 
+        // 多实例提前结束产生的 MI_END 并行任务不逐条展示，按节点（任务定义键）聚合成一条汇总；
+        // 同名节点在不同分支是两个节点，分组键不能用显示名称。
+        Set<String> handledKeys = historicTasks.stream()
+                .filter(task -> task.getEndTime() != null && task.getTaskDefinitionKey() != null)
+                .filter(task -> !ProcessEndReason.isMultiInstanceEnd(task.getDeleteReason()))
+                .filter(task -> !ProcessEndReason.isEffectiveCancelled(task.getDeleteReason()))
+                .map(HistoricTaskInstance::getTaskDefinitionKey)
+                .collect(Collectors.toSet());
+        Map<String, Integer> lastIndexByNodeKey = new HashMap<>();
         for (HistoricTaskInstance historicTask : historicTasks) {
+            if (ProcessEndReason.isMultiInstanceEnd(historicTask.getDeleteReason())) continue;
             TaskVO vo = convertHistoricTaskToVO(historicTask);
             historyList.add(vo);
+            if (historicTask.getTaskDefinitionKey() != null) {
+                lastIndexByNodeKey.put(historicTask.getTaskDefinitionKey(), historyList.size() - 1);
+            }
         }
+        appendAutoClosedSummaries(historyList, historicTasks, handledKeys, lastIndexByNodeKey);
 
         // 3. 获取当前活动任务（未完成的）
         List<Task> activeTasks = taskService.createTaskQuery()
@@ -1116,6 +1133,47 @@ public class TaskActionService {
         return historyList;
     }
 
+    /** 将同一节点同一次关闭的多条 MI_END 任务聚合为一条汇总记录，插在该节点最后一条记录之后。 */
+    /** 将同一节点同一次关闭的多条 MI_END 任务聚合为一条汇总记录，插在该节点最后一条记录之后。 */
+    private void appendAutoClosedSummaries(
+            List<TaskVO> historyList,
+            List<HistoricTaskInstance> historicTasks,
+            Set<String> handledKeys,
+            Map<String, Integer> lastIndexByNodeKey) {
+        var groups = MultiInstanceHistorySupport.groupAutoClosed(
+                historicTasks,
+                HistoricTaskInstance::getTaskDefinitionKey,
+                HistoricTaskInstance::getStartTime,
+                HistoricTaskInstance::getEndTime,
+                task -> MultiInstanceHistorySupport.isAutoClosed(task.getDeleteReason()));
+        // 倒序插入：先插位置靠后的分组，避免前序插入位移导致后续定位偏移。
+        List<MultiInstanceHistorySupport.AutoClosedGroup<HistoricTaskInstance>> ordered = new ArrayList<>(groups);
+        Collections.reverse(ordered);
+        for (var group : ordered) {
+            TaskVO summary = new TaskVO();
+            HistoricTaskInstance first = group.items().get(0);
+            summary.setProcessInstanceId(first.getProcessInstanceId());
+            summary.setProcessDefinitionId(first.getProcessDefinitionId());
+            // 展示用任务名称，分组用的是任务定义键，同名节点互不合并。
+            summary.setTaskName(first.getName() != null ? first.getName() : group.nodeId());
+            summary.setResult("auto_closed");
+            summary.setComment(MultiInstanceHistorySupport.summaryComment(
+                    group.count(), handledKeys.contains(group.nodeId())));
+            summary.setAutoClosed(true);
+            summary.setAutoClosedCount(group.count());
+            summary.setCreateTime(group.startTime());
+            summary.setEndTime(group.endTime());
+            summary.setDuration(group.startTime() != null && group.endTime() != null
+                    ? group.endTime().getTime() - group.startTime().getTime() : null);
+            Integer insertIndex = group.nodeId() == null ? null : lastIndexByNodeKey.get(group.nodeId());
+            if (insertIndex != null) {
+                historyList.add(insertIndex + 1, summary);
+            } else {
+                historyList.add(summary);
+            }
+        }
+    }
+
     /**
      * 获取当前用户的任务统计信息，供首页/工作台统计卡片与页签徽标使用。
      *
@@ -1179,7 +1237,7 @@ public class TaskActionService {
         vo.setDuration(historicTask.getDurationInMillis());
 
         // 被取消任务的结束时间不是审批时间，不得落入默认通过的兼容分支。
-        if (StringUtils.hasText(historicTask.getDeleteReason()) && !"completed".equals(historicTask.getDeleteReason())) {
+        if (ProcessEndReason.isEffectiveCancelled(historicTask.getDeleteReason())) {
             vo.setResult("cancelled");
             vo.setComment(ProcessEndReason.comment(historicTask.getDeleteReason()));
             return vo;

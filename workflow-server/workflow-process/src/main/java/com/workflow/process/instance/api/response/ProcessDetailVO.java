@@ -170,5 +170,11 @@ public class ProcessDetailVO {
          * 节点执行时的流程变量快照
          */
         private java.util.Map<String, Object> variables;
+
+        /** 多条 MI_END 并行任务聚合后的汇总条目，不是真实办理记录。 */
+        private Boolean autoClosed;
+
+        /** 汇总条目中自动取消的并行任务数量。 */
+        private Integer autoClosedCount;
     }
 }

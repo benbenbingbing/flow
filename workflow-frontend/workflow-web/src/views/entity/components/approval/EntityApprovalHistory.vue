@@ -8,8 +8,8 @@
     >
       <div class="history-item">
         <span class="history-title">{{ item.title }}</span>
-        <el-tag size="small" :type="item.status === 'COMPLETED' ? 'success' : (['TERMINATED', 'CANCELLED'].includes(item.status) ? 'danger' : 'warning')">
-          {{ ({ COMPLETED: '已完成', TERMINATED: '已终止', WITHDRAWN: '已撤回', CANCELLED: '已取消' })[item.status] || '进行中' }}
+        <el-tag size="small" :type="item.status === 'COMPLETED' ? 'success' : (['TERMINATED', 'CANCELLED'].includes(item.status) ? 'danger' : item.status === 'AUTO_CLOSED' ? 'info' : 'warning')">
+          {{ ({ COMPLETED: '已完成', TERMINATED: '已终止', WITHDRAWN: '已撤回', CANCELLED: '已取消', AUTO_CLOSED: '自动关闭' })[item.status] || '进行中' }}
         </el-tag>
       </div>
       <div class="history-desc">{{ item.description }}</div>

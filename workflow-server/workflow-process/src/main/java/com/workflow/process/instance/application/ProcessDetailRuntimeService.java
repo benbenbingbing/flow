@@ -22,6 +22,7 @@ import org.flowable.engine.runtime.ProcessInstance;
 import org.flowable.task.api.Task;
 import org.flowable.task.api.history.HistoricTaskInstance;
 import org.springframework.stereotype.Service;
+import com.workflow.process.status.application.MultiInstanceHistorySupport;
 import com.workflow.process.status.application.ProcessEndReason;
 import com.workflow.process.task.application.TaskHistoryReturnService;
 import com.workflow.process.audit.infrastructure.persistence.mapper.ProcessOperationLogMapper;
@@ -29,6 +30,7 @@ import com.workflow.process.audit.infrastructure.persistence.record.ProcessOpera
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -216,7 +218,7 @@ public class ProcessDetailRuntimeService {
                 .list();
 
         List<String> completedNodes = historicActivities.stream()
-                .filter(h -> h.getEndTime() != null && !ProcessEndReason.isCancelled(h.getDeleteReason())
+                .filter(h -> h.getEndTime() != null && !ProcessEndReason.isEffectiveCancelled(h.getDeleteReason())
                         && !"sequenceFlow".equals(h.getActivityType()))
                 .map(HistoricActivityInstance::getActivityId)
                 .distinct()
@@ -250,13 +252,25 @@ public class ProcessDetailRuntimeService {
 
         // 引擎将回退源任务记为取消，按原任务 ID 关联业务操作日志还原退回人和退回意见。
         Map<String, ProcessOperationLog> returnsByTask = new HashMap<>();
-        if (historicTasks.stream().anyMatch(task -> ProcessEndReason.isCancelled(task.getDeleteReason()))) {
+        if (historicTasks.stream().anyMatch(task -> ProcessEndReason.isEffectiveCancelled(task.getDeleteReason()))) {
             operationLogMapper.selectList(Wrappers.<ProcessOperationLog>lambdaQuery()
                     .eq(ProcessOperationLog::getProcessInstanceId, instanceId)
                     .eq(ProcessOperationLog::getOperationType, TaskHistoryReturnService.OPERATION))
                     .forEach(log -> returnsByTask.put(log.getTaskId(), log));
         }
+        // 有真实办理记录的节点，其并行任务自动关闭汇总标记“节点已完成”；
+        // 判定与分组都用任务定义键，同名节点在不同分支互不干扰。
+        Set<String> handledKeys = historicTasks.stream()
+                .filter(task -> task.getEndTime() != null && task.getTaskDefinitionKey() != null)
+                .filter(task -> !ProcessEndReason.isMultiInstanceEnd(task.getDeleteReason()))
+                .filter(task -> !ProcessEndReason.isEffectiveCancelled(task.getDeleteReason())
+                        || returnsByTask.containsKey(task.getId()))
+                .map(HistoricTaskInstance::getTaskDefinitionKey)
+                .collect(Collectors.toSet());
+        Map<String, Integer> lastIndexByNodeKey = new HashMap<>();
         for (HistoricTaskInstance task : historicTasks) {
+            // MI_END 并行任务不逐条进入审批历史，循环结束后按节点聚合成一条汇总。
+            if (ProcessEndReason.isMultiInstanceEnd(task.getDeleteReason())) continue;
             ProcessDetailVO.HistoryVO history = new ProcessDetailVO.HistoryVO();
             history.setTaskName(task.getName());
             String assigneeId = task.getAssignee();
@@ -266,7 +280,7 @@ public class ProcessDetailRuntimeService {
                 history.setAssigneeName(displayName);
             }
             // 引擎删除的历史任务同样有结束时间，不能因此把取消记为通过。
-            boolean cancelled = ProcessEndReason.isCancelled(task.getDeleteReason());
+            boolean cancelled = ProcessEndReason.isEffectiveCancelled(task.getDeleteReason());
             history.setAction(cancelled ? "已取消" : "完成");
             if (cancelled) history.setComment(ProcessEndReason.comment(task.getDeleteReason()));
             history.setStartTime(formatDate(task.getStartTime()));
@@ -285,8 +299,13 @@ public class ProcessDetailRuntimeService {
                 history.setComment(returnAction.getOperationComment());
             }
             historyList.add(history);
+            if (task.getTaskDefinitionKey() != null) {
+                lastIndexByNodeKey.put(task.getTaskDefinitionKey(), historyList.size() - 1);
+            }
         }
 
+        // 先插入自动关闭汇总（按任务定义键定位），再做同名多实例合并，避免位移影响定位。
+        appendAutoClosedSummaries(historyList, historicTasks, handledKeys, lastIndexByNodeKey);
         List<ProcessDetailVO.HistoryVO> result = mergeMultiInstanceHistory(historyList);
         if (historicInstance != null && historicInstance.getEndTime() != null
                 && ProcessEndReason.isCancelled(historicInstance.getDeleteReason())) {
@@ -345,6 +364,44 @@ public class ProcessDetailRuntimeService {
             }
         } catch (Exception e) {
             log.warn("查询任务变量失败: taskId={}", task.getId(), e);
+        }
+    }
+
+    /**
+     * 将同一节点同一次关闭的多条 MI_END 任务聚合为一条汇总记录，
+     * 插在该节点最后一条真实办理记录之后；分组与定位都用任务定义键，显示用任务名称。
+     */
+    private void appendAutoClosedSummaries(
+            List<ProcessDetailVO.HistoryVO> history,
+            List<HistoricTaskInstance> historicTasks,
+            Set<String> handledKeys,
+            Map<String, Integer> lastIndexByNodeKey) {
+        var groups = MultiInstanceHistorySupport.groupAutoClosed(
+                historicTasks,
+                HistoricTaskInstance::getTaskDefinitionKey,
+                HistoricTaskInstance::getStartTime,
+                HistoricTaskInstance::getEndTime,
+                task -> MultiInstanceHistorySupport.isAutoClosed(task.getDeleteReason()));
+        // 倒序插入：先插位置靠后的分组，避免前序插入位移导致后续定位偏移。
+        List<MultiInstanceHistorySupport.AutoClosedGroup<HistoricTaskInstance>> ordered = new ArrayList<>(groups);
+        Collections.reverse(ordered);
+        for (var group : ordered) {
+            ProcessDetailVO.HistoryVO summary = new ProcessDetailVO.HistoryVO();
+            HistoricTaskInstance first = group.items().get(0);
+            summary.setTaskName(first.getName() != null ? first.getName() : group.nodeId());
+            summary.setAction("自动关闭");
+            summary.setComment(MultiInstanceHistorySupport.summaryComment(
+                    group.count(), handledKeys.contains(group.nodeId())));
+            summary.setAutoClosed(true);
+            summary.setAutoClosedCount(group.count());
+            summary.setStartTime(formatDate(group.startTime()));
+            summary.setEndTime(formatDate(group.endTime()));
+            Integer insertIndex = group.nodeId() == null ? null : lastIndexByNodeKey.get(group.nodeId());
+            if (insertIndex != null) {
+                history.add(insertIndex + 1, summary);
+            } else {
+                history.add(summary);
+            }
         }
     }
 
@@ -438,13 +495,15 @@ public class ProcessDetailRuntimeService {
                                                                           List<HistoricTaskInstance> historicTasks) {
         Map<String, ProcessDetailVO.AssigneeVO> nodeAssigneeMap = new HashMap<>();
         for (HistoricTaskInstance task : historicTasks) {
+            // 多实例自动关闭的 MI_END 任务不代表真实办理人，避免覆盖实际审批人。
+            if (ProcessEndReason.isMultiInstanceEnd(task.getDeleteReason())) continue;
             ProcessDetailVO.AssigneeVO assignee = new ProcessDetailVO.AssigneeVO();
             String userId = task.getAssignee();
             String displayName = sysUserService.getDisplayName(userId);
             assignee.setAssigneeId(userId);
             assignee.setAssigneeName(displayName);
             assignee.setHandleTime(formatDate(task.getEndTime()));
-            boolean cancelled = ProcessEndReason.isCancelled(task.getDeleteReason());
+            boolean cancelled = ProcessEndReason.isEffectiveCancelled(task.getDeleteReason());
             assignee.setAction(cancelled ? "已取消" : "完成");
             assignee.setStatus(cancelled ? "cancelled" : "completed");
             nodeAssigneeMap.put(task.getTaskDefinitionKey(), assignee);

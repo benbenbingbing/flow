@@ -82,8 +82,8 @@
             >
               <div class="history-item">
                 <span class="node-name">{{ node.nodeName || node.nodeId }}</span>
-                <el-tag size="small" :type="node.status === 'COMPLETED' ? 'success' : 'warning'">
-                  {{ node.status === 'COMPLETED' ? '已完成' : '进行中' }}
+                <el-tag size="small" :type="node.action === 'AUTO_CLOSED' ? 'info' : (node.status === 'COMPLETED' ? 'success' : 'warning')">
+                  {{ node.action === 'AUTO_CLOSED' ? '自动关闭' : (node.status === 'COMPLETED' ? '已完成' : '进行中') }}
                 </el-tag>
               </div>
               <div v-if="node.assignee || node.assigneeName" class="assignee-info">
@@ -99,8 +99,13 @@
                 </el-tag>
               </div>
               <div v-if="node.comment" class="comment-info">
-                <span class="comment-label">审批意见:</span>
-                <span>{{ node.comment }}</span>
+                <template v-if="node.action === 'AUTO_CLOSED'">
+                  <span>{{ node.comment }}</span>
+                </template>
+                <template v-else>
+                  <span class="comment-label">审批意见:</span>
+                  <span>{{ node.comment }}</span>
+                </template>
               </div>
               <div v-if="Object.keys(getDisplayVariables(node)).length > 0" class="node-variables">
                 <el-tag v-for="(val, key) in getDisplayVariables(node)" :key="key" size="small" type="info" class="var-tag">
@@ -224,7 +229,8 @@ const getActionType = (action) => {
     'APPROVED': 'success',
     'REJECTED': 'danger',
     'TRANSFERRED': 'warning',
-    'PROCESSING': 'primary'
+    'PROCESSING': 'primary',
+    'AUTO_CLOSED': 'info'
   }
   return types[action] || 'info'
 }
@@ -235,7 +241,8 @@ const getActionText = (action, actionLabel) => {
     'APPROVED': '同意',
     'REJECTED': '驳回',
     'TRANSFERRED': '转办',
-    'PROCESSING': '处理中'
+    'PROCESSING': '处理中',
+    'AUTO_CLOSED': '自动关闭'
   }
   return texts[action] || action
 }
@@ -264,12 +271,14 @@ const getDisplayVariables = (node) => {
 
 // 时间线样式
 const getNodeTimelineType = (node) => {
+  if (node.action === 'AUTO_CLOSED') return 'info'
   if (node.status === 'COMPLETED') return 'success'
   if (node.status === 'ACTIVE') return 'primary'
   return 'info'
 }
 
 const getNodeTimelineIcon = (node) => {
+  if (node.action === 'AUTO_CLOSED') return 'CircleCheck'
   if (node.status === 'COMPLETED') return 'Check'
   if (node.status === 'ACTIVE') return 'Loading'
   return 'CircleCheck'

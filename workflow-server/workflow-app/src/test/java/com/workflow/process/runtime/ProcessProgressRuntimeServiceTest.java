@@ -127,6 +127,64 @@ class ProcessProgressRuntimeServiceTest {
         verify(fixture.sysUserService, never()).getDisplayName(any(String.class));
     }
 
+    /** 会签提前结束时，其余并行任务的 MI_END 聚合为一条汇总，节点保持已完成而非终止。 */
+    @Test
+    void multiInstanceMiEndSiblingsAggregateAndDoNotMarkNodeTerminated() {
+        Fixture fixture = new Fixture();
+        fixture.completedInstance(); fixture.processDefinition(); fixture.emptyRuntimeHistory(); fixture.noOperationLogs();
+        when(fixture.sysUserService.getDisplayNameMap(org.mockito.ArgumentMatchers.anyCollection()))
+                .thenReturn(Map.of("u1", "杨辉", "u2", "刘立恒", "u3", "王浩"));
+        Date start = new Date(2000);
+        Date ended = new Date(3000);
+        var approved = fixture.activity("review", "测试经理审批", "userTask", "u1", "t1", start, ended);
+        var sibling1 = fixture.activity("review", "测试经理审批", "userTask", "u2", "t2", start, ended);
+        when(sibling1.getDeleteReason()).thenReturn("MI_END");
+        var sibling2 = fixture.activity("review", "测试经理审批", "userTask", "u3", "t3", start, ended);
+        when(sibling2.getDeleteReason()).thenReturn("MI_END");
+        when(fixture.activityQuery.list()).thenReturn(List.of(approved, sibling1, sibling2));
+
+        var task1 = mock(HistoricTaskInstance.class);
+        when(task1.getId()).thenReturn("t1");
+        when(task1.getTaskDefinitionKey()).thenReturn("review");
+        when(task1.getAssignee()).thenReturn("u1");
+        when(task1.getEndTime()).thenReturn(ended);
+        var task2 = mock(HistoricTaskInstance.class);
+        when(task2.getId()).thenReturn("t2");
+        when(task2.getTaskDefinitionKey()).thenReturn("review");
+        when(task2.getAssignee()).thenReturn("u2");
+        when(task2.getEndTime()).thenReturn(ended);
+        when(task2.getDeleteReason()).thenReturn("MI_END");
+        var task3 = mock(HistoricTaskInstance.class);
+        when(task3.getId()).thenReturn("t3");
+        when(task3.getTaskDefinitionKey()).thenReturn("review");
+        when(task3.getAssignee()).thenReturn("u3");
+        when(task3.getEndTime()).thenReturn(ended);
+        when(task3.getDeleteReason()).thenReturn("MI_END");
+        when(fixture.historicTaskQuery.list()).thenReturn(List.of(task1, task2, task3));
+        when(fixture.processTaskMapper.selectProgressHistoryByProcessInstanceId("pi-1")).thenReturn(List.of());
+
+        var progress = fixture.service().getProcessProgress("pi-1");
+
+        assertEquals(List.of("review"), progress.getCompletedNodes());
+        assertTrue(progress.getCancelledNodes().isEmpty());
+        assertTrue(progress.getTerminatedNodes().isEmpty());
+        var reviewHistory = progress.getNodeHistory().stream()
+                .filter(node -> "review".equals(node.getNodeId())).toList();
+        assertEquals(2, reviewHistory.size());
+        assertEquals("u1", reviewHistory.get(0).getAssignee());
+        assertEquals("COMPLETED", reviewHistory.get(0).getStatus());
+        var summary = reviewHistory.get(1);
+        assertEquals("AUTO_CLOSED", summary.getAction());
+        assertEquals("自动关闭", summary.getActionLabel());
+        assertEquals("COMPLETED", summary.getStatus());
+        assertEquals(Boolean.TRUE, summary.getAutoClosed());
+        assertEquals(2, summary.getAutoClosedCount());
+        assertEquals("其余 2 个并行任务自动取消（节点已完成）", summary.getComment());
+        assertEquals(1, progress.getNodeAssigneesMap().get("review").size());
+        assertEquals("u1", progress.getNodeAssigneesMap().get("review").get(0).getAssigneeId());
+        assertEquals("COMPLETED", progress.getNodeAssigneeMap().get("review").getStatus());
+    }
+
     private org.flowable.variable.api.history.HistoricVariableInstance variable(String taskId, String executionId,
             String name, String value) {
         var variable = mock(org.flowable.variable.api.history.HistoricVariableInstance.class);

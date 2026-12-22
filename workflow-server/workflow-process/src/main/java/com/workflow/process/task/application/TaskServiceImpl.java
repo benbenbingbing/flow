@@ -7,6 +7,8 @@ import com.workflow.port.platform.model.audit.AuditModule;
 import com.workflow.port.platform.model.audit.AuditRiskLevel;
 import com.workflow.port.platform.audit.annotation.SystemAudit;
 import com.workflow.process.instance.application.WorkflowReservedVariables;
+import com.workflow.process.status.application.MultiInstanceHistorySupport;
+import com.workflow.process.status.application.ProcessEndReason;
 import com.workflow.process.workbench.api.response.TaskStatisticsVO;
 import com.workflow.process.task.api.response.TaskVO;
 import com.workflow.process.task.infrastructure.persistence.record.ProcessTask;
@@ -23,9 +25,13 @@ import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -63,12 +69,18 @@ public class TaskServiceImpl implements com.workflow.process.task.application.Ta
         long todoCount = processTaskService.countTodo(UserContext.requireUsernameOrId());
         statistics.setTodoCount(todoCount);
         
-        // 已办任务数（本月）
+        // 已办任务数（本月）；多实例提前结束自动关闭的 MI_END 任务不是用户真实办理，不能计入已办。
         LocalDateTime monthStart = LocalDateTime.now().withDayOfMonth(1).withHour(0).withMinute(0);
-        long doneCount = historyService.createHistoricTaskInstanceQuery()
+        Date monthStartDate = Date.from(monthStart.atZone(ZoneId.systemDefault()).toInstant());
+        List<HistoricTaskInstance> completedTasks = historyService.createHistoricTaskInstanceQuery()
                 .taskAssignee(UserContext.requireUsernameOrId())
                 .finished()
-                .taskCompletedAfter(Date.from(monthStart.atZone(ZoneId.systemDefault()).toInstant()))
+                .list().stream()
+                .filter(task -> task.getEndTime() != null)
+                .filter(task -> !ProcessEndReason.isMultiInstanceEnd(task.getDeleteReason()))
+                .toList();
+        long doneCount = completedTasks.stream()
+                .filter(task -> !task.getEndTime().before(monthStartDate))
                 .count();
         statistics.setDoneCount(doneCount);
         
@@ -80,11 +92,6 @@ public class TaskServiceImpl implements com.workflow.process.task.application.Ta
         statistics.setProcessCount(processCount);
         
         // 平均处理时长（小时）
-        List<HistoricTaskInstance> completedTasks = historyService.createHistoricTaskInstanceQuery()
-                .taskAssignee(UserContext.requireUsernameOrId())
-                .finished()
-                .list();
-        
         if (!completedTasks.isEmpty()) {
             double avgDuration = completedTasks.stream()
                     .mapToLong(HistoricTaskInstance::getDurationInMillis)
@@ -286,9 +293,63 @@ public class TaskServiceImpl implements com.workflow.process.task.application.Ta
                 .asc()
                 .list();
         
-        return historicTasks.stream()
-                .map(this::convertToHistoryVO)
-                .collect(Collectors.toList());
+        // 多实例自动关闭的 MI_END 任务不逐条展示，按节点（任务定义键）聚合成一条汇总；
+        // 同名节点在不同分支是两个节点，分组键不能用显示名称。
+        Set<String> handledKeys = historicTasks.stream()
+                .filter(task -> task.getEndTime() != null && task.getTaskDefinitionKey() != null)
+                .filter(task -> !ProcessEndReason.isMultiInstanceEnd(task.getDeleteReason()))
+                .filter(task -> !ProcessEndReason.isEffectiveCancelled(task.getDeleteReason()))
+                .map(HistoricTaskInstance::getTaskDefinitionKey)
+                .collect(Collectors.toSet());
+        Map<String, Integer> lastIndexByNodeKey = new HashMap<>();
+        List<TaskVO> history = new ArrayList<>();
+        for (HistoricTaskInstance task : historicTasks) {
+            if (ProcessEndReason.isMultiInstanceEnd(task.getDeleteReason())) continue;
+            history.add(convertToHistoryVO(task));
+            if (task.getTaskDefinitionKey() != null) {
+                lastIndexByNodeKey.put(task.getTaskDefinitionKey(), history.size() - 1);
+            }
+        }
+        appendAutoClosedSummaries(history, historicTasks, handledKeys, lastIndexByNodeKey);
+        return history;
+    }
+
+    /** 将同一节点同一次关闭的多条 MI_END 任务聚合为一条汇总记录，插在该节点最后一条记录之后。 */
+    private void appendAutoClosedSummaries(
+            List<TaskVO> history,
+            List<HistoricTaskInstance> historicTasks,
+            Set<String> handledKeys,
+            Map<String, Integer> lastIndexByNodeKey) {
+        var groups = MultiInstanceHistorySupport.groupAutoClosed(
+                historicTasks,
+                HistoricTaskInstance::getTaskDefinitionKey,
+                HistoricTaskInstance::getStartTime,
+                HistoricTaskInstance::getEndTime,
+                task -> MultiInstanceHistorySupport.isAutoClosed(task.getDeleteReason()));
+        // 倒序插入：先插位置靠后的分组，避免前序插入位移导致后续定位偏移。
+        List<MultiInstanceHistorySupport.AutoClosedGroup<HistoricTaskInstance>> ordered = new ArrayList<>(groups);
+        Collections.reverse(ordered);
+        for (var group : ordered) {
+            TaskVO summary = new TaskVO();
+            HistoricTaskInstance first = group.items().get(0);
+            summary.setProcessInstanceId(first.getProcessInstanceId());
+            summary.setProcessDefinitionId(first.getProcessDefinitionId());
+            // 展示用任务名称，分组用的是任务定义键，同名节点互不合并。
+            summary.setTaskName(first.getName() != null ? first.getName() : group.nodeId());
+            summary.setResult("auto_closed");
+            summary.setComment(MultiInstanceHistorySupport.summaryComment(
+                    group.count(), handledKeys.contains(group.nodeId())));
+            summary.setAutoClosed(true);
+            summary.setAutoClosedCount(group.count());
+            summary.setCreateTime(group.startTime());
+            summary.setEndTime(group.endTime());
+            Integer insertIndex = group.nodeId() == null ? null : lastIndexByNodeKey.get(group.nodeId());
+            if (insertIndex != null) {
+                history.add(insertIndex + 1, summary);
+            } else {
+                history.add(summary);
+            }
+        }
     }
 
     /**

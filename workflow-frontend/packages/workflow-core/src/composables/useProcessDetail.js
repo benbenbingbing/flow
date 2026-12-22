@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { normalizeRuntimeFormConfigs, mergeRuntimeFormConfigs } from '../shared/form-runtime/index.js'
 import { resolveEntityStatusLabel } from '../shared/entity-status-runtime.js'
+import { formatProcessHistoryItem } from '../shared/process-progress.js'
 
 /**
  * 流程详情加载组合式函数
@@ -140,34 +141,9 @@ export function useProcessDetail({ request }) {
 
       // 加载审批历史
       if (progressRes?.nodeHistory && progressRes.nodeHistory.length > 0) {
-        processHistory.value = progressRes.nodeHistory.map((node) => {
-          const isStartNode = node.nodeId?.toLowerCase().includes('start') || node.nodeName === '开始'
-          let actionText = ''
-          if (node.actionLabel) actionText = node.actionLabel
-          else if (node.action === 'APPROVED') actionText = '通过'
-          else if (node.action === 'REJECTED') actionText = '驳回'
-          else if (node.action === 'TRANSFERRED') actionText = '转办'
-          else if (node.action === 'TERMINATED') actionText = '终止'
-          else if (node.action === 'WITHDRAWN') actionText = '撤回'
-          else if (node.action === 'CANCELLED' || node.status === 'CANCELLED') actionText = '已取消'
-          else if (node.action === 'COMPLETED') actionText = '完成'
-          else if (node.action) actionText = node.action
-          else if (node.status === 'COMPLETED') actionText = '完成'
-          else if (node.status === 'TERMINATED') actionText = '终止'
-          else actionText = '进行中'
-          const commentText = node.comment ? `（${node.comment}）` : ''
-          return {
-            title: node.nodeName || node.nodeId,
-            description: isStartNode
-              ? `发起人: ${node.assigneeName || node.assignee || startUserName}`
-              : (node.assignee ? `执行人: ${node.assigneeName || node.assignee} ${actionText}${commentText}` : `${actionText}${commentText}`),
-            time: node.endTime || node.startTime,
-            type: ['TRANSFERRED', 'RETURNED'].includes(node.action) || node.needsRework ? 'warning'
-              : (['TERMINATED', 'CANCELLED'].includes(node.status) ? 'danger' : node.status === 'WITHDRAWN' ? 'warning' : (node.status === 'COMPLETED' ? 'success' : 'primary')),
-            status: node.status,
-            action: node.action
-          }
-        }).reverse()
+        processHistory.value = progressRes.nodeHistory
+          .map((node) => formatProcessHistoryItem(node, startUserName))
+          .reverse()
       } else {
         processHistory.value = []
       }

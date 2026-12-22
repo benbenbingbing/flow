@@ -38,6 +38,19 @@ public final class ProcessEndReason {
         return reason != null && !reason.isBlank() && !"completed".equalsIgnoreCase(reason);
     }
 
+    /** Flowable 多实例完成条件满足后删除其余并行任务使用的引擎删除原因。 */
+    public static boolean isMultiInstanceEnd(String reason) {
+        return reason != null && "MI_END".equalsIgnoreCase(reason.trim());
+    }
+
+    /**
+     * 业务意义上的有效取消：排除多实例节点结束时自动关闭其余并行任务的 MI_END，
+     * 撤回、终止、退回等真实取消保持原有语义。
+     */
+    public static boolean isEffectiveCancelled(String reason) {
+        return isCancelled(reason) && !isMultiInstanceEnd(reason);
+    }
+
     /** 展示时去除协议头，避免把机器类型编码当成用户意见。 */
     public static String comment(String reason) {
         if (reason == null || !reason.startsWith(PREFIX)) return reason;

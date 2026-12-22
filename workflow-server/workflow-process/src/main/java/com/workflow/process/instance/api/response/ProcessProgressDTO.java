@@ -159,6 +159,12 @@ public class ProcessProgressDTO {
 
         /** 该次历史办理已被后续回退覆盖，进度中保留记录并提示需重办。 */
         private boolean needsRework;
+
+        /** 多条 MI_END 并行任务聚合后的汇总条目，不是真实办理记录。 */
+        private Boolean autoClosed;
+
+        /** 汇总条目中自动取消的并行任务数量。 */
+        private Integer autoClosedCount;
         
         /**
          * 审批意见/备注
