@@ -57,6 +57,7 @@
       :form="runtimeForm"
       v-model="formData.data"
       :show-header="false"
+      height="auto"
       :node-root-parent-id="nodeRootParentId"
       :excluded-node-ids="excludedNodeIds"
       :mode="isEdit ? 'edit' : 'create'"

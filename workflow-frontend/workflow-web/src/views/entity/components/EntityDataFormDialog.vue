@@ -35,7 +35,7 @@
     <el-alert v-if="initialLoadError" :title="initialLoadError" type="error" :closable="false" show-icon />
     <el-skeleton v-else-if="initialLoading && !formReady" class="form-opening-skeleton" :rows="6" animated />
     <!-- 初始化会回填字段；完成前不挂载可交互表单，避免异步结果覆盖用户输入。 -->
-    <div v-if="formReady" :key="openingId" class="form-opening-body" :inert="initialLoading || undefined" :aria-busy="initialLoading ? 'true' : undefined">
+    <div v-if="formReady" :key="openingId" class="form-opening-body" :class="{ 'form-opening-body--scroll': !showOuterTabs }" :inert="initialLoading || undefined" :aria-busy="initialLoading ? 'true' : undefined">
       <el-tabs v-if="showOuterTabs" v-model="activeTab" type="border-card" class="form-dialog-tabs">
         <el-tab-pane v-if="showBasicTab" label="基本信息" name="basic">
           <EntityDataFormFields
@@ -1109,6 +1109,11 @@ function applyCreateInitialData(initialData: Record<string, any>) {
   flex-direction: column;
   overflow: hidden;
   min-height: 0;
+}
+
+// 无外层页签时由表单容器自身承担唯一纵向滚动，避免退回组件默认的 70vh 内层滚动。
+.form-opening-body--scroll {
+  overflow-y: auto;
 }
 .form-dialog-tabs :deep(.el-tabs__content) {
   flex: 1;

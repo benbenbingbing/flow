@@ -306,10 +306,14 @@ const componentSize = computed(() => resolveFormComponentSize(formViewConfig.val
 const labelOverflow = computed(() => resolveFormLabelOverflow(formViewConfig.value))
 provide(FORM_LABEL_OVERFLOW_KEY, labelOverflow)
 
-const previewStyle = computed(() => ({
-  height: props.height,
-  overflowY: 'auto'
-}))
+// auto 表示随内容自然增高，由外层已有滚动容器统一滚动，避免嵌套出两条纵向滚动条。
+const previewStyle = computed(() => {
+  if (!props.height || props.height === 'auto') return {}
+  return {
+    height: props.height,
+    overflowY: 'auto'
+  }
+})
 
 // 自定义表单组件数据更新回调
 function handleCustomFormUpdate(val) {

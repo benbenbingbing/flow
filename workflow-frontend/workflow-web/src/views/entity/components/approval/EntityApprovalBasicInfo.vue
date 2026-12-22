@@ -10,6 +10,7 @@
         :approval-required-field-codes="approvalRequiredFieldCodes"
         :mode="mode"
         :show-header="false"
+        height="auto"
         :node-root-parent-id="nodeRootParentId"
         :excluded-node-ids="excludedNodeIds"
         :entity-code="entityCode"
