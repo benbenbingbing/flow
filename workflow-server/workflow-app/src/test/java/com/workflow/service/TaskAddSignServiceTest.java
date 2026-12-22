@@ -227,6 +227,7 @@ class TaskAddSignServiceTest {
         verify(processTaskMapper).insert(taskCaptor.capture());
         assertEquals(ProcessTask.STATUS_TODO, taskCaptor.getValue().getStatus());
         assertEquals("ADD_SIGN", taskCaptor.getValue().getNodeType());
+        assertEquals(60, taskCaptor.getValue().getPriority());
     }
 
     /** 测试后加签创建挂起子任务并在源任务提交后激活：验证子任务初始 HOLD，源任务完成时激活挂起用户 */
@@ -606,6 +607,7 @@ class TaskAddSignServiceTest {
         value.setNodeName("经理审批");
         value.setStatus(ProcessTask.STATUS_TODO);
         value.setAssigneeId("admin");
+        value.setPriority(60);
         return value;
     }
 

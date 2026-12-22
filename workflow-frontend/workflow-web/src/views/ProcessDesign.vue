@@ -116,6 +116,7 @@
         <NodeConfigPanel
           :element="selectedElement"
           :process-id="processId"
+          :process-default-priority="processData.defaultTaskPriority ?? DEFAULT_TASK_PRIORITY"
           @save="handleNodeConfigSave"
           @action-changed="refreshActionCounts"
         />
@@ -151,6 +152,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, Document, Check, Back, Right, Setting } from '@element-plus/icons-vue'
 import { processApi } from '@/api/process'
 import { normalizeEmptyAssigneeStrategy, validateEmptyAssigneeStrategy } from '@/shared/process-config'
+import { DEFAULT_TASK_PRIORITY } from '@/shared/task-priority'
 import { ensureBpmnLayout, hasCompleteBpmnDi } from '@/utils/bpmnLayout'
 import formatXML from 'xml-formatter'
 import NodeConfigPanel from '@/components/NodeConfigPanel.vue'

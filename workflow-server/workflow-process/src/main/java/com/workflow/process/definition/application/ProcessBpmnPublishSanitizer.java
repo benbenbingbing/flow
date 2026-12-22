@@ -27,6 +27,7 @@ import com.workflow.process.assignment.application.PersonResolverRuntimeService;
 import com.workflow.process.assignment.application.NodeAssignmentReferenceResolver;
 import com.workflow.process.instance.application.WorkflowReservedVariables;
 import com.workflow.process.task.application.nextapproval.NextApproverSelectionNormalizer;
+import com.workflow.process.task.domain.TaskPriority;
 import com.workflow.process.task.application.nextapproval.NextApproverSelectionNormalizer.NormalizedSelection;
 import com.workflow.process.task.application.nextapproval.model.RelativeOrganizationScope;
 import com.workflow.process.task.infrastructure.MultiInstanceVariableNames;
@@ -191,6 +192,8 @@ public class ProcessBpmnPublishSanitizer {
         result = fixConfiguredCallActivities(result, processKey);
         result = fixConfiguredReceiveTasks(result);
         result = fixConfiguredUserTaskSlas(result, processConfigId);
+        // 节点未显式配置优先级时使用流程默认值，避免 Flowable 50 把全部待办显示为“高”。
+        result = applyTaskPriorityPolicy(result);
         if (entityUserPathBpmnCompiler != null) {
             try {
                 Document document = parseXml(result);
@@ -3138,6 +3141,37 @@ public class ProcessBpmnPublishSanitizer {
      * @return 解析后的XML结果，供调用方继续处理
      * @throws Exception 下游操作失败时向调用方传递
      */
+    /**
+     * 将流程默认待办优先级展开到每个用户任务：节点显式配置优先，未配置使用流程默认。
+     * 发布版本固化具体数值，后续修改流程默认只影响重新发布后的新任务。
+     */
+    private String applyTaskPriorityPolicy(String bpmnXml) {
+        try {
+            Document document = parseXml(bpmnXml);
+            int defaultPriority = ProcessDefaultTaskPriorityBpmn.readDefault(document);
+            NodeList userTasks = document.getElementsByTagNameNS(BPMN_NAMESPACE, "userTask");
+            boolean changed = false;
+            for (int index = 0; index < userTasks.getLength(); index++) {
+                Element task = (Element) userTasks.item(index);
+                String raw = task.hasAttributeNS(FLOWABLE_NAMESPACE, "priority")
+                        ? task.getAttributeNS(FLOWABLE_NAMESPACE, "priority") : "";
+                if (raw == null || raw.isBlank()) {
+                    task.setAttributeNS(FLOWABLE_NAMESPACE, "flowable:priority", String.valueOf(defaultPriority));
+                    changed = true;
+                } else {
+                    String label = task.getAttribute("name");
+                    if (label == null || label.isBlank()) label = task.getAttribute("id");
+                    TaskPriority.requireValidNodeValue(raw, label);
+                }
+            }
+            return changed ? writeXml(document) : bpmnXml;
+        } catch (IllegalArgumentException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new IllegalArgumentException("TASK_PRIORITY_INVALID: 待办优先级发布校验失败", exception);
+        }
+    }
+
     private Document parseXml(String bpmnXml) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);

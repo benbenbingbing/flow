@@ -995,6 +995,45 @@ class ProcessBpmnPublishSanitizerTest {
         assertTrue(timeoutError.getMessage().contains("大于0"));
     }
 
+    /** 节点未配置优先级时展开流程默认值，节点显式配置时保持节点值。 */
+    @Test
+    void expandsProcessDefaultTaskPriorityAndKeepsNodeOverride() {
+        ProcessBpmnPublishSanitizer sanitizer = new ProcessBpmnPublishSanitizer(new ObjectMapper());
+        String xml = """
+                <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                    xmlns:flowable="http://flowable.org/bpmn"
+                    targetNamespace="http://workflow.test/process">
+                  <bpmn:process id="draft_process" isExecutable="true">
+                    <bpmn:extensionElements>
+                      <flowable:properties>
+                        <flowable:property name="defaultTaskPriority" value="60" />
+                      </flowable:properties>
+                    </bpmn:extensionElements>
+                    <bpmn:userTask id="inherit" name="继承节点" />
+                    <bpmn:userTask id="override" name="覆盖节点" flowable:priority="90" />
+                  </bpmn:process>
+                </bpmn:definitions>
+                """;
+
+        BpmnModel runtime = parse(sanitizer.sanitize(xml, "runtime_process"));
+
+        assertEquals("60", ((UserTask) runtime.getFlowElement("inherit")).getPriority());
+        assertEquals("90", ((UserTask) runtime.getFlowElement("override")).getPriority());
+    }
+
+    /** 节点显式优先级不是 0-100 整数时发布必须阻断。 */
+    @Test
+    void rejectsInvalidNodeTaskPriorityOnPublish() {
+        ProcessBpmnPublishSanitizer sanitizer = new ProcessBpmnPublishSanitizer(new ObjectMapper());
+        String xml = wrap("<bpmn:userTask id=\"review\" name=\"审批节点\" flowable:priority=\"urgent\" />");
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> sanitizer.sanitize(xml, "runtime_process"));
+
+        assertTrue(error.getMessage().contains("TASK_PRIORITY_INVALID"));
+        assertTrue(error.getMessage().contains("审批节点"));
+    }
+
     /** 将流程元素片段包装为完整的 BPMN definitions 文档 */
     private static String wrap(String elements) {
         return """

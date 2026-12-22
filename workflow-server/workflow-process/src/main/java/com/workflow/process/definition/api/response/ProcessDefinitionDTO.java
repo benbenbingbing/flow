@@ -45,6 +45,11 @@ public class ProcessDefinitionDTO {
     private String category;
 
     /**
+     * 默认待办优先级：发布后未显式配置优先级的审批节点使用该值，缺省为普通(20)。
+     */
+    private Integer defaultTaskPriority;
+
+    /**
      * 版本号
      */
     private Integer version;

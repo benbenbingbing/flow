@@ -1326,6 +1326,31 @@
               </el-form-item>
             </template>
 
+            <el-form-item v-if="isUserTask" label="待办优先级">
+              <template #label>
+                <ConfigHelpLabel
+                  label="待办优先级"
+                  content="仅影响流程发布后新产生的待办：首页标签、优先级筛选和默认排序。选择继承时跟随流程基本信息中的默认待办优先级；流程和节点都未配置时按普通处理。不影响 SLA 计时与超时状态。"
+                />
+              </template>
+              <el-select
+                v-model="taskPriorityForm.value"
+                style="width: 100%"
+                aria-label="待办优先级"
+              >
+                <el-option
+                  :label="`继承流程默认（${processDefaultPriorityLabel}）`"
+                  :value="TASK_PRIORITY_INHERIT"
+                />
+                <el-option
+                  v-for="option in TASK_PRIORITY_OPTIONS"
+                  :key="option.value"
+                  :label="option.label"
+                  :value="option.value"
+                />
+              </el-select>
+            </el-form-item>
+
             <el-form-item label="设计备注" class="doc-item">
               <el-input
                 v-model="basicForm.documentation"
@@ -1780,6 +1805,13 @@ import {
   taskReturnNodeOptions, taskReturnProperty, validateTaskReturnConfiguration
 } from './node-config/taskReturnConfiguration.js'
 import { updateBpmnExtensionProperty } from './node-config/bpmnExtensionProperties.js'
+import {
+  DEFAULT_TASK_PRIORITY,
+  TASK_PRIORITY_OPTIONS,
+  normalizeTaskPriorityValue,
+  resolveNodePriorityConfigValue,
+  taskPriorityLabel
+} from '@/shared/task-priority'
 import { buildSequenceFlowConditionConfig, buildSequenceFlowConditionExpression } from './node-config/sequenceFlowCondition.js'
 import { loadProcessConditionFieldOptions } from './node-config/processConditionFields.js'
 import { getItemTreeByDictCode } from '@/api/system/dict'
@@ -1891,12 +1923,18 @@ const router = useRouter()
 
 const props = defineProps({
   element: { type: Object, required: true },
-  processId: { type: String, default: '' }
+  processId: { type: String, default: '' },
+  // 流程基本信息中的默认待办优先级，用于节点“继承流程默认”选项的回显与兜底。
+  processDefaultPriority: { type: Number, default: DEFAULT_TASK_PRIORITY }
 })
 
 const emit = defineEmits(['save', 'update-status-mapping', 'action-changed'])
 const activeTab = ref('basic')
 const nodeTypeDescription = computed(() => getNodeTypeDescription(props.element?.type))
+// 继承标记：使用显式哨兵而非空字符串，避免 el-select 把空值当未选择显示“请选择”。
+const TASK_PRIORITY_INHERIT = 'INHERIT'
+const taskPriorityForm = ref({ value: TASK_PRIORITY_INHERIT })
+const processDefaultPriorityLabel = computed(() => taskPriorityLabel(props.processDefaultPriority))
 
 // ========== 节点类型判断 ==========
 // 自动跳过只对具备人工待办语义的 UserTask 开放，其他节点不展示也不写入该配置。
@@ -2764,6 +2802,11 @@ watch([() => props.element, () => props.processId], async ([newElement]) => {
     
     basicForm.value = {
       id: bo.id || '', name: bo.name || '', code: extProps.nodeCode || '', documentation: bo.documentation?.[0]?.text || ''
+    }
+    // 节点上的 flowable:priority 先归并到标准档位回显；空值才视为继承流程默认。
+    const rawPriority = bo.priority ?? bo.$attrs?.['flowable:priority'] ?? ''
+    taskPriorityForm.value = {
+      value: resolveNodePriorityConfigValue(rawPriority) ?? TASK_PRIORITY_INHERIT
     }
     
     if (isUserTask.value) {
@@ -3958,6 +4001,17 @@ function applyConfigurationSection(section, autoSkipConfig) {
         if (supportsNodeCode.value) {
           const savedCode = getExtensionProperties(toRaw(props.element).businessObject).nodeCode || ''
           if (basicForm.value.code !== savedCode) updateExtensionProperty('nodeCode', basicForm.value.code)
+        }
+        if (isUserTask.value) {
+          const selected = taskPriorityForm.value.value
+          const inheriting = selected === TASK_PRIORITY_INHERIT || selected === '' || selected === null || selected === undefined
+          const normalized = inheriting ? null : normalizeTaskPriorityValue(selected)
+          if (!inheriting && normalized === null) {
+            ElMessage.warning('请选择有效的待办优先级')
+            return false
+          }
+          // null 会移除 flowable:priority 属性，使节点恢复“继承流程默认”。
+          updateProperty('priority', normalized === null ? null : String(normalized))
         }
         break
       case 'assignee': {

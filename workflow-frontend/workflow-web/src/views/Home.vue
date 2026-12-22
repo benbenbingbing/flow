@@ -72,9 +72,12 @@
         </el-form-item>
         <el-form-item v-if="activeTab === 'todo'" label="优先级">
           <el-select v-model="queryParams.priority" placeholder="全部" clearable style="width: 110px">
-            <el-option label="紧急" value="URGENT" />
-            <el-option label="高" value="HIGH" />
-            <el-option label="普通" value="NORMAL" />
+            <el-option
+              v-for="option in TASK_PRIORITY_FILTER_OPTIONS"
+              :key="option.value"
+              :label="option.label"
+              :value="option.value"
+            />
           </el-select>
         </el-form-item>
         <el-form-item label="时间">
@@ -132,9 +135,9 @@
         </el-table-column>
         <el-table-column prop="priority" label="优先级" width="90">
           <template #default="{ row }">
-            <el-tag v-if="row.priority >= 80" type="danger" size="small">紧急</el-tag>
-            <el-tag v-else-if="row.priority >= 50" type="warning" size="small">高</el-tag>
-            <el-tag v-else type="info" size="small">普通</el-tag>
+            <el-tag :type="taskPriorityTagType(row.priority)" size="small">
+              {{ taskPriorityLabel(row.priority) }}
+            </el-tag>
           </template>
         </el-table-column>
         <el-table-column label="SLA" width="190">
@@ -499,6 +502,11 @@ import {
   confirmProcessTermination, INITIATOR_TERMINATION_REASON, promptProcessWithdrawal
 } from '@/components/workflow/processOperationPrompts.js'
 import { PRODUCT_TERMS } from '@/constants/productTerminology'
+import {
+  TASK_PRIORITY_FILTER_OPTIONS,
+  taskPriorityLabel,
+  taskPriorityTagType
+} from '@/shared/task-priority'
 import {
   acknowledgeTask,
   addSignTask,

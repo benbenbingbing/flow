@@ -77,6 +77,30 @@ class TaskListQueryServiceTest {
         assertEquals(1L, page.getTotal()); assertTrue(page.getRecords().isEmpty());
     }
 
+    @Test
+    void fallbackTodoUsesNewPriorityThresholdAndSortsByPriority() {
+        ProcessTask normal = task("normal", "普通任务", "todo");
+        normal.setPriority(50);
+        normal.setStartTime(java.time.LocalDateTime.of(2026, 12, 22, 10, 0));
+        ProcessTask high = task("high", "高任务", "todo");
+        high.setPriority(60);
+        high.setStartTime(java.time.LocalDateTime.of(2026, 12, 22, 9, 0));
+        ProcessTask urgent = task("urgent", "紧急任务", "todo");
+        urgent.setPriority(90);
+        urgent.setStartTime(java.time.LocalDateTime.of(2026, 12, 22, 8, 0));
+        when(tasks.getTodoList("alice")).thenReturn(List.of(normal, high, urgent));
+
+        var page = lists.findInbox("alice", "todo", 1, 10, null, null, null, null, null);
+
+        assertEquals(List.of("urgent", "high", "normal"),
+                page.getRecords().stream().map(TaskVO::getTaskId).toList());
+        // 50 属于普通档，不再被 HIGH 筛选命中。
+        var highOnly = lists.findInbox("alice", "todo", 1, 10, null, null, "HIGH", null, null);
+        assertEquals(List.of("high"), highOnly.getRecords().stream().map(TaskVO::getTaskId).toList());
+        var normalOnly = lists.findInbox("alice", "todo", 1, 10, null, null, "NORMAL", null, null);
+        assertEquals(List.of("normal"), normalOnly.getRecords().stream().map(TaskVO::getTaskId).toList());
+    }
+
     private ProcessTask task(String id, String name, String status) {
         var task = new ProcessTask(); task.setTaskId(id); task.setNodeName(name); task.setStatus(status); return task;
     }

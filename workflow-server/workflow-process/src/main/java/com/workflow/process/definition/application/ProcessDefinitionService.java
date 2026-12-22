@@ -287,6 +287,8 @@ public class ProcessDefinitionService {
         ProcessDefinitionConfig config = convertToEntity(dto);
         config.setBpmnXml(ProcessReturnPolicyBpmn.withDefault(
                 ProcessBpmnSynchronousExecutionNormalizer.normalize(config.getBpmnXml()), automaticReturn));
+        // 流程级默认待办优先级随设计 XML 保存，发布时再展开到未显式配置的节点。
+        config.setBpmnXml(ProcessDefaultTaskPriorityBpmn.withDefault(config.getBpmnXml(), dto.getDefaultTaskPriority()));
         ProcessNodeCodes.read(config.getBpmnXml());
         config.setVersion(0); // 初始版本为0，表示从未发布
         config.setStatus(ProcessDefinitionConfig.ProcessStatus.DRAFT);
@@ -338,6 +340,8 @@ public class ProcessDefinitionService {
         String normalizedBpmnXml = ProcessReturnPolicyBpmn.preserveDefault(existing.getBpmnXml(),
                 ProcessBpmnSynchronousExecutionNormalizer.normalize(
                         dto.getBpmnXml()));
+        normalizedBpmnXml = ProcessDefaultTaskPriorityBpmn.withDefault(
+                normalizedBpmnXml, dto.getDefaultTaskPriority());
         ProcessNodeCodes.read(normalizedBpmnXml);
         String nextDraftHash = ProcessDraftHashSupport.hash(
                 existing.getProcessKey(),
@@ -760,6 +764,7 @@ public class ProcessDefinitionService {
         dto.setProcessName(config.getProcessName());
         dto.setDescription(config.getDescription());
         dto.setCategory(config.getCategory());
+        dto.setDefaultTaskPriority(ProcessDefaultTaskPriorityBpmn.readDefault(config.getBpmnXml()));
         dto.setVersion(config.getVersion());
         dto.setStatus(config.getStatus());
         dto.setBpmnXml(config.getBpmnXml());

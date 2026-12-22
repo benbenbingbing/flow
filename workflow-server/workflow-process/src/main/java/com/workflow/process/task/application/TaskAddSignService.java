@@ -1036,6 +1036,8 @@ public class TaskAddSignService {
         child.setAssigneeName(displayName(user));
         child.setAssigneeType("user");
         child.setFormKey(source.getFormKey());
+        // 加签子任务没有引擎创建事件，必须沿用源任务优先级，否则会落表默认 0 显示为普通。
+        child.setPriority(source.getPriority());
         child.setStatus(held ? ProcessTask.STATUS_HOLD : ProcessTask.STATUS_TODO);
         child.setStartTime(held ? null : LocalDateTime.now());
         child.setCreateTime(LocalDateTime.now());

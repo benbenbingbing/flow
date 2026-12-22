@@ -321,6 +321,46 @@ class TaskInboxDatabaseTest {
         assertTrue(queries.findPage(query("alice","done")).isEmpty());
     }
 
+    /** 待办列表按优先级倒序、同档按创建时间倒序，并按新阈值筛选，避免“紧急优先”只停留在标签上。 */
+    @Test void todoListSortsByPriorityAndFiltersWithNewThreshold() {
+        List<String> ids = new ArrayList<>();
+        for (int i = 0; i < 3; i++) ids.add(start());
+        // 优先级分别设为紧急 90、高 60、普通 50（历史默认值应归入普通），创建时间逆序制造干扰。
+        jdbc.update("UPDATE process_task SET priority=90, create_time='2026-09-20 08:00:00' WHERE task_id=?", ids.get(0));
+        jdbc.update("UPDATE process_task SET priority=60, create_time='2026-09-20 09:00:00' WHERE task_id=?", ids.get(1));
+        jdbc.update("UPDATE process_task SET priority=50, create_time='2026-09-20 10:00:00' WHERE task_id=?", ids.get(2));
+
+        var page = inbox.selectPage(query("alice", "todo"));
+        assertEquals(List.of(ids.get(0), ids.get(1), ids.get(2)),
+                page.stream().map(row -> row.getTaskId()).toList());
+        assertEquals(1, inbox.count(new TaskInboxQuery("alice", "todo", 1, 10, null, null, "URGENT", null, null)));
+        assertEquals(1, inbox.count(new TaskInboxQuery("alice", "todo", 1, 10, null, null, "HIGH", null, null)));
+        assertEquals(1, inbox.count(new TaskInboxQuery("alice", "todo", 1, 10, null, null, "NORMAL", null, null)));
+    }
+
+    /** 节点显式配置的 flowable:priority 必须经 Flowable 创建任务后写入待办镜像，不能被默认 50 覆盖。 */
+    @Test void userTaskPriorityConfiguredInBpmnFlowsIntoEngineTaskAndMirror() {
+        engine.getRepositoryService().createDeployment().addString("priority.bpmn20.xml", """
+                <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:flowable="http://flowable.org/bpmn" targetNamespace="test">
+                <process id="priority" isExecutable="true"><startEvent id="start"/><sequenceFlow id="a" sourceRef="start" targetRef="review"/>
+                <userTask id="review" name="审核" flowable:priority="90" flowable:candidateUsers="alice"/>
+                <sequenceFlow id="b" sourceRef="review" targetRef="end"/><endEvent id="end"/></process></definitions>
+                """).deploy();
+        engine.getIdentityService().setAuthenticatedUserId("starter-id");
+        String processInstanceId;
+        try {
+            processInstanceId = engine.getRuntimeService().startProcessInstanceByKey(
+                    "priority", Map.of("entityCode", "invoice", "entityDataId", "record")).getId();
+        } finally {
+            engine.getIdentityService().setAuthenticatedUserId(null);
+        }
+        var engineTask = engine.getTaskService().createTaskQuery()
+                .processInstanceId(processInstanceId).singleResult();
+
+        assertEquals(90, engineTask.getPriority());
+        assertEquals(90, tasks.selectByTaskId(engineTask.getId()).getPriority());
+    }
+
     @Test void transferReusesTaskPrimaryKeyAndClearsPreviousOutcome() {
         String task = start();
         long id = tasks.selectByTaskId(task).getId();

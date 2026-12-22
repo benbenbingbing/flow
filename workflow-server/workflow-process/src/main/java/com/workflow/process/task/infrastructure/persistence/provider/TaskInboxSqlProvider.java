@@ -77,7 +77,10 @@ public class TaskInboxSqlProvider {
     /** 分页、总数共用筛选；未完成摘要回填的任务由服务层整体回退到旧列表。 */
     public String selectPage(Map<String, Object> params, ProviderContext context) {
         TaskInboxQuery query = (TaskInboxQuery) params.get("q");
-        String order = " ORDER BY pt." + ("done".equals(query.getStatus()) ? "end_time" : "create_time") + " DESC,pt.id DESC";
+        // 待办默认按优先级倒序，同档内再按创建时间倒序；已办保留按处理完成时间倒序。
+        String order = "done".equals(query.getStatus())
+                ? " ORDER BY pt.end_time DESC,pt.id DESC"
+                : " ORDER BY pt.priority DESC,pt.create_time DESC,pt.id DESC";
         // 先在数据库确定本页主键，再读取大文本摘要与展示姓名；历史记录数不会放大展示关联。
         String pageIds = "SELECT pt.id " + from(query, query.getStartUserName() != null) + scope(query)
                 + filters(query, context) + order + DatabaseQuerySql.page(context.getDatabaseId(), "q.offset", "q.pageSize");
@@ -144,8 +147,8 @@ public class TaskInboxSqlProvider {
         if (query.getStartUserName() != null) sql.append(" AND ").append(literalLike(starter(context), "#{q.startUserName}", context));
         switch (query.getPriority()) {
             case "URGENT" -> sql.append(" AND COALESCE(pt.priority,0)>=80");
-            case "HIGH" -> sql.append(" AND COALESCE(pt.priority,0)>=50 AND COALESCE(pt.priority,0)<80");
-            case "NORMAL" -> sql.append(" AND COALESCE(pt.priority,0)<50");
+            case "HIGH" -> sql.append(" AND COALESCE(pt.priority,0)>=60 AND COALESCE(pt.priority,0)<80");
+            case "NORMAL" -> sql.append(" AND COALESCE(pt.priority,0)<60");
             default -> { }
         }
         if (query.getStartDate() != null) sql.append(" AND pt.start_time>=#{q.startDate}");

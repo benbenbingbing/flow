@@ -19,6 +19,7 @@ import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -60,6 +61,13 @@ public class TaskListQueryService {
                 ? processTaskService.getTodoList(userId) : processTaskService.getDoneList(userId);
         Map<String, Map<String, String>> statusNames = new HashMap<>();
         var views = tasks.stream().map(task -> liveMirrorView(task, statusNames)).toList();
+        // 内存回退与数据库读模型保持同一排序：待办优先按优先级倒序，再按创建时间倒序。
+        if ("todo".equals(status)) {
+            views = views.stream().sorted(
+                    Comparator.comparing(TaskVO::getPriority, Comparator.nullsLast(Comparator.reverseOrder()))
+                            .thenComparing(TaskVO::getCreateTime, Comparator.nullsLast(Comparator.reverseOrder())))
+                    .toList();
+        }
         return page(TaskListFilter.filter(views, keyword, startUserName, priority, startDate, endDate), pageNum, pageSize);
     }
 

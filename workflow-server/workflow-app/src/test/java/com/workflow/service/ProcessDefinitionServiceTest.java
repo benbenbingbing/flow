@@ -212,6 +212,7 @@ public class ProcessDefinitionServiceTest {
 
         assertNotNull(result);
         assertEquals("new_process", result.getProcessKey());
+        assertEquals(20, result.getDefaultTaskPriority());
         assertEquals(0, result.getVersion());
         assertEquals(ProcessDefinitionConfig.ProcessStatus.DRAFT, result.getStatus());
         assertEquals(1L, result.getRevision());
@@ -281,6 +282,36 @@ public class ProcessDefinitionServiceTest {
                 eq("1"), eq(1L), eq("更新后的流程名"), eq("更新后的描述"),
                 isNull(), eq("<bpmn:definitions>updated</bpmn:definitions>"), anyString());
         verify(nodeSyncService).syncBpmnNodeBindings(eq("1"), eq("<bpmn:definitions>updated</bpmn:definitions>"));
+    }
+
+    /** 流程基本信息保存默认待办优先级时写入流程扩展属性并回显。 */
+    @Test
+    void testUpdateWritesDefaultTaskPriorityIntoProcessXml() {
+        ProcessDefinitionDTO dto = new ProcessDefinitionDTO();
+        dto.setProcessName("优先级流程");
+        dto.setExpectedRevision(1L);
+        dto.setDefaultTaskPriority(90);
+        dto.setBpmnXml("""
+                <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                    xmlns:flowable="http://flowable.org/bpmn">
+                  <bpmn:process id="leave_process">
+                    <bpmn:userTask id="review" flowable:assignee="admin" />
+                  </bpmn:process>
+                </bpmn:definitions>
+                """);
+        when(processMapper.selectById("1")).thenReturn(testProcess);
+        when(processMapper.updateDraftCas(
+                anyString(), anyLong(), any(), any(), any(), any(), anyString()))
+                .thenReturn(1);
+
+        ProcessDefinitionDTO result = processService.update("1", dto);
+
+        assertEquals(90, result.getDefaultTaskPriority());
+        assertTrue(result.getBpmnXml().contains("name=\"defaultTaskPriority\""));
+        assertTrue(result.getBpmnXml().contains("value=\"90\""));
+        verify(processMapper).updateDraftCas(eq("1"), eq(1L), eq("优先级流程"), isNull(), isNull(),
+                argThat((String xml) -> xml.contains("name=\"defaultTaskPriority\"") && xml.contains("value=\"90\"")),
+                anyString());
     }
 
     /** 草稿保存边界应移除异步属性，同时保留办理人与其他节点配置。 */

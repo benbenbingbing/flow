@@ -79,8 +79,8 @@ public final class TaskListFilter {
         int normalized = value == null ? 0 : value;
         return switch (priority.trim().toUpperCase(Locale.ROOT)) {
             case "URGENT" -> normalized >= 80;
-            case "HIGH" -> normalized >= 50 && normalized < 80;
-            case "NORMAL" -> normalized < 50;
+            case "HIGH" -> normalized >= 60 && normalized < 80;
+            case "NORMAL" -> normalized < 60;
             default -> true;
         };
     }

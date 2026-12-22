@@ -122,13 +122,14 @@
     <el-dialog
       v-model="dialogVisible"
       :title="dialogTitle"
-      width="500px"
+      class="process-basic-dialog"
+      width="640px"
     >
       <el-form
         ref="formRef"
         :model="formData"
         :rules="formRules"
-        label-width="100px"
+        label-width="110px"
       >
         <el-form-item label="流程名称" prop="processName">
           <el-input v-model="formData.processName" placeholder="请输入流程名称" />
@@ -145,6 +146,16 @@
         </el-form-item>
         <el-form-item label="分类" prop="category">
           <el-input v-model="formData.category" placeholder="请输入分类" />
+        </el-form-item>
+        <el-form-item label="默认待办优先级" prop="defaultTaskPriority">
+          <el-select v-model="formData.defaultTaskPriority" style="width: 100%">
+            <el-option
+              v-for="option in TASK_PRIORITY_OPTIONS"
+              :key="option.value"
+              :label="option.label"
+              :value="option.value"
+            />
+          </el-select>
         </el-form-item>
         <el-form-item label="描述" prop="description">
           <el-input 
@@ -363,6 +374,7 @@ import SettingsSection from '@/components/SettingsSection.vue'
 import { generateMigrationTag } from '@/utils/migrationTag'
 import { showRequestError } from '@/utils/request'
 import PageState from '@/components/PageState.vue'
+import { DEFAULT_TASK_PRIORITY, TASK_PRIORITY_OPTIONS } from '@/shared/task-priority'
 
 const router = useRouter()
 const loading = ref(false)
@@ -414,7 +426,8 @@ const formData = ref({
   processName: '',
   processKey: '',
   category: '',
-  description: ''
+  description: '',
+  defaultTaskPriority: DEFAULT_TASK_PRIORITY
 })
 
 const formRules = {
@@ -496,7 +509,8 @@ const handleCreate = () => {
     processName: '',
     processKey: '',
     category: '',
-    description: ''
+    description: '',
+    defaultTaskPriority: DEFAULT_TASK_PRIORITY
   }
   dialogVisible.value = true
 }
@@ -504,7 +518,11 @@ const handleCreate = () => {
 const handleEdit = (row) => {
   isEdit.value = true
   dialogTitle.value = '编辑流程'
-  formData.value = { ...row }
+  formData.value = {
+    ...row,
+    // 老流程可能没有该字段，统一回显普通档位，保存时由后端写入流程默认属性。
+    defaultTaskPriority: Number(row.defaultTaskPriority ?? DEFAULT_TASK_PRIORITY)
+  }
   dialogVisible.value = true
 }
 
@@ -717,6 +735,11 @@ onMounted(() => {
 <style scoped>
 .process-list {
   height: 100%;
+}
+
+/* 流程基本信息弹窗内容较密，适当增加左右内边距，避免表单贴边。 */
+:global(.process-basic-dialog .el-dialog__body) {
+  padding: 20px 24px;
 }
 
 .table-toolbar {
